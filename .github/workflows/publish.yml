@@ -17,11 +17,118 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Opt every JavaScript action into the Node.js 24 runtime ahead of
+      # the Sept 16 2026 cutoff, silencing the deprecation warnings on
+      # Node 20-bound actions (checkout, setup-python, setup-node,
+      # configure-pages, upload-artifact). Reverse with
+      # ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION=true if a specific action
+      # turns out to be broken on Node 24.
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
     steps:
       - uses: actions/checkout@v4
+      # Quarto pre-render shells out to Python (build_graph.py,
+      # build_related.py); post-render shells out to Node via npx
+      # pagefind. Both runtimes must be on PATH before `quarto render`.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - uses: quarto-dev/quarto-actions/setup@v2
       - name: Render
         run: quarto render
+      # Phase 9a CI gates. Front-matter validation is enforced inside
+      # build_graph.py (which runs in pre-render) so a metadata error
+      # already aborts the render with a file-specific message. These
+      # post-render gates verify the *outputs* exist and look sane.
+      - name: Verify graph artifact
+        run: |
+          test -s artifacts/graph.json || {
+            echo "artifacts/graph.json missing or empty"
+            exit 1
+          }
+          python - <<'PY'
+          import json, sys
+          g = json.load(open("artifacts/graph.json", encoding="utf-8"))
+          assert g["nodes"], "graph.json has zero nodes"
+          assert g["edges"], "graph.json has zero edges"
+          assert g["topics"], "graph.json has zero topics"
+          for t in g["topics"]:
+              if t["count"] == 0:
+                  print(f"FAIL: topic {t['id']!r} has zero tutorials", file=sys.stderr)
+                  sys.exit(1)
+          print(f"graph OK: {len(g['nodes'])} nodes, {len(g['edges'])} edges, "
+                f"{len(g['topics'])} topics")
+          PY
+      - name: Verify Pagefind index built
+        run: |
+          test -f docs/pagefind/pagefind.js || {
+            echo "Pagefind index missing — post-render did not produce docs/pagefind/pagefind.js"
+            exit 1
+          }
+          # Index manifest is non-empty (sanity, not byte-perfect).
+          test -s docs/pagefind/pagefind-entry.json || {
+            echo "Pagefind entry index empty"
+            exit 1
+          }
+      - name: Verify related-tutorials partials emitted
+        run: |
+          count=$(find _includes/related -name '*.html' | wc -l)
+          test "$count" -gt 0 || {
+            echo "No related-tutorials partials in _includes/related/"
+            exit 1
+          }
+          echo "related: $count partials"
+
+      # ---------------------------------------------------------------- #
+      # Phase 9b gates. Lighthouse a11y is hard now; lychee stays
+      # warn-only because external/legacy linkrot in tutorial bodies is
+      # out of scope for the overview rebuild and would otherwise block
+      # unrelated PRs.
+      # ---------------------------------------------------------------- #
+
+      - name: Link check (lychee, warn-only)
+        continue-on-error: true
+        uses: lycheeverse/lychee-action@v2
+        with:
+          # Internal links only on this pass; external linkrot is too
+          # noisy to be informative. --root-dir resolves root-relative
+          # links against the rendered docs/ tree (lychee rejects --base
+          # for local roots — needs an absolute path or a URL).
+          args: --no-progress --offline --root-dir ${{ github.workspace }}/docs './docs/**/*.html'
+          fail: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Lighthouse needs an HTTP origin — file:// is rejected as
+      # INVALID_URL. Spin a tiny static server pointing at docs/, audit
+      # overview.html via http://, then the action shuts the server down.
+      - name: Serve docs/ for Lighthouse
+        run: |
+          npx --yes http-server docs -p 8080 -s &
+          echo $! > /tmp/lh-server.pid
+          # Wait until the server actually answers before Lighthouse runs.
+          for i in $(seq 1 20); do
+            curl -fsS http://localhost:8080/overview.html >/dev/null && break
+            sleep 0.5
+          done
+      - name: Lighthouse a11y on overview.html
+        uses: treosh/lighthouse-ci-action@v12
+        with:
+          urls: |
+            http://localhost:8080/overview.html
+          uploadArtifacts: true
+          temporaryPublicStorage: false
+          # Budgets live alongside the workflow so contributors can edit
+          # them without touching the action invocation.
+          configPath: ./.github/lighthouse-budgets.json
+      - name: Stop docs server
+        if: always()
+        run: |
+          if [ -f /tmp/lh-server.pid ]; then
+            kill "$(cat /tmp/lh-server.pid)" 2>/dev/null || true
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
