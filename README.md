@@ -51,7 +51,9 @@ Experimental Design.
 ## Building locally
 
 The site is built with [Quarto](https://quarto.org). R 4.4.1 and
-30 packages are pinned in `renv.lock`.
+30 packages are pinned in `renv.lock`. The render hooks also need Python 3
+and Node.js. CI uses Node 24 LTS for Pagefind and Lighthouse; Node 20 has
+reached end of life.
 
 ```bash
 # Restore R environment
@@ -68,6 +70,10 @@ quarto render
 
 ```bash
 
+# Check rendered internal pages, fragments and referenced assets
+python scripts/check_site.py docs
+python -m unittest discover -s tests -p 'test_site_links.py'
+
 # Decision-tree wizard state-machine tests
 node --test scripts/wizard-test.mjs
 
@@ -75,6 +81,10 @@ node --test scripts/wizard-test.mjs
 # auto-injected "Related tutorials" block on every tutorial.
 python scripts/build_manifest.py    # writes js/tutorials-manifest.json
 ```
+
+Pull requests render the site and run the same build checks as main. Broken local
+navigation blocks the build; external URLs are not requested by this gate. Only
+main builds can upload and deploy the Pages artifact.
 
 ## Repository conventions
 

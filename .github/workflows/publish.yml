@@ -3,15 +3,14 @@ name: Render and deploy
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,7 +34,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
       - uses: quarto-dev/quarto-actions/setup@v2
       - name: Render
         run: quarto render
@@ -82,24 +81,10 @@ jobs:
           }
           echo "related: $count partials"
 
-      # ---------------------------------------------------------------- #
-      # Phase 9b gates. Lighthouse a11y is hard now; lychee stays
-      # warn-only because external/legacy linkrot in tutorial bodies is
-      # out of scope for the overview rebuild and would otherwise block
-      # unrelated PRs.
-      # ---------------------------------------------------------------- #
-
-      - name: Link check (lychee, warn-only)
-        continue-on-error: true
-        uses: lycheeverse/lychee-action@v2
-        with:
-          # Internal links only on this pass; external linkrot is too
-          # noisy to be informative. --root-dir resolves root-relative
-          # links against the rendered docs/ tree (lychee rejects --base
-          # for local roots — needs an absolute path or a URL).
-          args: --no-progress --offline --root-dir ${{ github.workspace }}/docs './docs/**/*.html'
-          fail: false
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify local-link checker
+        run: python -m unittest discover -s tests -p 'test_site_links.py'
+      - name: Check rendered internal navigation and assets
+        run: python scripts/check_site.py docs --base-url https://cttir.github.io/tutorials/
 
       # Lighthouse needs an HTTP origin — file:// is rejected as
       # INVALID_URL. Spin a tiny static server pointing at docs/, audit
@@ -109,7 +94,7 @@ jobs:
           npx --yes http-server docs -p 8080 -s &
           echo $! > /tmp/lh-server.pid
           # Wait until the server actually answers before Lighthouse runs.
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             curl -fsS http://localhost:8080/overview.html >/dev/null && break
             sleep 0.5
           done
@@ -131,11 +116,15 @@ jobs:
           fi
       - name: Reject counting pixels in source and rendered pages
         run: python3 scripts/check-no-counting-pixels.py .
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: docs
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
     needs: build
     runs-on: ubuntu-latest
     environment:
