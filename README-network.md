@@ -172,11 +172,13 @@ python scripts/build_pagefind.py
 3. Pagefind index built (`docs/pagefind/pagefind.js` exists, entry index non-empty).
 4. At least one related-tutorials partial emitted.
 
-Phase 9b (deferred until a remediation pass) adds:
-
-5. `quarto render --fail-if-warnings` (zero warnings tolerated).
+5. Local HTML pages, fragments and referenced assets resolve within the rendered site.
 6. Lighthouse a11y ≥ 95 on `overview.html`.
-7. Link check via `lychee`.
+7. No counting pixels in source or rendered pages.
+
+These gates run on pull requests and main. External URL availability is outside
+this internal-navigation gate and should be reviewed separately. Deployment is
+restricted to main; pull requests have read-only repository permissions.
 
 ## Troubleshooting
 
