@@ -1,7 +1,8 @@
 ---
 title: Time Series Forecaster
 date: "2026-04-17"
-description: "Upload a time series, choose a model, and compare forecasts from ETS, ARIMA, and Prophet side by side"
+date-modified: "2026-12-18"
+description: "How much does a forecasting method improve upon carrying forward an earlier value?"
 categories:
   - Time Series Analysis
   - shiny
@@ -13,39 +14,121 @@ categories:
 
 ## Purpose
 
-Forecasting is as much about model comparison as about any single model. The Time Series Forecaster lets a reader upload a series (or pick a built-in one), split it into training and test windows, fit several model families to the training data, and inspect forecasts and accuracy metrics on the test window.
+The forecaster fits a model to the first part of a series and reserves the end for evaluation. This separates a forecast that can be checked against observations from an extension beyond the available data. The forecast plot shows both, while the error table uses only the reserved observations.
 
-## User inputs
+## Using the controls
 
-- Dataset (built-in monthly/quarterly/daily examples, or a user-uploaded time-indexed CSV)
-- Train/test split point, chosen by a draggable vertical line on the series plot
-- Models to fit (ETS, auto-ARIMA, manual SARIMA with order selectors, Prophet, naive, seasonal-naive)
-- Forecast horizon in time units of the series
-- Transformation toggles: Box-Cox, differencing
+Choose a built-in series or supply a single column of equally spaced values in chronological order. For an uploaded series, enter the number of observations in a seasonal cycle. Set the fraction to hold out, choose a model and specify how many additional periods to forecast. The controls support up to 48 extra periods. The implementation always holds out at least one observation, even at a fraction of zero.
 
-## Outputs
+## Worked example
 
-- Series plot with training and test regions shaded differently and forecasts overlaid
-- Diagnostic panel: ACF/PACF of residuals, Ljung-Box test, normality plot
-- Accuracy table: MAE, RMSE, MAPE, MASE across all fitted models on the test window
-- A "forecast details" sidebar for the currently selected model with point forecasts and 80/95 PIs
+Start with the monthly passenger series and reserve the last quarter of the observations. Set the extra horizon to twelve months. Fit the seasonal naive method first. Its prediction for a month repeats the corresponding value from the last observed cycle. If the level is increasing, the errors can have the same sign for much of the reserved period. Look at the forecast and the actual line before reducing those errors to a single average.
 
-## Didactic value
+Fit exponential smoothing and automatic ARIMA with the same split. Compare the mean absolute errors in passenger units and the root mean squared errors, which give greater weight to large misses. A method can have the smaller absolute error on average yet make the largest single mistake. Inspect the residual plot for structure that the model has left unexplained.
 
-Seeing a Prophet fit ride a seasonal swing while an ARIMA ignores it (or vice versa) communicates the inductive biases of each family. Watching the 95% PIs fan out over the forecast horizon reinforces that uncertainty grows with lead time -- a property many students forget when interpreting a point forecast.
+## Interpreting the result
 
-## Embedded in
+Changing the hold-out fraction changes both the training history and the period being scored. Repeat the comparison at another split and note any reversal in ranking. The result from one origin may depend on an unusual final season. For a more representative evaluation, use several rolling origins and compare methods separately at the horizons that matter for the intended forecast.
 
-- `time-series/arima-models.md`
-- `time-series/seasonal-decomposition.md`
-- `time-series/forecast-evaluation.md`
+<!-- lab:start -->
 
-## Source code
+## Companion exercise {#example-comparison}
 
-Local: `apps/09-time-series-forecaster/`
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore time dependence in a simulated series">
+<h3>Explore time dependence in a simulated series</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../examples/09-time-series-forecaster/comparison.png" alt="Correlation, DifferenceRMSE by Lag. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Correlation, DifferenceRMSE by Lag"><thead><tr><th scope="col">Lag</th><th scope="col">Correlation</th><th scope="col">DifferenceRMSE</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.5720873</td><td>0.8057547</td></tr>
+<tr><th scope="row">2</th><td>0.3330873</td><td>1.008585</td></tr>
+<tr><th scope="row">3</th><td>0.01702263</td><td>1.217949</td></tr>
+<tr><th scope="row">4</th><td>-0.3295505</td><td>1.418954</td></tr>
+<tr><th scope="row">5</th><td>-0.4965236</td><td>1.513143</td></tr>
+<tr><th scope="row">6</th><td>-0.5885106</td><td>1.568238</td></tr>
+<tr><th scope="row">7</th><td>-0.5003522</td><td>1.530425</td></tr>
+<tr><th scope="row">8</th><td>-0.3721536</td><td>1.459079</td></tr>
+<tr><th scope="row">9</th><td>-0.01708535</td><td>1.236309</td></tr>
+<tr><th scope="row">10</th><td>0.3205303</td><td>0.9652262</td></tr>
+<tr><th scope="row">11</th><td>0.4532848</td><td>0.8312635</td></tr>
+<tr><th scope="row">12</th><td>0.5675153</td><td>0.6881085</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/09-time-series-forecaster/example.R" download="09-time-series-forecaster-example.R" class="no-external-icon">R script</a><a href="../examples/09-time-series-forecaster/observations.csv" download="09-time-series-forecaster-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../examples/09-time-series-forecaster/comparison.csv" download="09-time-series-forecaster-comparison.csv" class="no-external-icon">Results CSV</a><a href="../examples/09-time-series-forecaster/comparison.png" download="09-time-series-forecaster-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
 
-Run with:
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(1993374)
+time <- 1:96
+signal <- sin(2*pi*time/12)
+dat <- data.frame(time, signal, value = signal + rnorm(96, sd = .45))
+ac <- acf(dat$value, lag.max = 12, plot = FALSE)
+lags <- 1:12
+err <- sapply(lags, function(h) {
+  delta <- diff(dat$value, lag = h)
+  sqrt(mean(delta^2))
+})
+tab <- data.frame(Lag = lags, Correlation = as.numeric(ac$acf)[-1],
+                  DifferenceRMSE = err)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Run locally
+
+Open the [application source](https://github.com/CTTIR/tutorials/tree/main/apps/09-time-series-forecaster) to check the package imports (shiny, ggplot2, forecast). From the root of the downloaded tutorials repository, run the following command in R.
 
 ```r
 shiny::runApp("apps/09-time-series-forecaster")
 ```
+
+## Continue reading
+
+- [Forecast Accuracy Metrics](../tutorials/time-series/forecast-accuracy-metrics.qmd)
+- [Rolling-Origin Cross-Validation](../tutorials/time-series/rolling-origin-cv.qmd)

@@ -1,6 +1,7 @@
 ---
 title: Changepoint Detection
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Identifying abrupt shifts in mean, variance, or slope of a time series"
 categories:
   - Time Series Analysis
@@ -57,6 +58,96 @@ cpts(cp_v)
 
 A reporting sentence: "PELT with BIC penalty detected two changepoints at times 100 and 200, recovering the simulated three-segment mean structure (segment means $0.04$, $2.95$, $-0.97$); a sensitivity analysis with MBIC and Hannan-Quinn penalties yielded the same changepoints." Always report the algorithm, the penalty, and a sensitivity check across penalties.
 
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore time dependence in a simulated series">
+<h3>Explore time dependence in a simulated series</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/changepoint-detection/comparison.png" alt="Correlation, DifferenceRMSE by Lag. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Correlation, DifferenceRMSE by Lag"><thead><tr><th scope="col">Lag</th><th scope="col">Correlation</th><th scope="col">DifferenceRMSE</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.6226397</td><td>0.723</td></tr>
+<tr><th scope="row">2</th><td>0.3421263</td><td>0.9405088</td></tr>
+<tr><th scope="row">3</th><td>0.004984781</td><td>1.165686</td></tr>
+<tr><th scope="row">4</th><td>-0.3814279</td><td>1.383513</td></tr>
+<tr><th scope="row">5</th><td>-0.6275734</td><td>1.509843</td></tr>
+<tr><th scope="row">6</th><td>-0.6946251</td><td>1.549808</td></tr>
+<tr><th scope="row">7</th><td>-0.5481029</td><td>1.484454</td></tr>
+<tr><th scope="row">8</th><td>-0.3806909</td><td>1.399118</td></tr>
+<tr><th scope="row">9</th><td>-0.0009558863</td><td>1.180024</td></tr>
+<tr><th scope="row">10</th><td>0.317782</td><td>0.9454288</td></tr>
+<tr><th scope="row">11</th><td>0.5099558</td><td>0.7681341</td></tr>
+<tr><th scope="row">12</th><td>0.6052295</td><td>0.6631877</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/changepoint-detection/example.R" download="changepoint-detection-example.R" class="no-external-icon">R script</a><a href="../../examples/changepoint-detection/observations.csv" download="changepoint-detection-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/changepoint-detection/comparison.csv" download="changepoint-detection-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/changepoint-detection/comparison.png" download="changepoint-detection-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(1273157)
+time <- 1:96
+signal <- sin(2*pi*time/12)
+dat <- data.frame(time, signal, value = signal + rnorm(96, sd = .45))
+ac <- acf(dat$value, lag.max = 12, plot = FALSE)
+lags <- 1:12
+err <- sapply(lags, function(h) {
+  delta <- diff(dat$value, lag = h)
+  sqrt(mean(delta^2))
+})
+tab <- data.frame(Lag = lags, Correlation = as.numeric(ac$acf)[-1],
+                  DifferenceRMSE = err)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
 ## Practical Tips
 
 - Choose the right change type: `cpt.mean` for mean shifts, `cpt.var` for variance shifts, `cpt.meanvar` for both, regression-based methods for coefficient breaks.
@@ -69,3 +160,7 @@ A reporting sentence: "PELT with BIC penalty detected two changepoints at times 
 ## R Packages Used
 
 `changepoint` for `cpt.mean()`, `cpt.var()`, `cpt.meanvar()`, and PELT/Binary Segmentation algorithms; `bcp` for Bayesian changepoint detection with posterior probabilities; `ecp` for non-parametric multivariate changepoints; `cpm` for online changepoint methods.
+
+## Go further
+
+- [Separating a level shift from a slope change](interrupted-series.qmd)

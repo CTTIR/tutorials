@@ -289,7 +289,7 @@ def collect_tutorials(by_slug: dict[str, dict], by_display: dict[str, dict]) -> 
         text = qmd.read_text(encoding="utf-8", errors="replace")
         fm = parse_frontmatter(text)
 
-        for required in ("title", "date", "description"):
+        for required in ("title", "date", "date-modified", "description"):
             if not fm.get(required):
                 raise BuildError(
                     f"{qmd.relative_to(ROOT)} missing required front-matter "
@@ -368,6 +368,7 @@ def collect_tutorials(by_slug: dict[str, dict], by_display: dict[str, dict]) -> 
             "tags": enriched_tags,
             "labels": labels,
             "date": date[:10],
+            "modified": fm["date-modified"],
             "year": year,
             "summary": fm["description"],
         })
@@ -477,11 +478,11 @@ def write_tutorials_csv(nodes):
     out = ARTIFACTS / "tutorials.csv"
     with out.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["id", "title", "url", "topic", "tags", "labels", "date"])
+        w.writerow(["id", "title", "url", "topic", "tags", "labels", "date", "modified"])
         for n in nodes:
             w.writerow([
                 n["id"], n["title"], n["url"], n["topic"],
-                "|".join(n["tags"]), "|".join(n["labels"]), n["date"],
+                "|".join(n["tags"]), "|".join(n["labels"]), n["date"], n["modified"],
             ])
     return out
 

@@ -4,7 +4,6 @@
 
 import { makeMatcher } from "./state.js";
 
-const MAX_RENDER = 600;
 
 export function createList({ root, graph, topicById }) {
   const container = document.getElementById("tutorial-list");
@@ -29,7 +28,7 @@ export function createList({ root, graph, topicById }) {
     if (empty) empty.hidden = true;
 
     const frag = document.createDocumentFragment();
-    for (const t of items.slice(0, MAX_RENDER)) {
+    for (const t of items) {
       frag.appendChild(renderCard(t, root, topicById, snippets?.get(t.id)));
     }
     container.appendChild(frag);

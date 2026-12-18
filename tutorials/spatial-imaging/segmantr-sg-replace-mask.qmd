@@ -1,0 +1,129 @@
+---
+title: "Review the change in area before replacing a stored mask · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much of a reviewed label image changes when a region grows?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## How much of a reviewed label image changes when a region grows?
+
+A square of seven by seven pixels supplies a small baseline mask. Add a strip of known height below it in each candidate copy. The example reviews the original in memory, records its revision and requests a replacement against that same baseline. The downloadable values describe the starting grid and the script creates each alternative.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_replace_mask and inspect the object passed to it before running the remaining lines. The input file contains 400 records. The results table has 5 rows, identified by the AddedRows column.
+
+State which grid or project version the proposed change refers to. A region can have the correct size yet be attached to a different position or frame. Keep the original and the proposed result separate while comparing the two. The script builds the full objects in memory and the input file records the values or settings needed to follow the numerical example.
+
+## Read the comparison
+
+The original foreground has 49 pixels. One added row gives 56 and five added rows give 84. Each proposed replacement has a different revision. The number of changed positions agrees with the increase in foreground area here because the edit only adds pixels. That equality need not hold for a translated or reshaped object.
+
+Original remains at 49. NewVersion remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count unequal matrix entries directly before comparing versions. The expected number is seven times the added height. Repeat each trial from the same reviewed object so that the width of the previous trial cannot accumulate into the next. All replacements in this exercise are confined to newly constructed objects.
+
+## Try a change
+
+Move the original square by one column while keeping its dimensions fixed. Compare the difference in total area with the count of changed pixels. A translation preserves area but removes one strip and adds another. A review based entirely on region size would miss the movement.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-replace-mask/comparison.png" alt="Original, Revised, Difference, NewVersion by AddedRows. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Original, Revised, Difference, NewVersion by AddedRows"><thead><tr><th scope="col">AddedRows</th><th scope="col">Original</th><th scope="col">Revised</th><th scope="col">Difference</th><th scope="col">NewVersion</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>49</td><td>56</td><td>7</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>49</td><td>63</td><td>14</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>49</td><td>70</td><td>21</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>49</td><td>77</td><td>28</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>49</td><td>84</td><td>35</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-replace-mask/example.R" download="segmantr-sg-replace-mask-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-replace-mask/observations.csv" download="segmantr-sg-replace-mask-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-replace-mask/comparison.csv" download="segmantr-sg-replace-mask-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-replace-mask/comparison.png" download="segmantr-sg-replace-mask-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4683)
+a <- matrix(0L, 20, 20)
+a[4:10, 4:10] <- 1L
+dat <- data.frame(expand.grid(Y = 1:20, X = 1:20), Original = as.vector(a))
+stage <- segmantR::sg_stage_mask(segmantR::new_sg_mask(a), source = "example")
+v <- segmantR::sg_mask_revision(stage)
+old <- segmantR::sg_review_mask(stage, reviewer = "example", expected_revision = v)
+tab <- purrr::map_dfr(1:5, function(k) {
+  b <- a
+  b[11:(10 + k), 4:10] <- 1L
+  candidate <- segmantR::new_sg_mask(b)
+  changed <- segmantR::sg_replace_mask(old, candidate, expected_revision = v, overwrite = TRUE)
+  data.frame(AddedRows = k, Original = sum(a), Revised = sum(b), Difference = sum(a != b),
+             NewVersion = as.integer(!identical(v, segmantR::sg_mask_revision(changed))))
+})
+stopifnot(all(tab$Difference == 7 * tab$AddedRows), all(tab$NewVersion == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspect a proposed annotation merge before applying it](../spectral-imaging/hyperannotatr-at-stage-qupflowr.qmd)
+- [Keep unknown labels separate from the background](../spectral-imaging/hypermodr-hm-stage-annotations.qmd)
+- [Recover a proposed displacement from a moving patch](../spectral-imaging/hypervideor-hv-proposal.qmd)
+- [Check a pixel transform against a known inverse](../spectral-imaging/qupflowr-qp-hsi-validate.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

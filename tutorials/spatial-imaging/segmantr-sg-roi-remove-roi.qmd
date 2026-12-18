@@ -1,0 +1,129 @@
+---
+title: "Check that an edit removes only the requested region · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can an edit preserve the number of regions yet alter their spatial extent?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## How can an edit preserve the number of regions yet alter their spatial extent?
+
+Six equally sized boxes share a category but have unique identifiers. Omit one box from a fresh copy for each comparison. Recover the retained identifiers and calculate the span between their outermost horizontal edges. Because the boxes share a size, the number of retained objects and their total area are constant.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_roi_remove_roi and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Excluded column.
+
+Start from a small grid with synthetic rectangles and known identifiers. Record which layers are active and which regions they hold. A useful audit combines an inventory of names, a count of retained objects and a spatial summary. A change can leave two of these quantities untouched and still alter the third. The examples work on in-memory copies so that each comparison has the same starting point.
+
+## Read the comparison
+
+Dropping either outer box leaves a horizontal span of 45. Dropping any interior box leaves the original span of 55. All six versions have five boxes. A bounding rectangle is sensitive to the endpoints of the arrangement and can ignore a substantial gap in the middle. Region count and span describe complementary properties.
+
+Count remains at 5. Span ranges from 45 to 55. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the set of retained region identifiers with the original list after excluding the requested key. This checks the actual edit before using those identifiers to retrieve coordinates. Two different interior omissions can produce the same count and span, so summaries alone cannot identify the excluded object.
+
+## Try a change
+
+Compare the largest gap between successive retained boxes in each version. The interior omissions should now become visible. Repeat after changing the width of one box and calculate its right edge individually. A shared-width shortcut is valid only for the original construction.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-remove-roi/comparison.png" alt="Count, Leftmost, Rightmost, Span by Excluded. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Leftmost, Rightmost, Span by Excluded"><thead><tr><th scope="col">Excluded</th><th scope="col">Count</th><th scope="col">Leftmost</th><th scope="col">Rightmost</th><th scope="col">Span</th></tr></thead><tbody>
+<tr><th scope="row">R1</th><td>5</td><td>15</td><td>60</td><td>45</td></tr>
+<tr><th scope="row">R2</th><td>5</td><td>5</td><td>60</td><td>55</td></tr>
+<tr><th scope="row">R3</th><td>5</td><td>5</td><td>60</td><td>55</td></tr>
+<tr><th scope="row">R4</th><td>5</td><td>5</td><td>60</td><td>55</td></tr>
+<tr><th scope="row">R5</th><td>5</td><td>5</td><td>60</td><td>55</td></tr>
+<tr><th scope="row">R6</th><td>5</td><td>5</td><td>50</td><td>45</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-remove-roi/example.R" download="segmantr-sg-roi-remove-roi-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-remove-roi/observations.csv" download="segmantr-sg-roi-remove-roi-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-remove-roi/comparison.csv" download="segmantr-sg-roi-remove-roi-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-remove-roi/comparison.png" download="segmantr-sg-roi-remove-roi-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4702)
+dat <- data.frame(ID = paste0("R", 1:6), Left = seq(5, 55, 10))
+layer <- segmantR::sg_roi_layer("boxes")
+for (i in seq_len(nrow(dat))) {
+  x <- dat$Left[i]
+  r <- segmantR::sg_roi_rect(x, 5, x + 5, 10, label = "common", id = dat$ID[i])
+  layer <- segmantR::sg_roi_layer_add(layer, r)
+}
+p <- segmantR::sg_roi_project(segmantR::sg_roi_frame(c(64, 64)), layer)
+tab <- purrr::map_dfr(dat$ID, function(key) {
+  copy <- segmantR::sg_roi_remove_roi(p, key)
+  keys <- segmantR::sg_roi_rois(copy)$roi_id
+  left <- dat$Left[dat$ID %in% keys]
+  stopifnot(setequal(keys, setdiff(dat$ID, key)))
+  data.frame(Excluded = key, Count = length(keys), Leftmost = min(left),
+             Rightmost = max(left) + 5, Span = max(left) + 5 - min(left))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish a hidden annotation layer from an empty one](segmantr-sg-roi-layers.qmd)
+- [Compare coverage after removing an overlapping layer](segmantr-sg-roi-remove-layer.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

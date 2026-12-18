@@ -1,0 +1,140 @@
+---
+title: "Choosing adjustment variables with causal diagrams"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does extra practice improve a recital score?"
+categories:
+  - Experimental Design
+  - dag
+  - adjustment
+  - confounding
+---
+
+## Introduction
+
+Does extra practice improve a recital score? A teacher records prior ability, practice, fluency and the final score. The value of adjusting for fluency depends on when it was measured. Two diagrams with the same four labels give different answers to an apparently simple modelling question.
+
+## Prerequisites
+
+Use dagitty to inspect the diagrams and base R to reproduce the first one numerically. Think of one record as one student. Each arrow states a possible direct cause under the proposed story. A route through a shared cause can create an association even before practice has any effect.
+
+## Theory
+
+In the first diagram, prior ability affects practice and performance. Practice can improve performance directly and through fluency. To estimate the total effect, block the route through prior ability while leaving the route through fluency open. Measuring fluency halfway through a term can make this ordering plausible.
+
+## Assumptions and design
+
+In the second diagram, a fluency assessment precedes the practice schedule. It influences both the choice of practice time and performance. Leaving out this early measurement would leave a second common cause uncontrolled. The diagrams encode assumptions about time and cause that a correlation matrix alone cannot settle.
+
+## Output and results
+
+The adjustment sets are ability in the first case and ability plus fluency in the second. In the simulated first case, one extra unit of practice gives one point directly. It also adds half a unit of fluency worth two points per unit. The expected total gain is therefore two points.
+
+## Interpretation
+
+With 5,000 students the fitted practice coefficient is about 2.02 after adjusting for ability. Adding fluency brings it to 1.00. Here independent errors, linear effects and the absence of an unmeasured fluency–score cause make the second coefficient interpretable as a direct effect. A general mediation study needs its own identification argument.
+
+## Comparing approaches
+
+Compare this design decision with choosing a model by prediction error. A late measurement can be extremely helpful in predicting the score while changing the effect under study. Drawing an alternative diagram with a shared unmeasured cause is a useful way to expose that distinction.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/causal-adjustment/comparison.png" alt="Estimate, Expected by Path. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, Expected by Path"><thead><tr><th scope="col">Path</th><th scope="col">Estimate</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">Total</th><td>2.016409</td><td>2</td></tr>
+<tr><th scope="row">Direct</th><td>1.002004</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/causal-adjustment/example.R" download="causal-adjustment-example.R" class="no-external-icon">R script</a><a href="../../examples/causal-adjustment/observations.csv" download="causal-adjustment-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/causal-adjustment/comparison.csv" download="causal-adjustment-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/causal-adjustment/comparison.png" download="causal-adjustment-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(dagitty)
+g1 <- dagitty("dag { ability -> practice; ability -> score;
+                     practice -> score; practice -> fluency;
+                     fluency -> score }")
+g2 <- dagitty("dag { ability -> practice; ability -> score;
+                     practice -> score; fluency -> practice;
+                     fluency -> score }")
+adjust <- function(g) {
+  adjustmentSets(g, exposure = "practice", outcome = "score")
+}
+adjust(g1)
+adjust(g2)
+set.seed(39)
+ability <- rnorm(5000)
+practice <- ability + rnorm(5000)
+fluency <- 0.5 * practice + rnorm(5000)
+score <- practice + 2 * fluency + ability + rnorm(5000)
+total <- coef(lm(score ~ practice + ability))["practice"]
+direct <- coef(lm(score ~ practice + ability + fluency))["practice"]
+stopifnot(abs(total - 2) < .15, abs(direct - 1) < .15)
+unname(c(total, direct))
+
+dat <- data.frame(ability, practice, fluency, score)
+tab <- data.frame(Path = c("Total", "Direct"), Estimate = c(total, direct),
+                  Expected = c(2, 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the exposure, outcome, intended total effect, timing and proposed common causes. Keep both diagrams if the timing of fluency is uncertain. Present the corresponding estimates as answers to their respective questions and state which chronology the numerical exercise assumes.
+
+## Further reading
+
+- [Multiple Linear Regression](../regression-modelling/multiple-linear-regression.qmd)
+- [Adjustment sets in dagitty](https://rdrr.io/cran/dagitty/man/adjustmentSets.html)

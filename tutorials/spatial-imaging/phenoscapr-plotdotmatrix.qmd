@@ -1,0 +1,122 @@
+---
+title: "Weighting a dot matrix by its size variable · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a typical row describe the average tile or the average represented observation?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Does a typical row describe the average tile or the average represented observation?
+
+Each dot carries a signal and a size. An unweighted average gives each column one vote. A weighted mean uses the size variable as a multiplier and divides by the total mass. That second quantity has a pooled interpretation only if the sizes are meaningful denominators for the signals.
+
+![Weighting a dot matrix by its size variable](../../examples/phenoscapr-plotdotmatrix/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotDotMatrix()` to follow the example. The first minimum of Weighted is -1.343258 at row A. The maximum is 0.2609292 at row C. Look for row A and D in the table. These give the low and high values of Mass, respectively 132 and 243.
+
+Follow Weighted and Mass together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected row before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Multiply every size in one row by three. Its weighted and unweighted means remain unchanged while the total mass triples. Then concentrate the same mass on the strongest signal and watch the weighted summary move. Use numeric sizes from the data for this calculation. A diameter measured on screen can be a nonlinear representation of the underlying weight.
+
+## Reconstruct a mark from the source
+
+Choose a single displayed group and recover its input rows before applying any display transformation. Check the sort order, the grouping variable and the rule used to map values to position or colour. Rebuild that group by itself and compare the axis limits with the original panel. Automatic rescaling can make the same observations look much more variable. Keep common limits whenever the intended task is comparison across panels.
+
+## Reproduce the result in R
+
+The accompanying extract contains 16 rows with the following fields in file order — `row`, `column`, `size`, `signal`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotDotMatrix() with phenoscapR">
+<h3>Explore PlotDotMatrix() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdotmatrix/comparison.png" alt="Typical, Weighted, Mass by row. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Typical, Weighted, Mass by row"><thead><tr><th scope="col">row</th><th scope="col">Typical</th><th scope="col">Weighted</th><th scope="col">Mass</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>-0.85</td><td>-1.343258</td><td>132</td></tr>
+<tr><th scope="row">B</th><td>-0.21</td><td>-0.2047761</td><td>134</td></tr>
+<tr><th scope="row">C</th><td>0.1475</td><td>0.2609292</td><td>226</td></tr>
+<tr><th scope="row">D</th><td>-0.0525</td><td>-0.1576955</td><td>243</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdotmatrix/example.R" download="phenoscapr-plotdotmatrix-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdotmatrix/observations.csv" download="phenoscapr-plotdotmatrix-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotdotmatrix/comparison.csv" download="phenoscapr-plotdotmatrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdotmatrix/comparison.png" download="phenoscapr-plotdotmatrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- expand.grid(row = LETTERS[1:4], column = paste0("M",1:4), stringsAsFactors = FALSE)
+dat$size <- sample(10:95,nrow(dat))
+dat$signal <- round(rnorm(nrow(dat)),2)
+view <- PlotDotMatrix(dat)
+tab <- as.data.frame(dplyr::summarise(dplyr::group_by(dat,row),
+  Typical = mean(signal), Weighted = weighted.mean(signal,size), Mass = sum(size)))
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover a pooled signal by weighting each row summary by its mass. This agrees with a calculation on the underlying entries when the weights add across rows.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+weighted.mean(x$Weighted,x$Mass)
+```
+
+The result from the supplied file is **-0.2504762**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Reading changes across ordered bands](../spatial-imaging/phenoscapr-plotbandprofiles.qmd)
+- [Thresholds and apparent overlap in two colour channels](../spatial-imaging/phenoscapr-plotfluorescencefield.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

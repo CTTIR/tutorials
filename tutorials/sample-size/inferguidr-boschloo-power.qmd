@@ -1,0 +1,128 @@
+---
+title: "Verifying exact power by summing rejected tables"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What fraction of repeated samples would enter the rejection region under a proposed difference?"
+categories:
+  - Sample Size & Power
+  - inferguidR
+  - stats
+  - purrr
+---
+
+## The question
+
+What fraction of repeated samples would enter the rejection region under a proposed difference?
+
+Keep the group sizes fixed at eight and ten. In the first group the event probability is 0.2. In the second it moves from 0.3 to 0.9. The one-sided rule is prespecified to detect a smaller first probability. A fixed rule permits the same rejected count pairs to be reused across the entire grid.
+
+## Setting up the calculation
+
+The inferguidR function `boschloo_power()` supplies the starting point. The planning package calculates power and the complementary type II error. For a separate calculation the analysis package supplies the rejected tables. Their joint masses are products of two binomial probabilities. Summing those products checks the planning result without using its reported power in the calculation.
+
+Separate the probabilities used for planning from proportions calculated after sampling. A planned probability of 0.7 can be used with any integer group size even when exactly seventy percent of that group cannot be observed. Rounding the planning probabilities to feasible counts would change the assumed alternative at each sample size. Keep the assumed rates fixed when comparing allocations and record the convention for constructing a two-sided rule.
+
+## What the table shows
+
+There are 13 settings in the comparison. At Second 0.6 the calculation gives Power 0.4904, Beta 0.5096, Check 0.4904. Across the full grid the largest absolute difference between Power and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+The two packages may share region construction code. This comparison checks the weighting and conventions, leaving a separate question about how the region was chosen. For independent confirmation compare a small grid with another exact implementation after matching the direction of the comparison and the handling of ties.
+
+## A check to try
+
+At the highest second probability, power is about 0.920. The corresponding probability of missing the selected alternative is about 0.080. The two columns add to one because the decision is binary for every attainable count pair. A design with an inconclusive outcome would require an additional category.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_power with inferguidR">
+<h3>Explore boschloo_power with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-boschloo-power/comparison.png" alt="Power, Beta, Check by Second. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Beta, Check by Second"><thead><tr><th scope="col">Second</th><th scope="col">Power</th><th scope="col">Beta</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">0.3</th><td>0.07780452</td><td>0.9221955</td><td>0.07780452</td></tr>
+<tr><th scope="row">0.35</th><td>0.1211424</td><td>0.8788576</td><td>0.1211424</td></tr>
+<tr><th scope="row">0.4</th><td>0.1757468</td><td>0.8242532</td><td>0.1757468</td></tr>
+<tr><th scope="row">0.45</th><td>0.2415298</td><td>0.7584702</td><td>0.2415298</td></tr>
+<tr><th scope="row">0.5</th><td>0.3175142</td><td>0.6824858</td><td>0.3175142</td></tr>
+<tr><th scope="row">0.55</th><td>0.401573</td><td>0.598427</td><td>0.401573</td></tr>
+<tr><th scope="row">0.6</th><td>0.4903951</td><td>0.5096049</td><td>0.4903951</td></tr>
+<tr><th scope="row">0.65</th><td>0.5797856</td><td>0.4202144</td><td>0.5797856</td></tr>
+<tr><th scope="row">0.7</th><td>0.6653179</td><td>0.3346821</td><td>0.6653179</td></tr>
+<tr><th scope="row">0.75</th><td>0.7432343</td><td>0.2567657</td><td>0.7432343</td></tr>
+<tr><th scope="row">0.8</th><td>0.8113604</td><td>0.1886396</td><td>0.8113604</td></tr>
+<tr><th scope="row">0.85</th><td>0.8696523</td><td>0.1303477</td><td>0.8696523</td></tr>
+<tr><th scope="row">0.9</th><td>0.9198656</td><td>0.08013443</td><td>0.9198656</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-boschloo-power/example.R" download="inferguidr-boschloo-power-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-boschloo-power/observations.csv" download="inferguidr-boschloo-power-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/inferguidr-boschloo-power/comparison.csv" download="inferguidr-boschloo-power-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-boschloo-power/comparison.png" download="inferguidr-boschloo-power-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+dat <- data.frame(second=seq(.3,.9,.05))
+region <- infercalcR::boschloo_region(8,10,variant="less")$rejected
+tab <- purrr::map_dfr(dat$second,function(p) {
+  z <- boschloo_power(8,10,.2,p,variant="less")
+  check <- sum(dbinom(region$x1,8,.2)*dbinom(region$x2,10,p))
+  data.frame(Second=p,Power=z$power,Beta=z$beta,Check=check)
+})
+stopifnot(max(abs(tab$Power-tab$Check)) < 1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reusing a Boschloo design kernel](../inference/infercalcr-boschloo-design-kernel.qmd)
+- [inferguidR source and examples](https://github.com/CTTIR/inferguidR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

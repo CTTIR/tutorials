@@ -1,0 +1,137 @@
+---
+title: "Checking a physical inverse against a fitted calibration · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What changes when the slope is known before observations arrive?"
+categories:
+  - "Spectral Imaging"
+  - hypermodR
+  - dplyr
+---
+
+## What changes when the slope is known before observations arrive?
+
+A synthetic forward law multiplies amount by two and the inverse divides a measured signal by two. With exact inputs their composition must recover the starting values. Add noise on the measurement side and compare that fixed inverse with a regression of known amount on recorded signal.
+
+## Inspect the comparison
+
+Use `hypermodR::hm_physics_kernel()` to follow the example. Fitted ranges from 1.132318 to 10.05016. The first rows attaining those limits have True values 1 and 10, respectively.
+
+Open **Explore relationships** and select Signal vertically. Switch the horizontal choice between row number and Fitted. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+The regression has access to all ten reference amounts. Smaller residuals on these same points offer little evidence for use on new signals. Hold out the high end of the range and compare extrapolation as a follow-up. Fitting signal on amount and algebraically inverting that line solves a different least squares problem. The hybrid specification records a possible model. The illustrated regression is fitted separately.
+
+## Separate development and assessment
+
+In a larger experiment, assign complete subjects to partitions before deriving features or tuning a model. Repeated acquisitions from the same source can make a random row split appear easier than a split by subject. Save the original partition identifiers and compare competing procedures on the same held-out observations. When a procedure uses feedback to change its next training sample, reserve a separate evaluation set throughout that process.
+
+## Reproduce the result in R
+
+The accompanying extract contains 10 rows with the following fields in file order — `amount`, `signal`, `recorded`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hm_physics_kernel() with hypermodR">
+<h3>Explore hm_physics_kernel() with hypermodR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-physics-kernel/comparison.png" alt="Signal, Fixed, Fitted by True. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Signal, Fixed, Fitted by True"><thead><tr><th scope="col">True</th><th scope="col">Signal</th><th scope="col">Fixed</th><th scope="col">Fitted</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2.156177</td><td>1.078088</td><td>1.132318</td></tr>
+<tr><th scope="row">2</th><td>3.676093</td><td>1.838046</td><td>1.898029</td></tr>
+<tr><th scope="row">3</th><td>6.041771</td><td>3.020886</td><td>3.089822</td></tr>
+<tr><th scope="row">4</th><td>7.974575</td><td>3.987288</td><td>4.063539</td></tr>
+<tr><th scope="row">5</th><td>9.800008</td><td>4.900004</td><td>4.983164</td></tr>
+<tr><th scope="row">6</th><td>11.24517</td><td>5.622587</td><td>5.711216</td></tr>
+<tr><th scope="row">7</th><td>13.77946</td><td>6.889728</td><td>6.987949</td></tr>
+<tr><th scope="row">8</th><td>15.69396</td><td>7.846982</td><td>7.952449</td></tr>
+<tr><th scope="row">9</th><td>18.03407</td><td>9.017033</td><td>9.131357</td></tr>
+<tr><th scope="row">10</th><td>19.85786</td><td>9.928931</td><td>10.05016</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-physics-kernel/example.R" download="hypermodr-hm-physics-kernel-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-physics-kernel/observations.csv" download="hypermodr-hm-physics-kernel-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hypermodr-hm-physics-kernel/comparison.csv" download="hypermodr-hm-physics-kernel-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-physics-kernel/comparison.png" download="hypermodr-hm-physics-kernel-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hypermodR)
+set.seed(2026)
+kernel <- hm_physics_kernel(
+  forward = function(concentration, p) concentration * p$scale,
+  inverse = function(spectra, p) as.vector(spectra) / p$scale,
+  parameters = list(scale = 2), source = "synthetic linear law",
+  units = c(input = "signal", output = "amount")
+)
+class(kernel)
+task <- hm_task("response", "regression", "spectrum", "subject_id")
+spec <- hm_model_spec("physics_hybrid", task,
+                      list(kernel = kernel, residual_model = "lm"))
+spec$model_id
+dat <- data.frame(amount = 1:10)
+dat$signal <- kernel$forward(dat$amount,kernel$parameters)
+dat$recorded <- dat$signal + rnorm(10, sd = .3)
+fit <- lm(amount ~ recorded, dat)
+tab <- dplyr::transmute(dat, True = amount, Signal = recorded,
+  Fixed = kernel$inverse(recorded,kernel$parameters), Fitted = fitted(fit))
+stopifnot(max(abs(kernel$inverse(dat$signal, kernel$parameters) - dat$amount)) < 1e-10)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare the mean squared errors of the fixed inverse and the fitted regression on these training points. A positive difference favours the fitted line in this sample.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+mean((x$True-x$Fixed)^2)-mean((x$True-x$Fitted)^2)
+```
+
+The result from the supplied file is **0.008041231**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Building a label queue without using the held-out case](../spectral-imaging/hypermodr-hm-active-learning.qmd)
+- [A two-stream model specification and an ablation exercise](../spectral-imaging/hypermodr-hm-dual-stream-mhsi.qmd)
+- [hypermodR in the package guide](../../methods.qmd#hypermodr) · [source for the example version](https://github.com/CTTIR/hypermodR/tree/91d399fcb703705f1f2fef68dd4a3c263c4b81cf) · [R package versions](../../examples/packages.csv)

@@ -1,6 +1,7 @@
 ---
 title: "Fisher's Exact Test"
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Exact test for 2x2 (and r x c) contingency tables, based on the hypergeometric distribution"
 categories:
   - Inferential Statistics
@@ -61,22 +62,102 @@ fisher.test(big)
 
 ## Output & Results
 
-```
-        Fisher's Exact Test for Count Data
-data:  tab
-p-value = 0.02676
-alternative hypothesis: true odds ratio is not equal to 1
-95 percent confidence interval:
- 0.027 0.918
-sample estimates:
-odds ratio: 0.179
-```
-
-The exact p-value is 0.027; OR = 0.18 (95 % CI 0.03 to 0.92).
+There are three events in 18 observations in the first group and twelve in 32 in the second. The conditional odds ratio estimate is about 0.340 with a 95 percent interval from 0.052 to 1.584. The two-sided exact p-value is 0.199. The continuity-corrected chi-squared comparison gives p = 0.222.
 
 ## Interpretation
 
-For sparse tables, report Fisher's p-value rather than chi-squared. "Among drug-treated patients, 3 of 18 (17 %) experienced the event, compared to 12 of 32 (38 %) controls. Fisher's exact test gave OR 0.18 (95 % CI 0.03 to 0.92), p = 0.027."
+The event fraction is smaller in the first group. The interval includes an odds ratio of one and allows effects in both directions. The larger example uses a different table, so its p-value should be read independently of this comparison.
+
+A two-sided exact p-value is discrete. With very small margins, moving one observation from one cell to another can cause a large jump. Report all four counts and state whether the alternative was directional. Compare the interval with the range of odds ratios that would matter for the application.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fisher-exact-test/comparison.png" alt="Count, Share by Cell. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by Cell"><thead><tr><th scope="col">Cell</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">group_x/event</th><td>8</td><td>0.4</td></tr>
+<tr><th scope="row">group_y/event</th><td>1</td><td>0.05</td></tr>
+<tr><th scope="row">group_x/non_event</th><td>2</td><td>0.1</td></tr>
+<tr><th scope="row">group_y/non_event</th><td>9</td><td>0.45</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fisher-exact-test/example.R" download="fisher-exact-test-example.R" class="no-external-icon">R script</a><a href="../../examples/fisher-exact-test/observations.csv" download="fisher-exact-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fisher-exact-test/comparison.csv" download="fisher-exact-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fisher-exact-test/comparison.png" download="fisher-exact-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "fisher_exact_2x2"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(table = structure(c(8, 1, 2, 9), dim = c(2L, 2L), dimnames = list(c("group_x",
+"group_y"), c("event", "non_event"))))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+counts <- inputs[[1]]
+dat <- as.data.frame(as.table(counts))
+tab <- data.frame(Cell = paste(dat[[1]], dat[[2]], sep = "/"),
+                  Count = dat$Freq, Share = dat$Freq / sum(dat$Freq))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(fisher.test(inputs$table))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

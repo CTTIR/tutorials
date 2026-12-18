@@ -1,0 +1,139 @@
+---
+title: "Thresholds and apparent overlap in two colour channels · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can independent channels produce convincing areas of overlap?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## Can independent channels produce convincing areas of overlap?
+
+Two independently generated grids share a common frame. The first is mapped from its first to its ninety-ninth percentile and the second has a higher lower display limit. The sweep counts pixels above each second-channel quantile and then those also exceeding fifty in the first channel.
+
+![Thresholds and apparent overlap in two colour channels](../../examples/phenoscapr-plotfluorescencefield/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotFluorescenceField()` to follow the example. The first minimum of Visible is 40 at Percent 90. The maximum is 360 at Percent 10.
+
+Choose **Explore relationships** and put Visible on the horizontal axis and Joint on the vertical axis. Follow the row slider from 10 to 90. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Roughly half of the selected pixels can satisfy the second condition by chance because the first grid is uniform from zero to one hundred. Compare the joint count with half the visible count. Move the overlay threshold without changing the data. A convincing composite alone cannot establish association. For spatially smooth fields a useful reference also preserves the spatial structure of each channel.
+
+## Reconstruct a mark from the source
+
+Choose a single displayed group and recover its input rows before applying any display transformation. Check the sort order, the grouping variable and the rule used to map values to position or colour. Rebuild that group by itself and compare the axis limits with the original panel. Automatic rescaling can make the same observations look much more variable. Keep common limits whenever the intended task is comparison across panels.
+
+## Reproduce the result in R
+
+The accompanying extract contains 400 rows with the following fields in file order — `first`, `second`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotFluorescenceField() with phenoscapR">
+<h3>Explore PlotFluorescenceField() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotfluorescencefield/comparison.png" alt="Visible, Joint by Percent. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Visible, Joint by Percent"><thead><tr><th scope="col">Percent</th><th scope="col">Visible</th><th scope="col">Joint</th></tr></thead><tbody>
+<tr><th scope="row">10</th><td>360</td><td>177</td></tr>
+<tr><th scope="row">20</th><td>320</td><td>160</td></tr>
+<tr><th scope="row">30</th><td>280</td><td>139</td></tr>
+<tr><th scope="row">40</th><td>240</td><td>117</td></tr>
+<tr><th scope="row">50</th><td>200</td><td>95</td></tr>
+<tr><th scope="row">60</th><td>160</td><td>81</td></tr>
+<tr><th scope="row">70</th><td>120</td><td>56</td></tr>
+<tr><th scope="row">80</th><td>80</td><td>40</td></tr>
+<tr><th scope="row">90</th><td>40</td><td>23</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotfluorescencefield/example.R" download="phenoscapr-plotfluorescencefield-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotfluorescencefield/observations.csv" download="phenoscapr-plotfluorescencefield-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotfluorescencefield/comparison.csv" download="phenoscapr-plotfluorescencefield-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotfluorescencefield/comparison.png" download="phenoscapr-plotfluorescencefield-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+set.seed(3)
+field <- list(channels = list(one = matrix(runif(400, 0, 100), 20),
+                              two = matrix(runif(400, 0, 100), 20)),
+              centre = c(10, 10), size = 10)
+view <- PlotFluorescenceField(field,
+  layers = list(list(channel = "one", colour = "#00C8FF", lo = "q0.01", hi = "q0.99"),
+                list(channel = "two", colour = "#FF00C8", lo = "q0.5", hi = "q1",
+                     overlay = TRUE)),
+  scale_bar = list(length = 5, label = "5 um"))
+dat <- data.frame(first = as.vector(field$channels$one),
+                  second = as.vector(field$channels$two))
+tab <- purrr::map_dfr(seq(10,90,10), function(p) {
+  b <- dat$second > quantile(dat$second, p/100)
+  data.frame(Percent = p, Visible = sum(b), Joint = sum(b & dat$first > 50))
+})
+png("detail.png",width = 1100, height = 900, res = 132)
+grid::grid.newpage()
+grid::grid.draw(view)
+dev.off()
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the fraction of visible second-channel pixels also passing the first-channel rule at the median cutoff. Compare this with one half.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+with(subset(x,Percent == 50), Joint/Visible)
+```
+
+The result from the supplied file is **0.475**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Weighting a dot matrix by its size variable](../spatial-imaging/phenoscapr-plotdotmatrix.qmd)
+- [Checking class coverage in a coloured territory map](../spatial-imaging/phenoscapr-plotterritories.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

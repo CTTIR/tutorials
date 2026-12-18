@@ -1,6 +1,7 @@
 ---
 title: CatBoost
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Gradient boosting with native categorical handling and ordered target encoding
 categories:
   - Machine Learning
@@ -67,6 +68,95 @@ A trained CatBoost model with feature-importance scores; categorical features ar
 ## Interpretation
 
 "CatBoost achieved log-loss 0.36 on the held-out set. Feature importance ranked the categorical 'cat1' highest, leveraging ordered target encoding to extract signal that plain one-hot encoding misses."
+
+A repeated label can occur in many rows from one source. Even when the encoding for a row uses only earlier outcomes, another row from that source can reveal information unavailable for a new source. Compare a random split with a split that keeps each source together. Choose the latter when new sources are the intended prediction setting.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A probability threshold and its two error rates">
+<h3>A probability threshold and its two error rates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/catboost/comparison.png" alt="Recall, Specificity, Precision by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recall, Specificity, Precision by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">Recall</th><th scope="col">Specificity</th><th scope="col">Precision</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.9915254</td><td>0.1435644</td><td>0.4034483</td></tr>
+<tr><th scope="row">0.2</th><td>0.9491525</td><td>0.3465347</td><td>0.4590164</td></tr>
+<tr><th scope="row">0.3</th><td>0.8728814</td><td>0.5693069</td><td>0.5421053</td></tr>
+<tr><th scope="row">0.4</th><td>0.7627119</td><td>0.7277228</td><td>0.6206897</td></tr>
+<tr><th scope="row">0.5</th><td>0.5762712</td><td>0.7821782</td><td>0.6071429</td></tr>
+<tr><th scope="row">0.6</th><td>0.4745763</td><td>0.8762376</td><td>0.691358</td></tr>
+<tr><th scope="row">0.7</th><td>0.3474576</td><td>0.9306931</td><td>0.7454545</td></tr>
+<tr><th scope="row">0.8</th><td>0.1949153</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">0.9</th><td>0.06779661</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/catboost/example.R" download="catboost-example.R" class="no-external-icon">R script</a><a href="../../examples/catboost/observations.csv" download="catboost-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/catboost/comparison.csv" download="catboost-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/catboost/comparison.png" download="catboost-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(6860820)
+x <- rnorm(320)
+prob <- plogis(1.3*x - .5)
+dat <- data.frame(score = prob, label = rbinom(length(x), 1, prob))
+cuts <- seq(.1, .9, .1)
+evaluate <- function(cut) {
+  yes <- dat$score >= cut
+  pos <- dat$label == 1
+  c(Recall = mean(yes[pos]), Specificity = mean(!yes[!pos]),
+    Precision = mean(pos[yes]))
+}
+tab <- data.frame(Cutoff = cuts, t(sapply(cuts, evaluate)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

@@ -1,0 +1,126 @@
+---
+title: "Distinguish a hidden annotation layer from an empty one · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Is a hidden annotation layer necessarily empty?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - dplyr
+---
+
+## Is a hidden annotation layer necessarily empty?
+
+Four artificial layers represent all combinations of visibility and presence of regions. Give the first and fourth no regions, the second three and the third two. Retrieve the stored layer inventory and calculate the number of regions expected to be drawn when the viewer respects the visibility flag. This keeps editing state separate from geometry.
+
+## Set up the calculation
+
+The calculation uses segmantR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sg_roi_layers and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Layer column.
+
+Start from a small grid with synthetic rectangles and known identifiers. Record which layers are active and which regions they hold. A useful audit combines an inventory of names, a count of retained objects and a spatial summary. A change can leave two of these quantities untouched and still alter the third. The examples work on in-memory copies so that each comparison has the same starting point.
+
+## Read the comparison
+
+There are five stored regions across all layers. Three belong to the visible second layer. The third retains two stored regions while hidden. The first is visible but has nothing to draw. These distinct states would both appear blank to a reader looking at only the current canvas.
+
+Total ranges from 0 to 3. Drawn ranges from 0 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Calculate the expected displayed count as the stored count multiplied by a binary visibility indicator. Sum both columns and compare with the design table. This arithmetic describes visibility settings. It cannot determine whether a visible region lies outside a chosen crop or underneath another shape.
+
+## Try a change
+
+Toggle the third layer to visible in a newly constructed copy and repeat the inventory. The total stored region count should remain fixed while the expected displayed count changes. Decide whether an exported mask should include hidden regions and check the actual export separately.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-layers/comparison.png" alt="Total, Visible, Drawn by Layer. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Total, Visible, Drawn by Layer"><thead><tr><th scope="col">Layer</th><th scope="col">Total</th><th scope="col">Visible</th><th scope="col">Drawn</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>0</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">B</th><td>3</td><td>1</td><td>3</td></tr>
+<tr><th scope="row">C</th><td>2</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">D</th><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-layers/example.R" download="segmantr-sg-roi-layers-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-layers/observations.csv" download="segmantr-sg-roi-layers-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-layers/comparison.csv" download="segmantr-sg-roi-layers-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-layers/comparison.png" download="segmantr-sg-roi-layers-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4691)
+dat <- data.frame(Name = LETTERS[1:4], Visible = c(TRUE, TRUE, FALSE, FALSE),
+                  Boxes = c(0, 3, 2, 0))
+layers <- lapply(1:4, function(i) {
+  x <- segmantR::sg_roi_layer(dat$Name[i], style = segmantR::sg_roi_style(visible = dat$Visible[i]))
+  for (j in seq_len(dat$Boxes[i])) {
+    r <- segmantR::sg_roi_rect(10 * j, 10 * i, 10 * j + 4, 10 * i + 5, label = "box",
+                               id = paste0(dat$Name[i], j))
+    x <- segmantR::sg_roi_layer_add(x, r)
+  }
+  x
+})
+obj <- segmantR::sg_roi_project(segmantR::sg_roi_frame(c(60, 60)), layers)
+tab <- dplyr::transmute(segmantR::sg_roi_layers(obj), Layer = name, Total = n_rois,
+                        Visible = as.integer(visible), Drawn = n_rois * Visible)
+stopifnot(sum(tab$Total) == 5, sum(tab$Drawn) == 3)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare coverage after removing an overlapping layer](segmantr-sg-roi-remove-layer.qmd)
+- [Check that an edit removes only the requested region](segmantr-sg-roi-remove-roi.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

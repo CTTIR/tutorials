@@ -1,0 +1,136 @@
+---
+title: "Precision–recall curves and average precision"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A library can review only a few of the books suggested by a search tool."
+categories:
+  - Machine Learning
+  - precision
+  - recall
+  - classification
+---
+
+## Introduction
+
+A library can review only a few of the books suggested by a search tool. Three of ten catalogue entries contain poetry. The librarian cares about how many suggestions belong to the collection and how many relevant books would be missed if review stopped early.
+
+## Prerequisites
+
+Base R is sufficient. Keep an indicator for the relevant class and a score whose larger values receive priority. The labels must be available even for books below the review threshold. Labelling only the first few books would leave the denominator for recall unknown.
+
+## Theory
+
+At each distinct cutoff, precision divides the number of relevant books retrieved by all books retrieved. Recall divides the same count by all relevant books in the catalogue. Lowering a cutoff can reduce precision while recall stays constant. That horizontal change in the retrieval count is important to the librarian even if it contributes nothing to average precision.
+
+## Assumptions and design
+
+Average precision weights each precision value by the increase in recall as a whole score group enters the result. Two books have score eight. One contains poetry. Since the score cannot distinguish them, both must enter at once. Sorting the poetry book first within the tie would give credit for a distinction the search tool never made.
+
+## Output and results
+
+At the first cutoff precision is one. At eight the librarian has found two poetry books among three suggestions. At five all three have appeared among six suggestions. Each discovery contributes a third of total recall. The average of one, two thirds and one half is 0.722. The collection frequency is 0.30.
+
+## Interpretation
+
+The frequency gives the population precision of a rule that retrieves independently of relevance. In tiny catalogues even a random ranking may obtain an unusually high average precision. To study this, permute the relevance labels while retaining the tied scores and repeat the entire calculation. Compare the observed value with that distribution.
+
+## Comparing approaches
+
+The step sum used by yardstick can differ from a trapezoidal area connecting successive points by straight lines. The pr_summary function in infercalcR reports both quantities separately. Check the treatment of zero recall and the positive label when comparing implementations. Reweighting the class mix can change precision at every cutoff.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/average-precision/comparison.png" alt="Retrieved, Precision, Recall by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Retrieved, Precision, Recall by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">Retrieved</th><th scope="col">Precision</th><th scope="col">Recall</th></tr></thead><tbody>
+<tr><th scope="row">9</th><td>1</td><td>1</td><td>0.3333333</td></tr>
+<tr><th scope="row">8</th><td>3</td><td>0.6666667</td><td>0.6666667</td></tr>
+<tr><th scope="row">7</th><td>4</td><td>0.5</td><td>0.6666667</td></tr>
+<tr><th scope="row">6</th><td>5</td><td>0.4</td><td>0.6666667</td></tr>
+<tr><th scope="row">5</th><td>6</td><td>0.5</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>7</td><td>0.4285714</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>8</td><td>0.375</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>9</td><td>0.3333333</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>10</td><td>0.3</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/average-precision/example.R" download="average-precision-example.R" class="no-external-icon">R script</a><a href="../../examples/average-precision/observations.csv" download="average-precision-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/average-precision/comparison.csv" download="average-precision-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/average-precision/comparison.png" download="average-precision-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+score <- c(9, 8, 8, 7, 6, 5, 4, 3, 2, 1)
+poetry <- c(1, 0, 1, 0, 0, 1, 0, 0, 0, 0)
+cuts <- sort(unique(score), decreasing = TRUE)
+found <- sapply(cuts, function(k) sum(poetry[score >= k]))
+n <- sapply(cuts, function(k) sum(score >= k))
+precision <- found / n
+recall <- found / sum(poetry)
+ap <- sum(diff(c(0, recall)) * precision)
+stopifnot(abs(ap - mean(c(1, 2/3, 3/6))) < 1e-10)
+data.frame(cuts, n, found, precision, recall)
+c(frequency = mean(poetry), AP = ap)
+
+dat <- data.frame(score, poetry)
+tab <- data.frame(Cutoff = cuts, Retrieved = n, Precision = precision, Recall = recall)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the number of relevant books, the rule for ties, average precision and the actual workload at a useful cutoff. Reviewing three suggestions found two of the three poetry books. That operating point gives a concrete meaning to the ranking summary.
+
+## Further reading
+
+- [Class Weights for Imbalanced Data](class-weights-imbalanced.qmd)
+- [Average precision in yardstick](https://yardstick.tidymodels.org/reference/average_precision.html)

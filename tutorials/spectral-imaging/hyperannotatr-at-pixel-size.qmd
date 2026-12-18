@@ -1,0 +1,124 @@
+---
+title: "Preserve image extent when pixel size changes · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a constant field of view have a shrinking distance between pixel centres?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - dplyr
+---
+
+## Why can a constant field of view have a shrinking distance between pixel centres?
+
+Imagine replacing a row of equally spaced pixels by coarser bins without cropping. Each bin covers a wider part of the row. The total width of the covered region stays constant, but the centres of the first and last bins move inward. Read the original pixel pitch and dimensions before calculating the alternative grids.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with dplyr. Start with the supplied R script in an empty working directory. Find the call to at_pixel_size and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Factor column.
+
+Before transferring an image or a block of values, describe the dimensions in the order used by the source. Keep a second description of the intended result. Select a few asymmetric positions and check how each one moves between the two descriptions. The small tables in these exercises preserve the quantities needed for the comparison, while the scripts construct the image objects or read the installed examples.
+
+## Read the comparison
+
+Across all six grids the full extent remains 128 coordinate units. The span between the outermost centres begins at 127 and falls to 96 when four columns remain. The difference between these two definitions of width is one complete pixel pitch. At coarse resolution the distinction is easy to see.
+
+Columns ranges from 4 to 128. CentreSpan ranges from 96 to 127. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Multiply the new column count by its pitch and compare with the original extent. For centre coordinates subtract one from the column count first. The example uses the grid units supplied by the bundled cube. A physical distance requires a known relationship between those units and the recording instrument.
+
+## Try a change
+
+Choose a reduction factor that does not divide the original width. Compare dropping a partial bin, keeping it with its true width and padding the image. Each choice changes either the coverage or the regularity of the resulting grid. State which edges must remain aligned.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-pixel-size/comparison.png" alt="Columns, Spacing, Span, CentreSpan by Factor. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Columns, Spacing, Span, CentreSpan by Factor"><thead><tr><th scope="col">Factor</th><th scope="col">Columns</th><th scope="col">Spacing</th><th scope="col">Span</th><th scope="col">CentreSpan</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>128</td><td>1</td><td>128</td><td>127</td></tr>
+<tr><th scope="row">2</th><td>64</td><td>2</td><td>128</td><td>126</td></tr>
+<tr><th scope="row">4</th><td>32</td><td>4</td><td>128</td><td>124</td></tr>
+<tr><th scope="row">8</th><td>16</td><td>8</td><td>128</td><td>120</td></tr>
+<tr><th scope="row">16</th><td>8</td><td>16</td><td>128</td><td>112</td></tr>
+<tr><th scope="row">32</th><td>4</td><td>32</td><td>128</td><td>96</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-pixel-size/example.R" download="hyperannotatr-at-pixel-size-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-pixel-size/observations.csv" download="hyperannotatr-at-pixel-size-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-pixel-size/comparison.csv" download="hyperannotatr-at-pixel-size-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-pixel-size/comparison.png" download="hyperannotatr-at-pixel-size-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4243)
+img <- hyperannotatR::at_example_image("cube")
+pitch <- hyperannotatR::at_pixel_size(img)
+m <- hyperannotatR::at_hsi_meta(img)
+dat <- data.frame(Factor = 2^(0:5), Width = m$width, Height = m$height,
+                  StepX = pitch[1], StepY = pitch[2])
+tab <- dplyr::transmute(dat, Factor, Columns = Width / Factor, Spacing = Factor * StepX,
+                        Span = Columns * Spacing, CentreSpan = (Columns - 1) * Spacing)
+stopifnot(length(unique(tab$Span)) == 1, all(diff(tab$CentreSpan) < 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconcile physical coordinates with unequal pixel dimensions](../spatial-imaging/bloodspottr-bs-as-cellspec.qmd)
+- [Estimate the size of spectral extracts from image metadata](hyperannotatr-at-hsi-meta.qmd)
+- [Verify wavelength order when converting a spectral cube](hypermodr-hm-as-hsi-cube.qmd)
+- [Retain original frame identifiers through a spectral subset](hypermodr-hm-from-hv-block.qmd)
+- [Reconstruct elapsed time for irregularly spaced scans](hypervideor-hv-scan-series.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

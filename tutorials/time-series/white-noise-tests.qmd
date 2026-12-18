@@ -1,6 +1,7 @@
 ---
 title: White Noise Tests
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Testing a residual series for independence and constant variance
 categories:
   - Time Series Analysis
@@ -54,6 +55,96 @@ checkresiduals(fit)
 ## Interpretation
 
 A reporting sentence: "Ljung-Box at lag 24 on the residuals from the ARIMA(0,1,1)(0,1,1)\[12\] fit gave $Q = 28.1$ on 22 degrees of freedom ($p = 0.17$); the ACF showed no isolated significant lags, the histogram was approximately Normal, and the residual time-series plot showed no remaining structure. Residuals are consistent with white noise." Always pair the numerical test with the ACF plot.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore time dependence in a simulated series">
+<h3>Explore time dependence in a simulated series</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/white-noise-tests/comparison.png" alt="Correlation, DifferenceRMSE by Lag. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Correlation, DifferenceRMSE by Lag"><thead><tr><th scope="col">Lag</th><th scope="col">Correlation</th><th scope="col">DifferenceRMSE</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.5683757</td><td>0.8085264</td></tr>
+<tr><th scope="row">2</th><td>0.321675</td><td>1.015628</td></tr>
+<tr><th scope="row">3</th><td>-0.008668414</td><td>1.239887</td></tr>
+<tr><th scope="row">4</th><td>-0.3301419</td><td>1.428292</td></tr>
+<tr><th scope="row">5</th><td>-0.5965472</td><td>1.570904</td></tr>
+<tr><th scope="row">6</th><td>-0.6160539</td><td>1.587047</td></tr>
+<tr><th scope="row">7</th><td>-0.5210589</td><td>1.53605</td></tr>
+<tr><th scope="row">8</th><td>-0.3788628</td><td>1.462725</td></tr>
+<tr><th scope="row">9</th><td>-0.03335531</td><td>1.252385</td></tr>
+<tr><th scope="row">10</th><td>0.2970085</td><td>1.001997</td></tr>
+<tr><th scope="row">11</th><td>0.5202719</td><td>0.794902</td></tr>
+<tr><th scope="row">12</th><td>0.5805698</td><td>0.7235915</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/white-noise-tests/example.R" download="white-noise-tests-example.R" class="no-external-icon">R script</a><a href="../../examples/white-noise-tests/observations.csv" download="white-noise-tests-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/white-noise-tests/comparison.csv" download="white-noise-tests-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/white-noise-tests/comparison.png" download="white-noise-tests-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(15891150)
+time <- 1:96
+signal <- sin(2*pi*time/12)
+dat <- data.frame(time, signal, value = signal + rnorm(96, sd = .45))
+ac <- acf(dat$value, lag.max = 12, plot = FALSE)
+lags <- 1:12
+err <- sapply(lags, function(h) {
+  delta <- diff(dat$value, lag = h)
+  sqrt(mean(delta^2))
+})
+tab <- data.frame(Lag = lags, Correlation = as.numeric(ac$acf)[-1],
+                  DifferenceRMSE = err)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

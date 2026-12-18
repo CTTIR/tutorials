@@ -1,0 +1,133 @@
+---
+title: "Brier skill relative to a baseline"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much does a new rain forecast improve on the old habit of quoting last season’s rainy-day frequency?"
+categories:
+  - Machine Learning
+  - brier-score
+  - prediction
+  - probability
+---
+
+## Introduction
+
+How much does a new rain forecast improve on the old habit of quoting last season’s rainy-day frequency? A score in squared probability units is useful for comparisons, but it can be hard to interpret in isolation. Relative skill places that score beside a forecast that was available at the same time.
+
+## Prerequisites
+
+Use base R with six invented days and a separate historical period containing thirty rainy days out of a hundred. Record rain as one. Each forecast must give the probability of that event before the day begins. Both models and the reference must be evaluated on the same dates.
+
+## Theory
+
+The binary Brier score averages squared differences between probabilities and outcomes. A certain forecast in the wrong direction costs one. Giving a probability of 0.5 costs a quarter regardless of what happens. This calculation uses a single event probability. Summing errors across both classes would double the reported raw score.
+
+## Assumptions and design
+
+Divide the forecast score by the reference score and subtract the ratio from one. Equal scores give zero skill, perfect predictions give one when the reference makes some errors, and a forecast can have arbitrarily negative skill when the reference error is very small. A perfect reference makes the ratio undefined.
+
+## Output and results
+
+For the first three days the squared errors are 0.04, 0.04 and 0.16, giving a mean of 0.08. Across all six days the first score is 0.0833, the second is 0.3833 and the reference gives 0.2233. The relative skills are 0.627 and minus 0.716.
+
+## Interpretation
+
+The first forecast reduced squared loss by about 63 percent. The second repeatedly gave high probabilities on dry days. Its error exceeded the reference by about 72 percent. A negative skill value describes relative loss. The number of rainy days predicted correctly would require a separate rule for turning forecasts into decisions.
+
+## Comparing approaches
+
+Use the Brier score in infercalcR’s calibration summary or yardstick to check the raw error before constructing a skill score. Repeat with a seasonal reference if the six dates span different weather regimes. Estimating the reference frequency on these six outcomes would give the baseline information unavailable at forecast time.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/brier-skill/comparison.png" alt="First, Second, Reference by Day. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Reference by Day"><thead><tr><th scope="col">Day</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Reference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.04</td><td>0.01</td><td>0.49</td></tr>
+<tr><th scope="row">2</th><td>0.04</td><td>0.64</td><td>0.09</td></tr>
+<tr><th scope="row">3</th><td>0.16</td><td>0.16</td><td>0.49</td></tr>
+<tr><th scope="row">4</th><td>0.09</td><td>0.49</td><td>0.09</td></tr>
+<tr><th scope="row">5</th><td>0.01</td><td>0.36</td><td>0.09</td></tr>
+<tr><th scope="row">6</th><td>0.16</td><td>0.64</td><td>0.09</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/brier-skill/example.R" download="brier-skill-example.R" class="no-external-icon">R script</a><a href="../../examples/brier-skill/observations.csv" download="brier-skill-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/brier-skill/comparison.csv" download="brier-skill-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/brier-skill/comparison.png" download="brier-skill-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+rain <- c(1, 0, 1, 0, 0, 0)
+forecast <- c(0.8, 0.2, 0.6, 0.3, 0.1, 0.4)
+other <- c(0.9, 0.8, 0.6, 0.7, 0.6, 0.8)
+base_rate <- 30 / 100
+loss <- function(p) mean((p - rain)^2)
+stopifnot(isTRUE(all.equal(mean((forecast[1:3] - rain[1:3])^2),
+                          (0.04 + 0.04 + 0.16) / 3)))
+scores <- c(first = loss(forecast), second = loss(other))
+c(reference = loss(base_rate), scores)
+1 - scores / loss(base_rate)
+
+dat <- data.frame(rain, forecast, other)
+tab <- data.frame(Day = seq_along(rain), First = (forecast - rain)^2,
+                  Second = (other - rain)^2, Reference = (base_rate - rain)^2)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the two raw scores, the period used to estimate the reference, the binary convention and the relative improvement. A six-day comparison illustrates arithmetic. For a meaningful evaluation, repeat over longer periods and retain runs of neighbouring days when estimating uncertainty.
+
+## Further reading
+
+- [Calibration Plots](calibration-plots.qmd)
+- [Brier scores in yardstick](https://yardstick.tidymodels.org/reference/brier_class.html)

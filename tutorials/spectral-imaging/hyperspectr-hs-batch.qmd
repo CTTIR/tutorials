@@ -1,0 +1,125 @@
+---
+title: "Track which spectral summaries are reused on a second pass · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What should happen when a batch contains an unavailable input?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - dplyr
+---
+
+## What should happen when a batch contains an unavailable input?
+
+Create a small spectral extract from a bundled example and save it in a temporary directory. Add a second manifest entry referring to an intentionally absent file. Run the same summary twice in the same output directory. The goal is to distinguish newly completed work, a reused result and an input that still needs attention.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hs_batch and inspect the object passed to it before running the remaining lines. The input file contains 61 records. The results table has 2 rows, identified by the Pass column.
+
+A workflow inventory can describe a package interface, a catalogue entry or an individual processing result. Record which of those units is being counted. The examples describe the installed versions used for the published comparison. Availability, catalogue size and reuse of previous outputs may differ on another installation. The script shows which local objects the counts came from.
+
+## Read the comparison
+
+The first pass completes one item and reports one failure. On the second pass the completed result is reused and the absent item still fails. A faster second run therefore does not imply that every input was processed successfully. Inspect the individual status records whenever the totals differ from the expected manifest size.
+
+Complete ranges from 0 to 1. Failed remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Add the counts of completed, reused and failed items on each pass. The total must equal the two planned inputs here. The downloadable table contains band means from the source extract. The script loads the full example, creates the local files and deliberately preserves the missing-file condition for both trials.
+
+## Try a change
+
+Supply a valid file for the second entry and repeat the calculation. Check whether only that result is newly completed. Then change one input value in the first cube and examine the status again. Keep the output directory fixed during the experiment so the program can find the earlier results.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-batch/comparison.png" alt="Complete, Reused, Failed by Pass. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Complete, Reused, Failed by Pass"><thead><tr><th scope="col">Pass</th><th scope="col">Complete</th><th scope="col">Reused</th><th scope="col">Failed</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-batch/example.R" download="hyperspectr-hs-batch-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-batch/observations.csv" download="hyperspectr-hs-batch-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-batch/comparison.csv" download="hyperspectr-hs-batch-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-batch/comparison.png" download="hyperspectr-hs-batch-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4300)
+cube <- hyperspectR::hs_example_cube()[1:3, 1:4, ]
+dat <- data.frame(Band = seq_along(cube$wavelengths), Wavelength = cube$wavelengths,
+                  Mean = apply(cube$data, 3, mean))
+folder <- tempfile("summary-")
+dir.create(folder)
+files <- hyperspectR::hs_write_envi(cube, file.path(folder, "input"), verbose = FALSE)
+manifest <- data.frame(id = c("record", "absent"), path = c(files[1], file.path(folder, "absent.hdr")))
+run <- function(k) {
+  log <- hyperspectR::hs_batch(manifest, out_dir = file.path(folder, "output"))
+  data.frame(Pass = k, Complete = sum(log$status == "complete"),
+             Reused = sum(log$status == "resumed"), Failed = sum(log$status == "failed"))
+}
+a <- run(1)
+b <- run(2)
+tab <- dplyr::bind_rows(a, b)
+stopifnot(tab$Complete[1] == 1, tab$Reused[2] == 1, all(tab$Failed == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check which parts of a spectral workflow are locally available](hyperloom-hyperloom-preflight.qmd)
+- [Count model choices without counting a shared entry twice](hypermodr-hm-models.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

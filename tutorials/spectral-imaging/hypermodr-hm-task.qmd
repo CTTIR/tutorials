@@ -1,0 +1,138 @@
+---
+title: "Distinguish spectra from independent sampling units · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a test row come from someone already represented in training?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - dplyr
+---
+
+## Can a test row come from someone already represented in training?
+
+The example contains 96 spectra measured in twelve groups. The prediction unit is a spectrum, but a question about a previously unseen person requires a whole group to stay outside training. The task specification records both the outcome column and the grouping column. These two names become executable choices when the split is constructed.
+
+## Set up the calculation
+
+The calculation uses hypermodR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hm_task and inspect the object passed to it before running the remaining lines. The input file contains 96 records. The results table has 13 rows, identified by the Stride column.
+
+The reproducible source is a set of simulated spectra from hypermodR. The CSV keeps a compact extract of the values or group assignments needed to follow the comparison. Run the package example to reconstruct the full objects. The group label should accompany each spectrum when rows are selected or reordered. If the task is to generalise to new groups, decide which observations belong together before estimating any parameters.
+
+## Read the comparison
+
+With a stride of four, every fourth spectrum is assigned to the check subset. This gives 24 check rows. All twelve people also appear in training. Assigning three whole groups to the check subset produces the same number of rows and no shared people. A comparison of subset sizes alone would miss this difference.
+
+CheckRows ranges from 6 to 48. GroupSplit remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The Shared column counts groups with at least one observation on each side. Verify the zero in GroupSplit with an intersection of the actual identifiers. Grouping by acquisition alone may leave the same person on both sides when a person has multiple acquisitions.
+
+## Try a change
+
+Shuffle the order of the rows and repeat the stride calculation. Then use an explicit vector of three held-out group names. Compare membership as well as size. When the number of spectra per person differs, plot both the group count and the observation count for each subset.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-task/comparison.png" alt="CheckRows, Shared, GroupSplit by Stride. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="CheckRows, Shared, GroupSplit by Stride"><thead><tr><th scope="col">Stride</th><th scope="col">CheckRows</th><th scope="col">Shared</th><th scope="col">GroupSplit</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>48</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>32</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>24</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>19</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>16</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>13</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>12</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">9</th><td>10</td><td>10</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>9</td><td>9</td><td>0</td></tr>
+<tr><th scope="row">11</th><td>8</td><td>8</td><td>0</td></tr>
+<tr><th scope="row">12</th><td>8</td><td>8</td><td>0</td></tr>
+<tr><th scope="row">13</th><td>7</td><td>7</td><td>0</td></tr>
+<tr><th scope="row">14</th><td>6</td><td>6</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-task/example.R" download="hypermodr-hm-task-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-task/observations.csv" download="hypermodr-hm-task-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-task/comparison.csv" download="hypermodr-hm-task-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-task/comparison.png" download="hypermodr-hm-task-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4294)
+task <- hypermodR::hm_task("class", "classification", "spectrum", "subject_id")
+data <- hypermodR::hm_example(seed = 1L)
+obs <- data@observations
+dat <- data.frame(Group = obs[[task$groups]], Label = obs[[task$outcome]],
+                  Row = seq_len(nrow(obs)))
+tab <- do.call(rbind, lapply(2:14, function(step) {
+  test <- dat$Row %% step == 0
+  grouped <- dplyr::group_by(dat, Group)
+  counts <- dplyr::summarise(grouped, Check = sum(Row %% step == 0),
+                             Fit = sum(Row %% step != 0))
+  held <- unique(dat$Group)[1:3]
+  by_id <- dat$Group %in% held
+  data.frame(Stride = step, CheckRows = sum(test),
+             Shared = sum(counts$Check > 0 & counts$Fit > 0),
+             GroupSplit = length(intersect(dat$Group[by_id], dat$Group[!by_id])))
+}))
+stopifnot(all(tab$GroupSplit == 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separate calibration from the final probability check](hypermodr-hm-calibrate.qmd)
+- [Freeze the training scale before transforming new spectra](hypermodr-hm-prep.qmd)
+- [Compare neighbour settings on a fixed group split](hypermodr-hm-workflow.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,134 @@
+---
+title: "A tipping point for incomplete outcomes"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How large a departure from the imputation model would change the conclusion about a group contrast?"
+categories:
+  - Clinical Biostatistics
+  - mice
+  - broom
+---
+
+## How large a departure from the imputation model would change the conclusion about a group contrast?
+
+Generate a response from group membership, a continuous predictor and independent noise. Then remove some outcomes with a probability that depends on the observed predictor. This gives a reference analysis for which the missingness mechanism is known in the simulation. Preserve the missingness indicator before creating completed datasets.
+
+## Building the comparison
+
+Use mice to create ten imputations with the observed variables available. Fit the same adjusted linear model to each completed dataset. Pool the group coefficient and its uncertainty so that variation within and between imputations contributes to the result. A regression fitted to a single average completed dataset would lose the latter contribution.
+
+For each sensitivity analysis shift only the imputed outcomes in group one by a fixed amount. Leave recorded outcomes and all entries in the other group alone. Keep the same imputation draws at every shift. A smoother comparison follows because random changes from regenerating the imputations no longer obscure the effect of the assumed departure.
+
+## Reading the results
+
+At zero shift the adjusted group difference is roughly 0.83 and the lower interval bound is positive. At minus 1.25 the lower bound is still above zero. At minus 1.50 it has just crossed zero. The point estimate itself stays positive across the displayed grid. Decide which criterion matters before referring to a tipping point.
+
+Ten completed datasets are sufficient for exploring the mechanics. Increase the number and change the seed to assess how much the uncertainty of the tipping point reflects a finite imputation run.
+
+## A further experiment
+
+Translate these shifts into the original response units and compare them with plausible discrepancies among unobserved values. Refine the grid only in the interval where the chosen decision changes. A shift parameter is an assumption, and the crossing supplies no evidence that the shift actually occurred. Explore departures in both groups if neither can reasonably serve as an unchanged reference.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A tipping point for incomplete outcomes">
+<h3>A tipping point for incomplete outcomes</h3>
+<img class="example-static" loading="lazy" src="../../examples/missing-tipping-point/comparison.png" alt="Estimate, Lower, Upper by Shift. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, Lower, Upper by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Estimate</th><th scope="col">Lower</th><th scope="col">Upper</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.8331994</td><td>0.3982257</td><td>1.268173</td></tr>
+<tr><th scope="row">-0.25</th><td>0.769592</td><td>0.334036</td><td>1.205148</td></tr>
+<tr><th scope="row">-0.5</th><td>0.7059846</td><td>0.2687229</td><td>1.143246</td></tr>
+<tr><th scope="row">-0.75</th><td>0.6423772</td><td>0.2022963</td><td>1.082458</td></tr>
+<tr><th scope="row">-1</th><td>0.5787698</td><td>0.1347721</td><td>1.022768</td></tr>
+<tr><th scope="row">-1.25</th><td>0.5151624</td><td>0.06617288</td><td>0.964152</td></tr>
+<tr><th scope="row">-1.5</th><td>0.4515551</td><td>-0.003473125</td><td>0.9065832</td></tr>
+<tr><th scope="row">-1.75</th><td>0.3879477</td><td>-0.07413205</td><td>0.8500274</td></tr>
+<tr><th scope="row">-2</th><td>0.3243403</td><td>-0.1457652</td><td>0.7944458</td></tr>
+<tr><th scope="row">-2.25</th><td>0.2607329</td><td>-0.21833</td><td>0.7397957</td></tr>
+<tr><th scope="row">-2.5</th><td>0.1971255</td><td>-0.2917806</td><td>0.6860315</td></tr>
+<tr><th scope="row">-2.75</th><td>0.1335181</td><td>-0.3660692</td><td>0.6331054</td></tr>
+<tr><th scope="row">-3</th><td>0.06991071</td><td>-0.4411471</td><td>0.5809685</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/missing-tipping-point/example.R" download="missing-tipping-point-example.R" class="no-external-icon">R script</a><a href="../../examples/missing-tipping-point/observations.csv" download="missing-tipping-point-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/missing-tipping-point/comparison.csv" download="missing-tipping-point-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/missing-tipping-point/comparison.png" download="missing-tipping-point-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(846)
+dat <- data.frame(group=rep(0:1,each=90),x=rnorm(180))
+dat$y <- .55*dat$group+.8*dat$x+rnorm(180)
+miss <- runif(180)<plogis(-1+.6*dat$x)
+dat$y[miss] <- NA
+imp <- mice::mice(dat,m=10,maxit=4,printFlag=FALSE,seed=846)
+compare <- function(delta) {
+ models <- lapply(1:10,function(i) {
+  d <- mice::complete(imp,i)
+  idx <- miss & d$group==1
+  d$y[idx] <- d$y[idx]+delta
+  lm(y~group+x,d)
+ })
+ pooled <- mice::pool(mice::as.mira(models))
+ z <- subset(broom::tidy(pooled),term=="group")
+ half <- qt(.975,z$df)*z$std.error
+ data.frame(Shift=delta,Estimate=z$estimate,Lower=z$estimate-half,Upper=z$estimate+half)
+}
+tab <- do.call(rbind,lapply(seq(0,-3,-.25),compare))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Multiple Imputation](multiple-imputation.qmd)
+- [Agreement limits for repeated paired measurements](repeated-agreement.qmd)
+- [mice package documentation](https://cran.r-project.org/package=mice)
+- [broom package documentation](https://cran.r-project.org/package=broom)

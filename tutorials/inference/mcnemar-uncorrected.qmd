@@ -1,0 +1,129 @@
+---
+title: "Asymptotic McNemar test without continuity correction"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Two measurements on each of a hundred items yield twenty changes in one direction and ten in the other."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - chi2
+  - mcnemar-test
+---
+
+## The question
+
+Two measurements on each of a hundred items yield twenty changes in one direction and ten in the other. Under equal marginal probabilities the directions should balance among the disagreements. Square their difference and divide by their total. The resulting statistic uses an approximate chi-squared reference with one degree of freedom.
+
+## Design and assumptions
+
+The measurements within a pair or trajectory belong together. If one item was measured three times in a day, treating those readings as independent items would change the reference distribution. Document the matching key, the order of the occasions and the policy for incomplete records.
+
+The example passes counts to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies pair and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+The unadjusted value of one hundred divided by thirty gives a smaller tail area than subtracting one from the absolute difference first. Compare both values with an exact conditional calculation. The total sample size is an unreliable guide to the accuracy of this approximation when almost every pair agrees.
+
+A useful cross-check is to reconstruct the small table by hand, reverse the row and column labels together and repeat the calculation. Check which quantities are invariant and which depend on the named positive direction.
+
+## Reading the results
+
+The first result row gives a statistic of 3.3333, a p-value of 0.067889. At a five percent level this comparison leaves the null hypothesis compatible with the example. Establishing practical equivalence would require an explicit margin and an appropriate interval or test.
+
+Count ranges from 10 for 01 to 45 for 11. Fraction ranges from 0.1 for 01 to 0.45 for 11.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/mcnemar-uncorrected/comparison.png" alt="Count, Fraction by Pair. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Fraction by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Count</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">11</th><td>45</td><td>0.45</td></tr>
+<tr><th scope="row">01</th><td>10</td><td>0.1</td></tr>
+<tr><th scope="row">10</th><td>20</td><td>0.2</td></tr>
+<tr><th scope="row">00</th><td>25</td><td>0.25</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mcnemar-uncorrected/example.R" download="mcnemar-uncorrected-example.R" class="no-external-icon">R script</a><a href="../../examples/mcnemar-uncorrected/observations.csv" download="mcnemar-uncorrected-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mcnemar-uncorrected/comparison.csv" download="mcnemar-uncorrected-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mcnemar-uncorrected/comparison.png" download="mcnemar-uncorrected-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "mcnemar_asymptotic_uncorrected"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(counts = structure(c(45, 10, 20, 25), dim = c(2L, 2L), dimnames = list(
+    c("Event", "Non_event"), c("Event", "Non_event"))))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(pair = c("11", "01", "10", "00"), n = as.vector(inputs$counts))
+tab <- data.frame(Pair = dat$pair, Count = dat$n, Fraction = dat$n / sum(dat$n))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(mcnemar.test(inputs$counts, correct = FALSE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the registered planning comparison uses different assumptions. Simulate the intended analysis over a range of plausible inputs and retain the fraction of repetitions satisfying the original criterion.
+
+## Further reading
+
+- [McNemar's Test](mcnemar-test.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

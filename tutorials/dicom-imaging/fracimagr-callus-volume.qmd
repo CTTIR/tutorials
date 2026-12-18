@@ -1,0 +1,121 @@
+---
+title: "Check the effect of a shell width on volume · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a wider search shell leave a measured volume unchanged?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - purrr
+---
+
+## Why can a wider search shell leave a measured volume unchanged?
+
+Selecting a region around a reference object involves two separate decisions. The width determines which positions are considered and a second set of conditions determines which positions contribute. In this experiment a digital phantom supplies a fixed set of eligible intensities. Move the outer boundary through the object while keeping the remaining settings fixed.
+
+## Set up the calculation
+
+The calculation uses fracimagR with purrr. Start with the supplied R script in an empty working directory. Find the call to callus_volume and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Width column.
+
+The download records the derived quantities used for the comparison. The script also loads the complete synthetic volume from the installed package. Keep its voxel spacing and label values when repeating the exercise. A change in spacing alters the physical size of a grid step, while a change in labels changes which parts of the phantom enter the calculation. Check these two settings independently.
+
+## Read the comparison
+
+The first setting includes 7,102 voxels and the second includes 10,320. At each wider setting the count stays at 10,320. Both the mean and median already equal 450 at the narrowest setting. A steady average can therefore hide a large change in the amount of material represented by the sample.
+
+Selected ranges from 7102 to 10320. Median remains at 450. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Divide volume by count for each row. Here each voxel contributes 0.001 millilitres, which is one cubic millimetre. Check the image spacing when applying this conversion to another phantom. Equal numbers of voxels from different grids can represent different volumes.
+
+## Try a change
+
+Try widths between four and six at quarter unit intervals. A discrete grid can give several successive identical volumes followed by a jump. Report the first tested width on the plateau together with the spacing of the test grid. Finer steps can change the apparent location of its start.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-callus-volume/comparison.png" alt="Selected, Volume, Mean, Median by Width. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Selected, Volume, Mean, Median by Width"><thead><tr><th scope="col">Width</th><th scope="col">Selected</th><th scope="col">Volume</th><th scope="col">Mean</th><th scope="col">Median</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>7102</td><td>7.102</td><td>450</td><td>450</td></tr>
+<tr><th scope="row">6</th><td>10320</td><td>10.32</td><td>450</td><td>450</td></tr>
+<tr><th scope="row">8</th><td>10320</td><td>10.32</td><td>450</td><td>450</td></tr>
+<tr><th scope="row">10</th><td>10320</td><td>10.32</td><td>450</td><td>450</td></tr>
+<tr><th scope="row">12</th><td>10320</td><td>10.32</td><td>450</td><td>450</td></tr>
+<tr><th scope="row">14</th><td>10320</td><td>10.32</td><td>450</td><td>450</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-callus-volume/example.R" download="fracimagr-callus-volume-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-callus-volume/observations.csv" download="fracimagr-callus-volume-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-callus-volume/comparison.csv" download="fracimagr-callus-volume-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-callus-volume/comparison.png" download="fracimagr-callus-volume-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4153)
+img <- fracimagR::frx_example("shaft_callus")
+dat <- data.frame(Width = seq(4, 14, 2))
+tab <- purrr::map_dfr(dat$Width, function(w) {
+  y <- fracimagR::callus_volume(img, shell_mm = w)
+  data.frame(Width = w, Selected = y$n_voxels,
+             Volume = y$volume_ml, Mean = y$mean_hu, Median = y$median_hu)
+})
+stopifnot(all(tab$Selected > 0), sd(tab$Volume / tab$Selected) < 1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Explore a projected surface at several grid widths](fracimagr-articular-map.qmd)
+- [Compare section heights against a common reference](fracimagr-genant-from-mask.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

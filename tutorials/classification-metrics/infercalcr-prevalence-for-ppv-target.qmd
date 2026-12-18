@@ -1,0 +1,129 @@
+---
+title: "Inverting a positive predictive value requirement"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How common must an event be to reach a specified probability after selection?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+How common must an event be to reach a specified probability after selection?
+
+Take a sensitivity of 0.8 and a false positive rate of 0.15. With these held fixed, positive predictive value increases as the event fraction increases. It is therefore possible to solve for the prevalence required to reach a chosen target. The target describes reliability among positive decisions.
+
+## Setting up the calculation
+
+The infercalcR function `prevalence_for_ppv_target()` supplies the starting point. The package returns an analytical solution. For an independent check, subtract the target from the predictive-value equation and locate its zero on the unit interval. The two calculations should agree before rounding. At a target of 0.95 the required event fraction is about 0.781.
+
+A practical assessment varies the two conditional rates as well as the assumed event fraction. Begin by changing just the false positive rate and saving the original result. At low prevalence the non-event population is large, so even a small increase in its selection rate can materially alter the composition of the selected group. When the rates have been estimated from data, account for their uncertainty separately from this scenario analysis.
+
+## What the table shows
+
+There are 14 settings in the comparison. At Target 0.65 the calculation gives Required 0.25828, Check 0.25828. Across the full grid the largest absolute difference between Required and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+This inversion is useful for checking the plausibility of an operating requirement. It cannot change the event fraction in an existing population. When a target is unattainable at the expected prevalence, examine a different cutoff and recompute sensitivity and false positive rate together. Holding one fixed while changing the other can imply an impossible operating point.
+
+## A check to try
+
+An odds calculation supplies a second interpretation. Multiplying the prior odds by the positive likelihood ratio yields posterior odds among positive decisions. Divide the desired posterior odds by that likelihood ratio to recover the necessary prior odds. Convert back to a probability before comparing with the required prevalence column.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore prevalence_for_ppv_target with infercalcR">
+<h3>Explore prevalence_for_ppv_target with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-prevalence-for-ppv-target/comparison.png" alt="Required, Check by Target. Values are listed in the following table.">
+<details><summary>Results table · 14 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Required, Check by Target"><thead><tr><th scope="col">Target</th><th scope="col">Required</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">0.3</th><td>0.07438017</td><td>0.07438017</td></tr>
+<tr><th scope="row">0.35</th><td>0.09170306</td><td>0.09170306</td></tr>
+<tr><th scope="row">0.4</th><td>0.1111111</td><td>0.1111111</td></tr>
+<tr><th scope="row">0.45</th><td>0.1330049</td><td>0.1330049</td></tr>
+<tr><th scope="row">0.5</th><td>0.1578947</td><td>0.1578947</td></tr>
+<tr><th scope="row">0.55</th><td>0.1864407</td><td>0.1864407</td></tr>
+<tr><th scope="row">0.6</th><td>0.2195122</td><td>0.2195122</td></tr>
+<tr><th scope="row">0.65</th><td>0.2582781</td><td>0.2582781</td></tr>
+<tr><th scope="row">0.7</th><td>0.3043478</td><td>0.3043478</td></tr>
+<tr><th scope="row">0.75</th><td>0.36</td><td>0.36</td></tr>
+<tr><th scope="row">0.8</th><td>0.4285714</td><td>0.4285714</td></tr>
+<tr><th scope="row">0.85</th><td>0.5151515</td><td>0.5151515</td></tr>
+<tr><th scope="row">0.9</th><td>0.627907</td><td>0.627907</td></tr>
+<tr><th scope="row">0.95</th><td>0.7808219</td><td>0.7808219</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-prevalence-for-ppv-target/example.R" download="infercalcr-prevalence-for-ppv-target-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-prevalence-for-ppv-target/observations.csv" download="infercalcr-prevalence-for-ppv-target-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-prevalence-for-ppv-target/comparison.csv" download="infercalcr-prevalence-for-ppv-target-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-prevalence-for-ppv-target/comparison.png" download="infercalcr-prevalence-for-ppv-target-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(goal = seq(.3,.95,.05))
+tab <- purrr::map_dfr(dat$goal, function(t) {
+  a <- prevalence_for_ppv_target(.8,.15,t)
+  f <- function(p) .8*p/(.8*p+.15*(1-p))-t
+  root <- uniroot(f,c(0,1),tol=1e-10)$root
+  data.frame(Target=t, Required=a$prevalence_needed, Check=root)
+})
+stopifnot(max(abs(tab$Required - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Transporting predictive values across event fractions](infercalcr-predictive-values-at-prevalence.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

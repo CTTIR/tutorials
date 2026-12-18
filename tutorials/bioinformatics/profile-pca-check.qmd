@@ -1,0 +1,133 @@
+---
+title: "PCA of count profiles before and after transformation"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much can a transformation change which features enter a two-dimensional view?"
+categories:
+  - Bioinformatics
+  - bambamR
+  - stats
+---
+
+## How much can a transformation change which features enter a two-dimensional view?
+
+Use an artificial table with eighty anonymous features and sixteen profiles. The first twelve features receive a fixed increment in the last eight profiles. Other features have different baseline levels, making it possible for raw variance and relative variation to favour different rows. Keep profile identifiers aligned with the metadata throughout.
+
+## Building the comparison
+
+The bambamR plotting function ranks rows by variance on the supplied scale. It selects thirty rows in this example, drops constants and standardises the selected features in a principal component analysis of the transposed matrix. Scaling at the last stage cannot undo a decision to exclude a feature at the first stage.
+
+Repeat the entire operation after adding one and taking logarithms. A given difference has less influence on this scale when the starting count is large. Only thirteen of the thirty selected features are shared between the two runs. Thus the plots differ in the variables used as well as in the transformation of their values.
+
+## Reading the results
+
+Use the base R implementation on the same selected rows as a check. Correlation of the first score vectors is compared in absolute value because the signs of component axes can reverse. The table gives each profile's distance from the origin in the first two components. This distance is unchanged by a sign flip, though two equal radii can conceal different directions.
+
+Consider the second profile in particular. Its radius drops from around 5.73 to 3.59. Identify the features that left the selected set before treating that reduction as a change in the profile itself.
+
+## A further experiment
+
+Hold the feature set fixed at the original thirty and transform those rows only. Compare the resulting distances with both columns to separate selection from the geometry of the transformation. A visible separation in a projection is exploratory. Check total counts, outliers, the fraction of variance represented and the sensitivity to feature count before interpreting a pattern.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="PCA of count profiles before and after transformation">
+<h3>PCA of count profiles before and after transformation</h3>
+<img class="example-static" loading="lazy" src="../../examples/profile-pca-check/comparison.png" alt="Raw, Log by Sample. Values are listed in the following table.">
+<details><summary>Results table · 16 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Log by Sample"><thead><tr><th scope="col">Sample</th><th scope="col">Raw</th><th scope="col">Log</th></tr></thead><tbody>
+<tr><th scope="row">S01</th><td>3.63808</td><td>3.949932</td></tr>
+<tr><th scope="row">S02</th><td>5.732604</td><td>3.590915</td></tr>
+<tr><th scope="row">S03</th><td>2.050762</td><td>2.498465</td></tr>
+<tr><th scope="row">S04</th><td>4.337839</td><td>5.517362</td></tr>
+<tr><th scope="row">S05</th><td>3.556178</td><td>4.519654</td></tr>
+<tr><th scope="row">S06</th><td>3.84103</td><td>3.334413</td></tr>
+<tr><th scope="row">S07</th><td>3.388615</td><td>2.869065</td></tr>
+<tr><th scope="row">S08</th><td>3.91429</td><td>3.752172</td></tr>
+<tr><th scope="row">S09</th><td>3.508919</td><td>4.281346</td></tr>
+<tr><th scope="row">S10</th><td>2.546813</td><td>3.591237</td></tr>
+<tr><th scope="row">S11</th><td>3.163165</td><td>2.89473</td></tr>
+<tr><th scope="row">S12</th><td>2.376485</td><td>3.158898</td></tr>
+<tr><th scope="row">S13</th><td>3.068129</td><td>5.025569</td></tr>
+<tr><th scope="row">S14</th><td>4.048546</td><td>3.668106</td></tr>
+<tr><th scope="row">S15</th><td>3.145701</td><td>3.161817</td></tr>
+<tr><th scope="row">S16</th><td>3.782195</td><td>3.470499</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/profile-pca-check/example.R" download="profile-pca-check-example.R" class="no-external-icon">R script</a><a href="../../examples/profile-pca-check/observations.csv" download="profile-pca-check-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/profile-pca-check/comparison.csv" download="profile-pca-check-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/profile-pca-check/comparison.png" download="profile-pca-check-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(843)
+m <- matrix(rpois(80*16,lambda=rep(seq(3,60,length.out=80),16)),80,16)
+dimnames(m) <- list(sprintf("F%02d",1:80),sprintf("S%02d",1:16))
+m[1:12,9:16] <- m[1:12,9:16]+12L
+meta <- data.frame(set=rep(c("a","b"),each=8),row.names=colnames(m))
+dat <- data.frame(feature=rownames(m),m)
+select <- function(x) order(apply(x,1,var),decreasing=TRUE)[1:30]
+scores <- function(x) {
+ chart <- bambamR::bb_pca(x,meta,color_by="set",n_genes=30)
+ check <- prcomp(t(x[select(x),]),scale.=TRUE)
+ stopifnot(abs(cor(check$x[,1],chart$data$PC1))>.999999)
+ sqrt(chart$data$PC1^2+chart$data$PC2^2)
+}
+tab <- data.frame(Sample=colnames(m),Raw=scores(m),Log=scores(log1p(m)))
+print(length(intersect(select(m),select(log1p(m)))))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [PCA of RNA-seq Samples](pca-of-rnaseq.qmd)
+- [Checking dispersion and tests for simulated counts](profile-dispersion-check.qmd)
+- [bambamR package documentation](https://cttir.github.io/bambamR/reference/)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

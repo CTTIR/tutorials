@@ -1,6 +1,7 @@
 ---
 title: Individual Participant Data Meta-Analysis
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Two-stage vs one-stage analysis of raw data pooled across studies
 categories:
   - Meta-Analysis
@@ -74,6 +75,90 @@ One-stage arm coefficient and the equivalent two-stage pooled estimate; typicall
 ## Interpretation
 
 "IPD meta-analysis estimated the intervention effect at 0.42 (95 % CI 0.28-0.56, p < 0.001); two-stage and one-stage approaches agreed closely, supporting the finding's robustness to analytic framing."
+
+Separate participant-level differences from study-level differences. For a continuous modifier such as age, include the individual deviation from the study mean and the study mean as distinct terms. The within-study interaction then asks how a contrast varies among people recruited under similar conditions. An association across study averages can have a different direction.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/ipd-meta-analysis/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1416865</td><td>0.03740223</td><td>0.240128</td></tr>
+<tr><th scope="row">2</th><td>0.313889</td><td>0.08167656</td><td>0.2295582</td></tr>
+<tr><th scope="row">3</th><td>0.02532778</td><td>0.09086918</td><td>0.2575477</td></tr>
+<tr><th scope="row">4</th><td>-0.04503971</td><td>0.1921323</td><td>0.3033909</td></tr>
+<tr><th scope="row">5</th><td>0.3293813</td><td>0.3224</td><td>0.1922278</td></tr>
+<tr><th scope="row">6</th><td>-0.1454794</td><td>0.05160847</td><td>0.2572293</td></tr>
+<tr><th scope="row">7</th><td>0.7608847</td><td>0.1141876</td><td>0.1688421</td></tr>
+<tr><th scope="row">8</th><td>0.2105363</td><td>0.03390242</td><td>0.2373553</td></tr>
+<tr><th scope="row">9</th><td>0.2526408</td><td>0.07582113</td><td>0.2351174</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/ipd-meta-analysis/example.R" download="ipd-meta-analysis-example.R" class="no-external-icon">R script</a><a href="../../examples/ipd-meta-analysis/observations.csv" download="ipd-meta-analysis-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/ipd-meta-analysis/comparison.csv" download="ipd-meta-analysis-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/ipd-meta-analysis/comparison.png" download="ipd-meta-analysis-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(8451923)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

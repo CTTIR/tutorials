@@ -1,6 +1,7 @@
 ---
 title: "Stan: Introduction"
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Writing probabilistic models in Stan's data-parameters-model blocks"
 categories:
   - Bayesian Statistics
@@ -22,7 +23,7 @@ A working understanding of Bayesian inference, the difference between a prior an
 A Stan program is organised into blocks evaluated in a specific order:
 
 - `data`: variables that come from the user, dimensioned and constrained.
-- `transformed data` (optional): deterministic transformations of the data computed once at compile time.
+- `transformed data` (optional): deterministic transformations evaluated when the data are loaded for a run, before sampling.
 - `parameters`: continuous unknowns to be inferred. Constraints (`<lower=0>`) are reparameterised internally, which is why discrete parameters have to be marginalised out.
 - `transformed parameters` (optional): deterministic functions of parameters, recomputed at every leapfrog step.
 - `model`: contributions to the log-posterior — both priors on parameters and the likelihood given the data.
@@ -32,7 +33,7 @@ The default sampler is the No-U-Turn variant of HMC, which adapts step size and 
 
 ## Assumptions
 
-Continuous parameters or correctly marginalised discrete latent states. The posterior must be log-concave only locally, but pathological geometry (funnels, ridges, multimodality) often shows up as divergent transitions and demands reparameterisation.
+Continuous parameters or correctly marginalised discrete latent states. Hamiltonian Monte Carlo uses gradients of the log density. Funnels and strong curvature can lead to divergent transitions. Separated modes can cause poor mixing even without divergences. Inspect several independently initialised chains and check the geometry of the chosen parameterisation.
 
 ## R Implementation
 
@@ -58,22 +59,110 @@ model {
 
 ```r
 library(rstan)
-
 set.seed(2026)
-d <- list(N = 100, x = rnorm(100), y = rnorm(100, 2 + 1.5 * rnorm(100), 1))
+x <- rnorm(100)
+d <- list(N = length(x), x = x, y = 2 + 1.5*x + rnorm(length(x)))
 
-# Assume the Stan code is saved to "model.stan"
-# fit <- stan("model.stan", data = d, chains = 4, iter = 2000)
-# print(fit, pars = c("alpha", "beta", "sigma"))
+# Save the Stan block above as model.stan in the working directory.
+fit <- stan("model.stan", data = d, chains = 4, iter = 2000,
+            seed = 2026, refresh = 0)
+print(fit, pars = c("alpha","beta","sigma"))
+rstan::check_hmc_diagnostics(fit)
 ```
 
 ## Output & Results
 
-`print(fit)` returns posterior mean, standard error of the mean, posterior standard deviation, 2.5 / 25 / 50 / 75 / 97.5 % quantiles, effective sample size, and $\hat R$ for every monitored parameter. Diagnostics also include divergent-transition counts, maximum tree depth saturation, and energy diagnostics — any of which, if non-zero, signals geometry trouble.
+The simulation gives every predictor a matching outcome. Generate the predictor once, keep it in the data list and use that same vector to define the conditional mean. The coefficient of 1.5 then describes an actual relationship in the generated pairs. Running the Stan block with the supplied seed gave a posterior mean slope of about 1.44 and an equal-tailed 95% interval from 1.25 to 1.63. The residual standard deviation was about 0.97. A separate simulation using an independent predictor inside the outcome expression would remove this relationship.
 
 ## Interpretation
 
-Compared with `lm()` or `glmer()` style output, Stan output is more verbose but more explicit: there is no implicit prior, no black-box optimisation, and the credible interval has a direct probability interpretation conditional on the model. A reporting sentence: "A Stan-compiled linear regression with weakly informative priors estimated the slope at 1.49 (95 % CrI 1.30 to 1.69), with $\hat R = 1.00$ and $n_{\text{eff}} > 3{,}500$ for every parameter."
+The estimates are rounded Monte Carlo summaries from four chains. In the example run, none of 4,000 retained transitions diverged or reached the tree depth limit. Check those diagnostics again after changing the data or priors. Draw the fitted conditional mean for each posterior draw at the same predictor value. Adding an independent residual to each mean predicts a new observation and gives a wider distribution. Keeping those two distributions separate makes clear what uncertainty the model describes.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Posterior draws under a normal reference model">
+<h3>Posterior draws under a normal reference model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/stan-introduction/comparison.png" alt="Mean, Spread, Theory by N. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, Theory by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">Theory</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>1.928565</td><td>0.4051577</td><td>0.4082483</td></tr>
+<tr><th scope="row">10</th><td>2.481056</td><td>0.3014991</td><td>0.3015113</td></tr>
+<tr><th scope="row">15</th><td>2.540582</td><td>0.2576096</td><td>0.25</td></tr>
+<tr><th scope="row">20</th><td>2.410492</td><td>0.2193564</td><td>0.2182179</td></tr>
+<tr><th scope="row">25</th><td>2.344502</td><td>0.2022638</td><td>0.1961161</td></tr>
+<tr><th scope="row">30</th><td>2.31213</td><td>0.175592</td><td>0.1796053</td></tr>
+<tr><th scope="row">35</th><td>2.355693</td><td>0.1679809</td><td>0.1666667</td></tr>
+<tr><th scope="row">40</th><td>2.354644</td><td>0.1559414</td><td>0.1561738</td></tr>
+<tr><th scope="row">45</th><td>2.313861</td><td>0.1476355</td><td>0.147442</td></tr>
+<tr><th scope="row">50</th><td>2.321586</td><td>0.1424653</td><td>0.140028</td></tr>
+<tr><th scope="row">55</th><td>2.22093</td><td>0.1365771</td><td>0.1336306</td></tr>
+<tr><th scope="row">60</th><td>2.226026</td><td>0.1318744</td><td>0.1280369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/stan-introduction/example.R" download="stan-introduction-example.R" class="no-external-icon">R script</a><a href="../../examples/stan-introduction/observations.csv" download="stan-introduction-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/stan-introduction/comparison.csv" download="stan-introduction-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/stan-introduction/comparison.png" download="stan-introduction-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(12457452)
+dat <- data.frame(observation = rnorm(60, 2, 1))
+n <- seq(5, 60, 5)
+estimate <- cumsum(dat$observation)[n] / (n+1)
+draws <- sapply(seq_along(n), function(j)
+  rnorm(1500, estimate[j], 1/sqrt(n[j]+1)))
+tab <- data.frame(N = n, Mean = colMeans(draws),
+                  Spread = apply(draws, 2, sd), Theory = 1/sqrt(n+1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

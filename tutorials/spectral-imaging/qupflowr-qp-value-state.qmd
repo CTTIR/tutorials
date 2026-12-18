@@ -1,0 +1,119 @@
+---
+title: "Separate missing observations from undefined calculations · qupflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a missing-value count include failed calculations?"
+categories:
+  - Spectral Imaging
+  - qupflowR
+  - dplyr
+---
+
+## Why can a missing-value count include failed calculations?
+
+R treats an undefined numerical result as missing for some tests. Create a small vector containing ordinary numbers, missing observations, undefined expressions and both signs of infinity. The package returns a state for every element. Compare those states with the three familiar numerical predicates used to screen a vector.
+
+## Set up the calculation
+
+The calculation uses qupflowR with dplyr. Start with the supplied R script in an empty working directory. Find the call to qp_value_state and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 5 rows, identified by the State column.
+
+Keep the original numerical or message state alongside any summary flag. A compact table is useful for counting categories, while the full record is needed to reconstruct an exceptional entry. The script creates the original cases locally. Deliberately include a valid zero and an empty case when adapting this exercise to a new data format, since they are often confused during import.
+
+## Read the comparison
+
+Four entries satisfy the missing-value test, including the two undefined results. The two infinite entries satisfy neither the missing-value nor the undefined-value test. Only three of the nine observations are finite. A report that counts every missing flag as an unavailable measurement would mix different causes.
+
+Count ranges from 1 to 3. IsFinite ranges from 0 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum the counts over the mutually exclusive package states. Then sum the predicate columns separately and compare their overlap. A finite-value check is often useful before calculating an average. Retaining the more detailed state table helps explain why particular rows were left out.
+
+## Try a change
+
+Replace the undefined expressions with explicit missing entries and recalculate the table. The overall missing count will remain unchanged even though the reason for the missing values has changed. Decide whether the analysis should omit each state, revisit a denominator or obtain another measurement.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/qupflowr-qp-value-state/comparison.png" alt="Count, IsNA, IsNaN, IsFinite by State. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, IsNA, IsNaN, IsFinite by State"><thead><tr><th scope="col">State</th><th scope="col">Count</th><th scope="col">IsNA</th><th scope="col">IsNaN</th><th scope="col">IsFinite</th></tr></thead><tbody>
+<tr><th scope="row">finite</th><td>3</td><td>0</td><td>0</td><td>3</td></tr>
+<tr><th scope="row">missing</th><td>2</td><td>2</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">nan</th><td>2</td><td>2</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">neg_inf</th><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">pos_inf</th><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/qupflowr-qp-value-state/example.R" download="qupflowr-qp-value-state-example.R" class="no-external-icon">R script</a><a href="../../examples/qupflowr-qp-value-state/observations.csv" download="qupflowr-qp-value-state-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/qupflowr-qp-value-state/comparison.csv" download="qupflowr-qp-value-state-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/qupflowr-qp-value-state/comparison.png" download="qupflowr-qp-value-state-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4594)
+x <- c(0, 1, 2, NA_real_, 0 / 0, 3 / 0, -2 / 0, NaN, NA_real_)
+dat <- data.frame(Row = seq_along(x), State = as.character(qupflowR::qp_value_state(x)),
+                  Absent = is.na(x), Undefined = is.nan(x), Finite = is.finite(x))
+tab <- dplyr::summarise(dplyr::group_by(dat, State), Count = dplyr::n(),
+                        IsNA = sum(Absent), IsNaN = sum(Undefined), IsFinite = sum(Finite))
+stopifnot(sum(tab$Count) == length(x), sum(tab$IsNA) == 4, sum(tab$IsNaN) == 2)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Represent exceptional numeric values in a text table](qupflowr-qp-value-fields.qmd)
+- [Recover numerical states after a CSV transfer](qupflowr-qp-value-from-state.qmd)
+- [Count repeated notices without conflating them with cases](qupflowr-qp-warnings-from-response.qmd)
+- [qupflowR example and implementation](https://github.com/CTTIR/qupflowR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

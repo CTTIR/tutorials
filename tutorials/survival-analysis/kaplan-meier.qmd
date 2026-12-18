@@ -1,6 +1,7 @@
 ---
 title: Kaplan-Meier Estimation
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Non-parametric estimation of the survival function from right-censored data, with confidence intervals and group comparisons"
 categories:
   - Survival Analysis
@@ -75,6 +76,95 @@ The `lung` dataset has 138 male and 90 female patients with advanced lung cancer
 
 Reporting follows the CONSORT conventions: "Median overall survival was 270 days (95% CI 212-310) for males and 426 days (95% CI 348-550) for females; log-rank $p = 0.001$ (Figure X)." The figure should always be shown with a risk table beneath it -- the curve is nearly meaningless once the number at risk drops below a handful.
 
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Reconstruct follow-up and a product-limit estimate">
+<h3>Reconstruct follow-up and a product-limit estimate</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/kaplan-meier/comparison.png" alt="Remaining, Estimate, Population by Time. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Remaining, Estimate, Population by Time"><thead><tr><th scope="col">Time</th><th scope="col">Remaining</th><th scope="col">Estimate</th><th scope="col">Population</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>120</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>104</td><td>0.8666667</td><td>0.860708</td></tr>
+<tr><th scope="row">2</th><td>95</td><td>0.7916667</td><td>0.7408182</td></tr>
+<tr><th scope="row">3</th><td>82</td><td>0.6833333</td><td>0.6376282</td></tr>
+<tr><th scope="row">4</th><td>67</td><td>0.6049522</td><td>0.5488116</td></tr>
+<tr><th scope="row">5</th><td>51</td><td>0.5371502</td><td>0.4723666</td></tr>
+<tr><th scope="row">6</th><td>38</td><td>0.4704764</td><td>0.4065697</td></tr>
+<tr><th scope="row">7</th><td>28</td><td>0.394183</td><td>0.3499377</td></tr>
+<tr><th scope="row">8</th><td>23</td><td>0.3372845</td><td>0.3011942</td></tr>
+<tr><th scope="row">9</th><td>11</td><td>0.2161216</td><td>0.2592403</td></tr>
+<tr><th scope="row">10</th><td>9</td><td>0.2161216</td><td>0.2231302</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/kaplan-meier/example.R" download="kaplan-meier-example.R" class="no-external-icon">R script</a><a href="../../examples/kaplan-meier/observations.csv" download="kaplan-meier-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/kaplan-meier/comparison.csv" download="kaplan-meier-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/kaplan-meier/comparison.png" download="kaplan-meier-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(12444324)
+event <- rexp(120, .15)
+end <- runif(120, 3, 15)
+dat <- data.frame(time = pmin(event, end), observed = event <= end)
+times <- sort(dat$time[dat$observed])
+at_risk <- vapply(times, function(t) sum(dat$time >= t), numeric(1))
+survival <- cumprod(1 - 1 / at_risk)
+grid <- 0:10
+tab <- data.frame(Time = grid,
+                  Remaining = sapply(grid, function(t) sum(dat$time >= t)),
+                  Estimate = c(1, survival)[findInterval(grid, times) + 1],
+                  Population = exp(-.15 * grid))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
 ## Practical Tips
 
 - Always include a risk table. Survival curves at late follow-up with only 2 or 3 subjects remaining can swing wildly and mislead readers.
@@ -82,3 +172,7 @@ Reporting follows the CONSORT conventions: "Median overall survival was 270 days
 - The log-rank test is most powerful when the proportional-hazards assumption holds. For curves that cross or diverge late, consider the Renyi (weighted) log-rank or a restricted mean survival time comparison.
 - Do not attempt a KM estimate without an event in the at-risk set; the curve will simply be flat at 1.
 - When follow-up is short relative to the event rate, many subjects will be censored and the KM estimate at late times will have wide confidence bands. Report the cumulative event count at a clinically relevant landmark (1-year, 5-year) rather than the tail of the curve.
+
+## Go further
+
+- [Follow-up time with reverse Kaplan–Meier](reverse-kaplan-meier.qmd)

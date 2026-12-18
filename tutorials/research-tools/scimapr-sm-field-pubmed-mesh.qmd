@@ -1,0 +1,119 @@
+---
+title: "Separate vocabulary records from unique works · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a sum of topic shares differ from the percentage of labelled works?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## Why can a sum of topic shares differ from the percentage of labelled works?
+
+Start with fifty artificial works. Assign ten of them one topic and assign two smaller sets a second or third topic. Some identifiers occur in more than one set. The example supplies toy labels in the vocabulary field expected by the reader. These are demonstration strings and do not claim membership in a curated terminology.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_field_pubmed_mesh and inspect the object passed to it before running the remaining lines. The input file contains 20 records. The results table has 3 rows, identified by the Term column.
+
+Keep the number of works in the input separate from the number of labels or links in the result. State whether each record can have several entries and distinguish an unavailable field from an explicitly empty result. The artificial tables in this group are constructed locally. The script reconstructs the relevant package object and does not query any external bibliographic service.
+
+## Read the comparison
+
+The most frequent label occurs ten times, yielding a share of 0.20. The next two occur five times each. The shares add to 0.40, though only twelve distinct works carry a label. Topic assignments and labelled works have different units. Multiple topics on one work account for the difference.
+
+Count ranges from 5 to 10. Direct ranges from 0.1 to 0.2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For each term divide its count by the full corpus size and compare with the reported proportion. Count unique work identifiers separately to obtain coverage. The denominator for the package calculation includes works without any concept rows. A table restricted to annotated works will give different shares.
+
+## Try a change
+
+Duplicate one work and term pair in the constructed concept table. Compare the straightforward term count with a count after removing repeated pairs. Decide whether the intended summary describes occurrences, distinct works per term or all works with at least one term.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-field-pubmed-mesh/comparison.png" alt="Count, Share, Direct by Term. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share, Direct by Term"><thead><tr><th scope="col">Term</th><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">Shape</th><td>10</td><td>0.2</td><td>0.2</td></tr>
+<tr><th scope="row">Colour</th><td>5</td><td>0.1</td><td>0.1</td></tr>
+<tr><th scope="row">Scale</th><td>5</td><td>0.1</td><td>0.1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-field-pubmed-mesh/example.R" download="scimapr-sm-field-pubmed-mesh-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-field-pubmed-mesh/observations.csv" download="scimapr-sm-field-pubmed-mesh-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-field-pubmed-mesh/comparison.csv" download="scimapr-sm-field-pubmed-mesh-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-field-pubmed-mesh/comparison.png" download="scimapr-sm-field-pubmed-mesh-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4641)
+corpus <- scimapR::sm_example_corpus(n_works = 50)
+dat <- data.frame(Work = c(1:10, 1:5, 8:12), Label = rep(c("Shape", "Scale", "Colour"), c(10, 5, 5)))
+corpus$concepts <- data.frame(work_id = corpus$works$work_id[dat$Work],
+  concept_id = paste0("C", match(dat$Label, unique(dat$Label))), concept_name = dat$Label,
+  level = 1L, score = 1, vocabulary = "mesh")
+z <- scimapR::sm_field_pubmed_mesh(corpus)
+tab <- dplyr::transmute(z, Term = mesh_term, Count = count, Share = proportion,
+                        Direct = count / nrow(corpus$works))
+stopifnot(all(tab$Direct == tab$Share), sum(tab$Count) == nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Audit which matching methods supplied affiliation labels](scimapr-sm-affiliation-methods.qmd)
+- [Distinguish unavailable funding metadata from a zero count](scimapr-sm-field-funder.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

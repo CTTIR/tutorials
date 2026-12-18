@@ -1,6 +1,7 @@
 ---
 title: The Brier Score for Survival
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Time-dependent prediction loss combining calibration and discrimination
 categories:
   - Survival Analysis
@@ -36,23 +37,116 @@ The censoring weights $w_i(t)$ are correctly estimated, typically via the Kaplan
 ```r
 library(pec); library(survival)
 
-data(lung)
+lung <- transform(survival::lung, status = as.integer(status == 2))
+lung <- lung[complete.cases(lung[, c("time", "status", "age", "sex", "ph.ecog")]), ]
 fit <- coxph(Surv(time, status) ~ age + sex, data = lung, x = TRUE, y = TRUE)
-pec_out <- pec(list(fit), data = lung,
+pec_out <- pec(list(Cox = fit), data = lung,
                formula = Surv(time, status) ~ 1,
                times = seq(100, 800, by = 100))
 
 plot(pec_out)
-crps(pec_out)
+summary(pec_out, times = c(100, 400, 800))
+crps(pec_out, times = 800)
 ```
 
 ## Output & Results
 
-`pec()` returns time-dependent Brier scores at the requested horizons together with the null KM benchmark. `crps()` returns the integrated Brier score (continuous ranked probability score) over the requested window. The plot overlays the model and reference Brier curves; a model curve below the KM curve at every $t$ represents predictive improvement throughout follow-up.
+The event indicator in the original lung data uses 1 for censoring and 2 for an event. Converting that code to zero and one keeps the censoring model and the Cox regression on the same definition. The 227 complete records also allow direct comparison with the [time-dependent ROC example](time-dependent-roc.qmd).
+
+The error curve compares a Cox model with age and sex against the marginal Kaplan–Meier curve. At 400 days the estimated Brier scores are 0.233 and 0.235 respectively. At 800 days the order has reversed, with 0.077 for Cox and 0.072 for the reference. Only eight observations are still at risk there.
 
 ## Interpretation
 
-A reporting sentence: "The Cox model achieved an integrated Brier score of 0.16 over 100–800 days, compared to 0.21 for the null Kaplan-Meier; predictive improvement was largest between 200 and 500 days, where the model's time-specific Brier was about 30 % below the reference." Pair the IBS with a C-index; together they cover both calibration and discrimination.
+The integrated Brier score from baseline up to 800 days is 0.165 for Cox and 0.169 for the reference. The small absolute difference hides the change in order at late follow-up. Both models here use the same observations for fitting and evaluation. These are apparent errors. To estimate predictive performance, refit on each training split and carry the predictions to held-out observations. Choose a horizon with enough follow-up in each split before comparing curves.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Reconstruct follow-up and a product-limit estimate">
+<h3>Reconstruct follow-up and a product-limit estimate</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/brier-score-survival/comparison.png" alt="Remaining, Estimate, Population by Time. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Remaining, Estimate, Population by Time"><thead><tr><th scope="col">Time</th><th scope="col">Remaining</th><th scope="col">Estimate</th><th scope="col">Population</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>120</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>105</td><td>0.875</td><td>0.860708</td></tr>
+<tr><th scope="row">2</th><td>90</td><td>0.75</td><td>0.7408182</td></tr>
+<tr><th scope="row">3</th><td>75</td><td>0.625</td><td>0.6376282</td></tr>
+<tr><th scope="row">4</th><td>54</td><td>0.5071217</td><td>0.5488116</td></tr>
+<tr><th scope="row">5</th><td>38</td><td>0.4248258</td><td>0.4723666</td></tr>
+<tr><th scope="row">6</th><td>30</td><td>0.3653293</td><td>0.4065697</td></tr>
+<tr><th scope="row">7</th><td>22</td><td>0.2993181</td><td>0.3499377</td></tr>
+<tr><th scope="row">8</th><td>17</td><td>0.2685548</td><td>0.3011942</td></tr>
+<tr><th scope="row">9</th><td>12</td><td>0.2190565</td><td>0.2592403</td></tr>
+<tr><th scope="row">10</th><td>8</td><td>0.1784905</td><td>0.2231302</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/brier-score-survival/example.R" download="brier-score-survival-example.R" class="no-external-icon">R script</a><a href="../../examples/brier-score-survival/observations.csv" download="brier-score-survival-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/brier-score-survival/comparison.csv" download="brier-score-survival-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/brier-score-survival/comparison.png" download="brier-score-survival-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(5866151)
+event <- rexp(120, .15)
+end <- runif(120, 3, 15)
+dat <- data.frame(time = pmin(event, end), observed = event <= end)
+times <- sort(dat$time[dat$observed])
+at_risk <- vapply(times, function(t) sum(dat$time >= t), numeric(1))
+survival <- cumprod(1 - 1 / at_risk)
+grid <- 0:10
+tab <- data.frame(Time = grid,
+                  Remaining = sapply(grid, function(t) sum(dat$time >= t)),
+                  Estimate = c(1, survival)[findInterval(grid, times) + 1],
+                  Population = exp(-.15 * grid))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

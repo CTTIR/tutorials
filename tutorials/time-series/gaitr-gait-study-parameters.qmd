@@ -1,0 +1,122 @@
+---
+title: "Preserve trial identity when pooling repeated cycles · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can cycle-level values retain the identity of their recording?"
+categories:
+  - Time-Series Analysis
+  - gaitR
+  - dplyr
+---
+
+## How can cycle-level values retain the identity of their recording?
+
+Four simulated walking trials belong to two subjects measured at two visits. The requested cadence differs by trial. Detect events and construct cycles before assembling the study. A long result table can then carry the trial identifier, subject and visit alongside each calculated parameter and its unit.
+
+## Set up the calculation
+
+The calculation uses gaitR with dplyr. Start with the supplied R script in an empty working directory. Find the call to gait_study_parameters and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the trial_id column.
+
+Write down the unit of analysis before counting rows. A plate can contain many wells, a subject can contribute several recordings and a recording can generate many rows. Make a separate count of unique identifiers at every level that enters the analysis. Retain the identifiers until the last aggregation so that an unexpected difference can be traced to its original unit.
+
+## Read the comparison
+
+Each trial contributes thirteen cadence records in this run. The recovered means are close to the requested values of 90, 100, 105 and 115. Small differences arise because the simulated signal is sampled at discrete times and the event locations are estimated. The four trial means are more useful for checking the simulation than one overall average.
+
+Cycles remains at 13. Difference ranges from 5.9686e-13 to 0.0015369. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Match each named trial to its metadata row before calculating differences. Check that the retained parameter has one unit throughout. Multiple cycles from the same participant provide repeated information and cannot be counted as independent participants for a later group comparison.
+
+## Try a change
+
+Reduce the sampling rate and examine both the recovered means and the number of accepted cycles. Then vary the number of simulated strides in one trial. An average across all cycles will give that trial additional weight. Compare it with an average of the four trial means.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-gait-study-parameters/comparison.png" alt="Cycles, Given, Observed, Difference by trial_id. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Cycles, Given, Observed, Difference by trial_id"><thead><tr><th scope="col">trial_id</th><th scope="col">Cycles</th><th scope="col">Given</th><th scope="col">Observed</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>13</td><td>90</td><td>90.00028</td><td>0.000284631</td></tr>
+<tr><th scope="row">B</th><td>13</td><td>100</td><td>100</td><td>5.968559e-13</td></tr>
+<tr><th scope="row">C</th><td>13</td><td>105</td><td>105.0006</td><td>0.000624964</td></tr>
+<tr><th scope="row">D</th><td>13</td><td>115</td><td>115.0015</td><td>0.001536919</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-gait-study-parameters/example.R" download="gaitr-gait-study-parameters-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-gait-study-parameters/observations.csv" download="gaitr-gait-study-parameters-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gaitr-gait-study-parameters/comparison.csv" download="gaitr-gait-study-parameters-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-gait-study-parameters/comparison.png" download="gaitr-gait-study-parameters-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4195)
+dat <- data.frame(trial_id = LETTERS[1:4], subject = rep(c("S1", "S2"), each = 2),
+                  visit = rep(c("First", "Last"), 2), rate = c(90, 100, 105, 115))
+trials <- stats::setNames(lapply(dat$rate, function(r) gaitR::gait_cycles(gaitR::gait_detect_events(gaitR::gait_simulate(n_strides = 8,
+                                             cadence = r, seed = 12)))), dat$trial_id)
+obj <- gaitR::gait_study(trials, dat)
+z <- gaitR::gait_study_parameters(obj)
+tab <- dplyr::summarise(dplyr::group_by(dplyr::filter(z, parameter == "cadence"), trial_id),
+                        Cycles = dplyr::n(), Given = dplyr::first(rate),
+                        Observed = mean(value, na.rm = TRUE), Difference = Observed - Given)
+stopifnot(nrow(tab) == 4, all(is.finite(tab$Observed)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the balance of groups across batches](../spatial-imaging/cellreportr-cr-design.qmd)
+- [Check that every unit contributes one complete pair](../research-tools/cttir-study-validate.qmd)
+- [Distinguish retained trials from retained subjects](../spatial-imaging/pressr-pr-dataset-filter.qmd)
+- [gaitR example and implementation](https://github.com/CTTIR/gaitR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

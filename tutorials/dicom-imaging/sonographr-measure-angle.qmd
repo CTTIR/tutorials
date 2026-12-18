@@ -1,0 +1,127 @@
+---
+title: "Angles from three image landmarks · sonographR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a one-pixel shift move an angle measured at a fixed vertex?"
+categories:
+  - DICOM Imaging
+  - sonographR
+  - pracma
+---
+
+## The question
+
+How does a one-pixel shift move an angle measured at a fixed vertex?
+
+The middle landmark defines the vertex. In this example it stays at position 32 by 32 on a simulated image. A second point lies eight pixels along the horizontal axis. The third is six pixels away in the vertical direction and moves horizontally from minus eight to plus eight relative to the vertex. The construction provides a known right angle at the midpoint and mirror pairs on either side.
+
+The measure_angle function uses the image geometry. For an independent check form two displacement vectors from the vertex. Divide their dot product, computed with pracma, by the product of their lengths. The inverse cosine returns radians. Multiply by 180 divided by pi before comparing with the result in degrees. Neither vector can be zero because the direction of a coincident point is undefined.
+
+The packaged image has equal pixel spacing along the two axes. A common scale factor cancels when dividing by the lengths. With rectangular pixels, convert the displacement components to physical units first. A diagonal drawn at 45 degrees on an uncorrected pixel display can have a different angle on the calibrated image. Translating all three points together should leave the answer unchanged.
+
+## Reading the comparison
+
+At a horizontal offset of minus eight the angle is about 143.13 degrees. At plus eight it is about 36.87 degrees. Their sum is 180 degrees, an additional check that the correct landmark was used as the vertex. Move the slider around zero. A single horizontal step near the midpoint produces a larger angular change than the same step near the ends of the sweep.
+
+If the experiment concerns agreement between readers, keep the full triplets of coordinates. Two readers can agree on the final angle while choosing different vertices. Resample complete images when estimating uncertainty across images, and use repeated landmark placements on a fixed image to study placement variability. The angle calculation here gives the unsigned interior angle. A question about direction would require an oriented coordinate convention.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sonographR with pracma">
+<h3>Explore sonographR with pracma</h3>
+<img class="example-static" loading="lazy" src="../../examples/sonographr-measure-angle/comparison.png" alt="Degrees, Radians, Check by Offset. Values are listed in the following table.">
+<details><summary>Results table · 17 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Degrees, Radians, Check by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Degrees</th><th scope="col">Radians</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">-8</th><td>143.1301</td><td>2.498092</td><td>143.1301</td></tr>
+<tr><th scope="row">-7</th><td>139.3987</td><td>2.432966</td><td>139.3987</td></tr>
+<tr><th scope="row">-6</th><td>135</td><td>2.356194</td><td>135</td></tr>
+<tr><th scope="row">-5</th><td>129.8056</td><td>2.265535</td><td>129.8056</td></tr>
+<tr><th scope="row">-4</th><td>123.6901</td><td>2.158799</td><td>123.6901</td></tr>
+<tr><th scope="row">-3</th><td>116.5651</td><td>2.034444</td><td>116.5651</td></tr>
+<tr><th scope="row">-2</th><td>108.4349</td><td>1.892547</td><td>108.4349</td></tr>
+<tr><th scope="row">-1</th><td>99.46232</td><td>1.735945</td><td>99.46232</td></tr>
+<tr><th scope="row">0</th><td>90</td><td>1.570796</td><td>90</td></tr>
+<tr><th scope="row">1</th><td>80.53768</td><td>1.405648</td><td>80.53768</td></tr>
+<tr><th scope="row">2</th><td>71.56505</td><td>1.249046</td><td>71.56505</td></tr>
+<tr><th scope="row">3</th><td>63.43495</td><td>1.107149</td><td>63.43495</td></tr>
+<tr><th scope="row">4</th><td>56.30993</td><td>0.9827937</td><td>56.30993</td></tr>
+<tr><th scope="row">5</th><td>50.19443</td><td>0.8760581</td><td>50.19443</td></tr>
+<tr><th scope="row">6</th><td>45</td><td>0.7853982</td><td>45</td></tr>
+<tr><th scope="row">7</th><td>40.60129</td><td>0.7086263</td><td>40.60129</td></tr>
+<tr><th scope="row">8</th><td>36.8699</td><td>0.6435011</td><td>36.8699</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sonographr-measure-angle/example.R" download="sonographr-measure-angle-example.R" class="no-external-icon">R script</a><a href="../../examples/sonographr-measure-angle/observations.csv" download="sonographr-measure-angle-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/sonographr-measure-angle/comparison.csv" download="sonographr-measure-angle-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sonographr-measure-angle/comparison.png" download="sonographr-measure-angle-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(sonographR)
+set.seed(2026)
+x <- sono_example("doppler")$image
+dat <- data.frame(dx = -8:8, dy = 6)
+origin <- c(32,32)
+a <- c(8,0)
+tab <- purrr::map_dfr(dat$dx, function(i) {
+  b <- c(i,6)
+  angle <- measure_angle(x, origin+a, origin, origin+b)
+  reference <- acos(pracma::dot(a,b)/(sqrt(sum(a*a))*sqrt(sum(b*b)))) * 180/pi
+  data.frame(Offset = i, Degrees = angle, Radians = angle*pi/180, Check = reference)
+})
+stopifnot(max(abs(tab$Degrees - tab$Check)) < 1e-7)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [What changes as a circular image region expands?](sonographr-roi-metrics.qmd)
+- [sonographR example and implementation](https://github.com/CTTIR/sonographR)
+- [pracma package and references](https://cran.r-project.org/package=pracma)

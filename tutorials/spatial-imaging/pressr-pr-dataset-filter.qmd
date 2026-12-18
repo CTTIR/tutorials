@@ -1,0 +1,127 @@
+---
+title: "Distinguish retained trials from retained subjects · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which observations remain after selecting a recording mode?"
+categories:
+  - Spatial Image Analysis
+  - pressR
+  - dplyr
+---
+
+## Which observations remain after selecting a recording mode?
+
+Eight synthetic recordings come from four contributors. Some contributors repeat the same mode and others occur in more than one mode. The script constructs small artificial recordings, selects one mode at a time and supplies the expected numbers of recordings and contributors from a separate metadata calculation.
+
+## Set up the calculation
+
+The calculation uses pressR with dplyr. Start with the supplied R script in an empty working directory. Find the call to pr_dataset_filter and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 3 rows, identified by the Mode column.
+
+Write down the unit of analysis before counting rows. A plate can contain many wells, a subject can contribute several recordings and a recording can generate many rows. Make a separate count of unique identifiers at every level that enters the analysis. Retain the identifiers until the last aggregation so that an unexpected difference can be traced to its original unit.
+
+## Read the comparison
+
+Mode X contains four recordings from three people. Mode Y also represents three people but has only three recordings. The final mode represents one person once. Adding the contributor counts across modes gives a larger number than the four distinct contributors because some appear in more than one selection.
+
+Trials ranges from 1 to 4. Removed ranges from 4 to 7. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count the metadata rows and distinct identifiers independently before applying the selection. Add the retained recording counts across the three mutually exclusive modes. The sum should recover the eight inputs. This identity concerns recordings and cannot be transferred directly to contributor counts.
+
+## Try a change
+
+Average a simple summary once per recording and again after averaging within contributor. Compare the two results for mode X, where one contributor occurs twice. Then remove that second recording and determine which counts and means change. The appropriate weighting depends on the unit being described.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-dataset-filter/comparison.png" alt="Trials, Subjects, Removed by Mode. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Trials, Subjects, Removed by Mode"><thead><tr><th scope="col">Mode</th><th scope="col">Trials</th><th scope="col">Subjects</th><th scope="col">Removed</th></tr></thead><tbody>
+<tr><th scope="row">X</th><td>4</td><td>3</td><td>4</td></tr>
+<tr><th scope="row">Y</th><td>3</td><td>3</td><td>5</td></tr>
+<tr><th scope="row">Z</th><td>1</td><td>1</td><td>7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-dataset-filter/example.R" download="pressr-pr-dataset-filter-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-dataset-filter/observations.csv" download="pressr-pr-dataset-filter-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-dataset-filter/comparison.csv" download="pressr-pr-dataset-filter-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-dataset-filter/comparison.png" download="pressr-pr-dataset-filter-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4566)
+dat <- data.frame(ID = c("A", "A", "A", "B", "B", "C", "D", "D"),
+                  Mode = c("X", "X", "Y", "X", "Y", "X", "Y", "Z"))
+layout <- pressR::pr_layout_mat("16")
+trials <- lapply(seq_len(nrow(dat)), function(i) {
+  pressR::pr_trial(matrix(i, 3, layout$n_sensors), time = c(0, .02, .04), layout = layout,
+                   metadata = list(ID = dat$ID[i], Mode = dat$Mode[i]))
+})
+set <- pressR::pr_dataset(trials)
+tab <- dplyr::bind_rows(lapply(unique(dat$Mode), function(m) {
+  x <- dplyr::filter(dat, Mode == m)
+  kept <- pressR::pr_dataset_filter(set, function(d) d$Mode == m, label = m,
+                                    n_units = nrow(x), n_subjects = dplyr::n_distinct(x$ID))
+  data.frame(Mode = m, Trials = kept$n_trials, Subjects = dplyr::n_distinct(x$ID),
+             Removed = kept$n_trials_before - kept$n_trials)
+}))
+stopifnot(sum(tab$Trials) == nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the balance of groups across batches](cellreportr-cr-design.qmd)
+- [Check that every unit contributes one complete pair](../research-tools/cttir-study-validate.qmd)
+- [Preserve trial identity when pooling repeated cycles](../time-series/gaitr-gait-study-parameters.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

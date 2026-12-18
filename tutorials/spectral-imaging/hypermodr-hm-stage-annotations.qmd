@@ -1,0 +1,129 @@
+---
+title: "Keep unknown labels separate from the background · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should unknown positions be counted in a proposed label image?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - hyperannotatR
+---
+
+## How should unknown positions be counted in a proposed label image?
+
+A zero in a labelled matrix can mean a known background position. An unavailable observation should remain distinguishable from that zero. Use a fixed region of twelve positive pixels and introduce missing values in a separate row. The package stages a proposed annotation against an example project and records how many positions are unknown.
+
+## Set up the calculation
+
+The calculation uses hypermodR with hyperannotatR. Start with the supplied R script in an empty working directory. Find the call to hm_stage_annotations and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 5 rows, identified by the Requested column.
+
+State which grid or project version the proposed change refers to. A region can have the correct size yet be attached to a different position or frame. Keep the original and the proposed result separate while comparing the two. The script builds the full objects in memory and the input file records the values or settings needed to follow the numerical example.
+
+## Read the comparison
+
+The positive area stays at twelve while the background count falls by one for every newly unavailable position. At twenty four missing positions the recorded unknown count also reaches twenty four. Treating the missing values as zeros would leave the positive count unchanged and hide the loss of observed background.
+
+Reported ranges from 0 to 24. Background ranges from 2.6211e+05 to 2.6213e+05. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum the foreground, background and reported unknown counts for each trial. The result should equal the full matrix size. Also compare the deliberately introduced missing count with the value reported by the staged result. The script uses a constructed label grid and leaves the example project unchanged.
+
+## Try a change
+
+Move some missing positions into the positive rectangle. Recalculate the visible positive fraction using both the full grid and only the observed positions as denominators. Describe which quantity changes because a labelled position was lost and which changes because the denominator became smaller.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-stage-annotations/comparison.png" alt="Reported, Foreground, Background by Requested. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Reported, Foreground, Background by Requested"><thead><tr><th scope="col">Requested</th><th scope="col">Reported</th><th scope="col">Foreground</th><th scope="col">Background</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0</td><td>12</td><td>262132</td></tr>
+<tr><th scope="row">1</th><td>1</td><td>12</td><td>262131</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>12</td><td>262127</td></tr>
+<tr><th scope="row">12</th><td>12</td><td>12</td><td>262120</td></tr>
+<tr><th scope="row">24</th><td>24</td><td>12</td><td>262108</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-stage-annotations/example.R" download="hypermodr-hm-stage-annotations-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-stage-annotations/observations.csv" download="hypermodr-hm-stage-annotations-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-stage-annotations/comparison.csv" download="hypermodr-hm-stage-annotations-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-stage-annotations/comparison.png" download="hypermodr-hm-stage-annotations-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4292)
+p <- hyperannotatR::at_example_project()
+map <- c(box = 1L, dot = 2L)
+contract <- hypermodR::hm_annotation_contract(p, map)
+dat <- data.frame(Unavailable = c(0, 1, 5, 12, 24), Positive = 12)
+tab <- do.call(rbind, lapply(dat$Unavailable, function(k) {
+  m <- matrix(0L, contract$dimensions[2], contract$dimensions[1])
+  m[1:3, 2:5] <- 1L
+  m[10, seq_len(k)] <- NA_integer_
+  model <- list(name = "grid", version = "1", sha256 = digest::digest(map, algo = "sha256"))
+  result <- hypermodR::hm_stage_annotations(m, p, map, contract, model)
+  info <- attr(result, "hypermodR_receipt")
+  data.frame(Requested = k, Reported = info$unknown_count, Foreground = sum(m > 0, na.rm = TRUE),
+             Background = sum(m == 0, na.rm = TRUE))
+}))
+stopifnot(all(tab$Requested == tab$Reported), all(tab$Foreground == dat$Positive))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspect a proposed annotation merge before applying it](hyperannotatr-at-stage-qupflowr.qmd)
+- [Recover a proposed displacement from a moving patch](hypervideor-hv-proposal.qmd)
+- [Check a pixel transform against a known inverse](qupflowr-qp-hsi-validate.qmd)
+- [Review the change in area before replacing a stored mask](../spatial-imaging/segmantr-sg-replace-mask.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [hyperannotatR documentation and references](https://github.com/CTTIR/hyperannotatR)

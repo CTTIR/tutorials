@@ -1,6 +1,7 @@
 ---
 title: Pooling Log-Odds Ratios
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Fixed and random-effects meta-analysis of binary outcomes on the log scale
 categories:
   - Meta-Analysis
@@ -60,6 +61,88 @@ cat("RE pooled OR:", round(exp(re$b), 2),
 ## Interpretation
 
 A reporting sentence: "Random-effects meta-analysis of 10 studies (REML, total $n = 4{,}000$) gave a pooled odds ratio of 1.56 (95 % CI 1.31 to 1.87) with modest between-study heterogeneity ($I^2 = 22 \%$, $\tau^2 = 0.01$); the fixed-effect estimate was almost identical (1.54), confirming that heterogeneity did not materially shift the central effect." Always report both the pooled estimate and the heterogeneity metrics; readers cannot judge the pool without them.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/log-odds-ratio-pooling/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1698825</td><td>0.05218301</td><td>0.2003315</td></tr>
+<tr><th scope="row">2</th><td>0.6438717</td><td>0.04893674</td><td>0.1758386</td></tr>
+<tr><th scope="row">3</th><td>0.2149547</td><td>0.1430852</td><td>0.1960356</td></tr>
+<tr><th scope="row">4</th><td>-0.1055695</td><td>0.04415001</td><td>0.2127986</td></tr>
+<tr><th scope="row">5</th><td>0.1540375</td><td>0.1481081</td><td>0.206515</td></tr>
+<tr><th scope="row">6</th><td>0.2622946</td><td>0.1870899</td><td>0.1841163</td></tr>
+<tr><th scope="row">7</th><td>0.3684697</td><td>0.1484301</td><td>0.1691589</td></tr>
+<tr><th scope="row">8</th><td>-0.003673917</td><td>0.1567401</td><td>0.2363666</td></tr>
+<tr><th scope="row">9</th><td>0.08796301</td><td>0.07127689</td><td>0.2072447</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/log-odds-ratio-pooling/example.R" download="log-odds-ratio-pooling-example.R" class="no-external-icon">R script</a><a href="../../examples/log-odds-ratio-pooling/observations.csv" download="log-odds-ratio-pooling-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/log-odds-ratio-pooling/comparison.csv" download="log-odds-ratio-pooling-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/log-odds-ratio-pooling/comparison.png" download="log-odds-ratio-pooling-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(12431772)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

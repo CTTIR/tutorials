@@ -11,8 +11,7 @@ Each app lives in its own subfolder with a `app.R` file and a short
 shiny::runApp("apps/01-clt-explorer")
 ```
 
-All apps use packages pinned in `renv.lock`; run `renv::restore()` once
-before the first launch.
+Check the imports in each app before launch. The repository lockfile covers only part of the packages used across these examples.
 
 ## Catalogue
 
@@ -35,5 +34,4 @@ before the first launch.
 | 15 | Forest Plot Builder | Meta-Analysis |
 | 16 | DOE Lab | Experimental Design |
 
-See `content/shiny/<nn>-<name>.md` for the full specification of each
-app and which tutorials it is embedded into.
+See [the interactive guides](https://cttir.github.io/tutorials/shiny/) for worked examples and links to the corresponding methods.

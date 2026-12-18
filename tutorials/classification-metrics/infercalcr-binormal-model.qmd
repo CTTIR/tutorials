@@ -1,0 +1,126 @@
+---
+title: "Constructing score distributions for a given AUC"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two score models have the same area and different separation of means?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+Can two score models have the same area and different separation of means?
+
+Give one population a standard normal score and let the other have a spread that varies between 0.5 and 2. A target area of 0.8 specifies the probability that a random score from the second population exceeds an independent score from the first. The difference of the two scores is normal with variance one plus the squared spread.
+
+## Setting up the calculation
+
+The infercalcR function `binormal_model()` supplies the starting point. Holding that probability fixed requires the mean gap to grow in proportion to the standard deviation of the difference. Multiplying the normal quantile at 0.8 by that standard deviation recovers the separation. A second check simulates ten thousand independent pairs and records the fraction whose difference is positive.
+
+Keep rank information separate from a probability interpretation. Applying the same strictly increasing transformation to all scores preserves their order. A fixed numerical threshold may select a different group after that transformation. If a score is used as a probability, inspect calibration as well as ranking and document the population on which the scale was fitted. For comparisons on the same observations preserve their pairing throughout.
+
+## What the table shows
+
+There are 11 settings in the comparison. At Spread 1.25 the calculation gives Separation 1.3473, Check 1.3473, Fraction 0.8029. Across the full grid the largest absolute difference between Separation and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+The simulated fraction fluctuates around the target even when the analytical calculation is exact. Double the number of draws and repeat across seeds to study that variation. For a fixed decision boundary the two error rates may still change across these models. Retain the spread parameter when passing a model to a threshold calculation.
+
+## A check to try
+
+Two repeated simulations can disagree in their third decimal place even with identical population separation. At a probability of 0.8 the Monte Carlo standard error from ten thousand independent pairs is about 0.004. Compare a simulation discrepancy with that scale before adjusting the analytical calculation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore binormal_model with infercalcR">
+<h3>Explore binormal_model with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-binormal-model/comparison.png" alt="Separation, Check, Fraction by Spread. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Separation, Check, Fraction by Spread"><thead><tr><th scope="col">Spread</th><th scope="col">Separation</th><th scope="col">Check</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">0.5</th><td>0.9409611</td><td>0.9409611</td><td>0.7968</td></tr>
+<tr><th scope="row">0.65</th><td>1.00379</td><td>1.00379</td><td>0.8009</td></tr>
+<tr><th scope="row">0.8</th><td>1.077801</td><td>1.077801</td><td>0.7991</td></tr>
+<tr><th scope="row">0.95</th><td>1.160858</td><td>1.160858</td><td>0.802</td></tr>
+<tr><th scope="row">1.1</th><td>1.25116</td><td>1.25116</td><td>0.7992</td></tr>
+<tr><th scope="row">1.25</th><td>1.347251</td><td>1.347251</td><td>0.8029</td></tr>
+<tr><th scope="row">1.4</th><td>1.44798</td><td>1.44798</td><td>0.7951</td></tr>
+<tr><th scope="row">1.55</th><td>1.552443</td><td>1.552443</td><td>0.7982</td></tr>
+<tr><th scope="row">1.7</th><td>1.659937</td><td>1.659937</td><td>0.7989</td></tr>
+<tr><th scope="row">1.85</th><td>1.769908</td><td>1.769908</td><td>0.7998</td></tr>
+<tr><th scope="row">2</th><td>1.881922</td><td>1.881922</td><td>0.7986</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-binormal-model/example.R" download="infercalcr-binormal-model-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-binormal-model/observations.csv" download="infercalcr-binormal-model-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-binormal-model/comparison.csv" download="infercalcr-binormal-model-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-binormal-model/comparison.png" download="infercalcr-binormal-model-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(spread = seq(.5,2,.15))
+tab <- purrr::map_dfr(dat$spread, function(s) {
+  m <- binormal_model(auc = .8, sigma = s)
+  expected <- qnorm(.8) * sqrt(1 + s^2)
+  scores <- rnorm(10000,m$d,s) - rnorm(10000)
+  data.frame(Spread = s, Separation = m$d, Check = expected, Fraction = mean(scores > 0))
+})
+stopifnot(max(abs(tab$Separation - tab$Check)) < 1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [From a binormal score model to operating rates](infercalcr-binormal-rates.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

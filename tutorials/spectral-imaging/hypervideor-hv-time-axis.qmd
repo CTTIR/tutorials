@@ -1,0 +1,123 @@
+---
+title: "Recover irregular intervals from frame ticks · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do we distinguish timing jitter from a missing frame interval?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - dplyr
+---
+
+## How do we distinguish timing jitter from a missing frame interval?
+
+An image sequence has a nominal rate of fourteen frames per second. Its recorded clock advances in integer milliseconds. Ordinary intervals therefore alternate between about 71 and 72 milliseconds. Insert a single interval of 143 milliseconds and compare the reported frame times with a perfectly regular clock indexed by position.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hv_time_axis and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 9 records. The results table has 9 rows, identified by the Slot column.
+
+Time measured from a recorded clock can differ from time reconstructed using row position. Before comparing traces, check time units, dropped observations and the order of samples. An interval table makes gaps visible before smoothing or averaging hides them. When several movements belong to the same recording, keep that recording identifier available for any subsequent resampling.
+
+## Read the comparison
+
+The fifth frame arrives at 0.357 seconds. The regular grid predicts about 0.286 seconds. This single long interval shifts all following positions by roughly one frame. A persistent offset after a jump has a different signature from a clock-rate mismatch, which would produce a steadily growing offset.
+
+Seconds ranges from 0 to 0.643. IntervalMs ranges from 0 to 143. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The time axis is in seconds while the raw ticks in this example are milliseconds. Verify the unit conversion before calculating differences. The first interval is coded as zero only to align the table, since there is no preceding frame. Exclude it from an average interval or rate calculation.
+
+## Try a change
+
+Replace each interval after the fourth by 74 milliseconds. Compare the drift curve with the one in the original exercise. Mark a time window in seconds and count the frames in that window under both clocks before averaging the image values.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-time-axis/comparison.png" alt="Seconds, Expected, DriftMs, IntervalMs by Slot. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Seconds, Expected, DriftMs, IntervalMs by Slot"><thead><tr><th scope="col">Slot</th><th scope="col">Seconds</th><th scope="col">Expected</th><th scope="col">DriftMs</th><th scope="col">IntervalMs</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.071</td><td>0.07142857</td><td>-0.4285714</td><td>71</td></tr>
+<tr><th scope="row">3</th><td>0.143</td><td>0.1428571</td><td>0.1428571</td><td>72</td></tr>
+<tr><th scope="row">4</th><td>0.214</td><td>0.2142857</td><td>-0.2857143</td><td>71</td></tr>
+<tr><th scope="row">5</th><td>0.357</td><td>0.2857143</td><td>71.28571</td><td>143</td></tr>
+<tr><th scope="row">6</th><td>0.429</td><td>0.3571429</td><td>71.85714</td><td>72</td></tr>
+<tr><th scope="row">7</th><td>0.5</td><td>0.4285714</td><td>71.42857</td><td>71</td></tr>
+<tr><th scope="row">8</th><td>0.571</td><td>0.5</td><td>71</td><td>71</td></tr>
+<tr><th scope="row">9</th><td>0.643</td><td>0.5714286</td><td>71.57143</td><td>72</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-time-axis/example.R" download="hypervideor-hv-time-axis-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-time-axis/observations.csv" download="hypervideor-hv-time-axis-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-time-axis/comparison.csv" download="hypervideor-hv-time-axis-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-time-axis/comparison.png" download="hypervideor-hv-time-axis-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4355)
+dat <- data.frame(Slot = 1:9, Tick = c(0, 71, 143, 214, 357, 429, 500, 571, 643))
+x <- hypervideoR::hv_source(array(seq_len(54), c(2, 3, 1, 9)), ticks = dat$Tick)
+time <- hypervideoR::hv_time_axis(x)
+tab <- dplyr::transmute(dat, Slot, Seconds = time, Expected = (Slot - 1) / 14,
+                        DriftMs = 1000 * (Seconds - Expected),
+                        IntervalMs = c(0, diff(time) * 1000))
+stopifnot(max(abs(tab$Seconds - dat$Tick / 1000)) < 1e-10)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Select a smoothing cutoff from motion residuals](../time-series/gaitr-gait-residual-cutoff.qmd)
+- [Distinguish side averages from a pooled stride estimate](../time-series/gaitr-gait-spatiotemporal-summary.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

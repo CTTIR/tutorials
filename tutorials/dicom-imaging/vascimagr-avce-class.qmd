@@ -1,0 +1,124 @@
+---
+title: "Distinguish a percentage change from a final percentage · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which baseline belongs in a percentage change?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - dplyr
+---
+
+## Which baseline belongs in a percentage change?
+
+A table may describe the final value as a percentage of the start or describe the increase as a percentage of the start. Confusing the conventions adds a hundred percentage points to every change. The exercise reuses five final values with two positive starting values so that both the convention and the effect of the denominator can be inspected.
+
+## Set up the calculation
+
+The calculation uses vascimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to avce_class and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 10 rows, identified by the Pair column.
+
+Write down the denominator before comparing normalised measurements. It may belong to a frame, to the initial member of a pair or to a collection of observations. Changing that choice can produce different answers from the same raw values. In these exercises the downloaded table retains the inputs so that the numerator and denominator can be examined separately and the calculation repeated before aggregation.
+
+## Read the comparison
+
+A change from ten to thirty five gives an increase of 250 percent and a final index of 350. Starting at twenty and ending at the same thirty five gives only 75 percent growth. The level column is an ordered category from the package. Arithmetic differences between the codes have no percentage interpretation.
+
+Change ranges from -50 to 500. Recovered ranges from 10 to 60. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Subtract the reported change from the index. Every difference must be one hundred apart from rounding error. Then multiply the initial value by one plus the fractional change. Reproducing the final observation checks the units of the change and catches an accidental second division by one hundred.
+
+## Try a change
+
+Construct a third series by doubling both measurements of each pair. The index and change are invariant to a common scale. Next add a fixed offset to both measurements. The absolute difference survives but the percentage changes because the starting value changes too.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-avce-class/comparison.png" alt="Change, Index, Level, Recovered by Pair. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Change, Index, Level, Recovered by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Change</th><th scope="col">Index</th><th scope="col">Level</th><th scope="col">Recovered</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>100</td><td>1</td><td>10</td></tr>
+<tr><th scope="row">2</th><td>100</td><td>200</td><td>1</td><td>20</td></tr>
+<tr><th scope="row">3</th><td>250</td><td>350</td><td>2</td><td>35</td></tr>
+<tr><th scope="row">4</th><td>450</td><td>550</td><td>2</td><td>55</td></tr>
+<tr><th scope="row">5</th><td>500</td><td>600</td><td>3</td><td>60</td></tr>
+<tr><th scope="row">6</th><td>-50</td><td>50</td><td>1</td><td>10</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>100</td><td>1</td><td>20</td></tr>
+<tr><th scope="row">8</th><td>75</td><td>175</td><td>1</td><td>35</td></tr>
+<tr><th scope="row">9</th><td>175</td><td>275</td><td>1</td><td>55</td></tr>
+<tr><th scope="row">10</th><td>200</td><td>300</td><td>1</td><td>60</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-avce-class/example.R" download="vascimagr-avce-class-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-avce-class/observations.csv" download="vascimagr-avce-class-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/vascimagr-avce-class/comparison.csv" download="vascimagr-avce-class-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-avce-class/comparison.png" download="vascimagr-avce-class-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4781)
+dat <- data.frame(Start = rep(c(10, 20), each = 5), End = rep(c(10, 20, 35, 55, 60), 2))
+z <- vascimagR::avce_class(dat$Start, dat$End)
+tab <- dplyr::transmute(dat, Pair = seq_along(Start), Change = z$pct_change,
+                        Index = 100 * End / Start, Level = as.integer(z$class),
+                        Recovered = Start * (1 + Change / 100))
+stopifnot(max(abs(tab$Index - tab$Change - 100)) < 1e-8,
+          max(abs(tab$Recovered - dat$End)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Rebuild a bilateral symmetry trace from two grids](../spatial-imaging/pressr-pr-calc-saddle-slip.qmd)
+- [Compare the mean of ratios with a ratio of sums](vascimagr-shock-index.qmd)
+- [vascimagR example and implementation](https://github.com/CTTIR/vascimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

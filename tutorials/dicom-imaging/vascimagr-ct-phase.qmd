@@ -1,0 +1,129 @@
+---
+title: "Trace the order of conditions in a two-channel rule · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do overlapping conditions determine the output of a rule?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - dplyr
+---
+
+## How do overlapping conditions determine the output of a rule?
+
+Two numeric channels feed a sequence of checks. The first uses an absolute reading, the next a difference, and the third a reading from the second channel. Some pairs satisfy more than one condition. To understand the result, reproduce the order of evaluation explicitly and assign each possible output a fixed code.
+
+## Set up the calculation
+
+The calculation uses vascimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to ct_phase and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 12 rows, identified by the Pair column.
+
+These examples study software behaviour on artificial inputs. Begin with the rule for an individual observation, then examine what happens when selected positions are grouped into regions and compared over time. The image exercises read the full synthetic volumes from the installed package and save a compact numerical extract. Use the script to recover the original grid whenever the spatial relationships matter.
+
+## Read the comparison
+
+The last pair has a first reading of 240 and a second of 150. Its difference is exactly 90. Both the gap test and the later check on the second channel can hold. The code returned is two because the gap comparison succeeds first. The numbers are identifiers and their average has no interpretation as a continuous measure.
+
+Gap ranges from -70 to 200. Manual ranges from 1 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Print the named cutoffs and verify the direction of each comparison. The script draws them from the installed package and checks all twelve input pairs against a separately written conditional expression. Keep a copy of the printed settings when comparing runs across versions.
+
+## Try a change
+
+Interchange the second and third checks only in the manual calculation. List the pairs that now disagree with the original. Add two more observations just above and below the gap boundary while keeping the second reading constant. This separates priority effects from the treatment of equality.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-ct-phase/comparison.png" alt="Gap, Output, Manual by Pair. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Gap, Output, Manual by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Gap</th><th scope="col">Output</th><th scope="col">Manual</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>40</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>80</td><td>4</td><td>4</td></tr>
+<tr><th scope="row">3</th><td>140</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">4</th><td>200</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">5</th><td>-20</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>20</td><td>4</td><td>4</td></tr>
+<tr><th scope="row">7</th><td>80</td><td>4</td><td>4</td></tr>
+<tr><th scope="row">8</th><td>140</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">9</th><td>-70</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">10</th><td>-30</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">11</th><td>30</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">12</th><td>90</td><td>2</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-ct-phase/example.R" download="vascimagr-ct-phase-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-ct-phase/observations.csv" download="vascimagr-ct-phase-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/vascimagr-ct-phase/comparison.csv" download="vascimagr-ct-phase-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-ct-phase/comparison.png" download="vascimagr-ct-phase-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4782)
+dat <- expand.grid(First = c(80, 120, 180, 240), Second = c(40, 100, 150))
+cutoffs <- vascimagR::ct_phase_thresholds()
+print(cutoffs)
+z <- vascimagR::ct_phase(dat$First, dat$Second, cutoffs)
+labels <- c("non_contrast", "arterial", "portal_venous", "delayed")
+tab <- dplyr::transmute(dat, Pair = seq_along(First), Gap = z$difference,
+                        Output = match(z$phase, labels),
+                        Manual = dplyr::case_when(First < cutoffs[1] ~ 1,
+                          Gap >= cutoffs[2] ~ 2, Second >= cutoffs[3] ~ 3, TRUE ~ 4))
+stopifnot(all(tab$Output == tab$Manual))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separate component counts from retained volume in a phantom](vascimagr-detect-extravasation.qmd)
+- [Track connected regions across three phantom frames](vascimagr-extravasation-dynamics.qmd)
+- [vascimagR example and implementation](https://github.com/CTTIR/vascimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

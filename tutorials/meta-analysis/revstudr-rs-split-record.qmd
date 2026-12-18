@@ -1,0 +1,129 @@
+---
+title: "Undo a mistaken merge without losing source records (simulation) · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a mistaken merge be undone without losing an occurrence?"
+categories:
+  - Meta-Analysis
+  - revstudR
+  - purrr
+---
+
+## Can a mistaken merge be undone without losing an occurrence?
+
+Nine source occurrences have initially been assigned to six report identifiers. In the exercise three occurrences are moved one at a time into new reports. The original source row remains present during every move. This lets us verify the difference between changing an assignment and creating a new search result.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to revstudR::rs_split_record against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 9 records and the result has 4 rows.
+
+The input is a miniature record of review activity. Each calculation starts with a count at one level of organization and reconstructs another level by grouping, adding or reassigning rows. Check the relationship between the two quantities in the first few cases by hand. That check will reveal which totals should remain unchanged as the process advances.
+
+## Read the comparison
+
+The largest initial group contains three rows. The first split reduces that maximum to two. The next two splits restore a separate identifier to each remaining duplicate occurrence. At the end all nine rows are still present and there are nine report identifiers.
+
+Rows remains at 9. Largest ranges from 1 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A split needs a source record, its current report, a new report and a reason. Check that the selected occurrence was attached to the expected report before the change. Inspect earlier assessments separately because their meaning may depend on the old grouping.
+
+## Try a change
+
+Try moving a row that was the only member of its group. A new label will replace the old one without increasing the number of occupied groups. This is a useful counterexample to the assumption that every reassignment must increase the report count.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-split-record/comparison.png" alt="Rows, Reports, Largest by Splits. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rows, Reports, Largest by Splits"><thead><tr><th scope="col">Splits</th><th scope="col">Rows</th><th scope="col">Reports</th><th scope="col">Largest</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>9</td><td>6</td><td>3</td></tr>
+<tr><th scope="row">1</th><td>9</td><td>7</td><td>2</td></tr>
+<tr><th scope="row">2</th><td>9</td><td>8</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>9</td><td>9</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-split-record/example.R" download="revstudr-rs-split-record-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-split-record/observations.csv" download="revstudr-rs-split-record-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-split-record/comparison.csv" download="revstudr-rs-split-record-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-split-record/comparison.png" download="revstudr-rs-split-record-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4612)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- revstudR::rs_split_record
+planned <- quote(revstudR::rs_split_record(client, pid, report = report, record = record, new_report = new_report, title = title, basis = basis, revision = revision))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Row = 1:9, Report = c(1,1,1,2,2,3,4,5,6))
+tab <- purrr::map_dfr(0:3, function(k) {
+  ids <- dat$Report
+  at <- c(3,5,2)[seq_len(k)]
+  ids[at] <- 6 + seq_len(k)
+  data.frame(Splits = k, Rows = length(ids), Reports = length(unique(ids)),
+             Largest = max(table(ids)))
+})
+stopifnot(all(tab$Rows == 9), all(diff(tab$Reports) == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconstruct the backlog from successive project states (simulation)](revstudr-rs-project-state.qmd)
+- [Compare review workloads across projects (simulation)](revstudr-rs-projects.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,0 +1,129 @@
+---
+title: "Simpson's paradox and direct standardisation"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does A have the higher success rate in both bands but the lower rate overall?"
+categories:
+  - Statistical Foundations
+  - dplyr
+  - stats
+---
+
+## Why does A have the higher success rate in both bands but the lower rate overall?
+
+Start with two baskets of tasks. Each contains a mix of routine and demanding work. A completed 24 of 80 tasks in the low band and 18 of 20 in the high band. B completed four of twenty and sixty-four of eighty respectively. These four denominators are essential. A list of percentages would hide the reason that the pooled comparison changes direction.
+
+## Building the comparison
+
+Calculate a separate rate for every combination of group and band. Then add the hits and trials within each group before dividing. This gives A a pooled rate of 42 percent and B a pooled rate of 68 percent. The high band contributes four times as much weight to B as it does to A. We can separate this difference in composition from the contrast within a band by assigning common weights.
+
+Imagine handing each group fifty tasks from each band. Multiplying each rate by fifty gives sixty expected completions for A and fifty for B. Move the weight towards either endpoint. Both lines rise by the same amount because the within-band differences are equal. The ten-point gap therefore survives every common weighting in the grid.
+
+## Reading the results
+
+Now replace 18 hits by 13. Recalculate both contrasts and locate the target mixtures for which the ordering changes. This second exercise distinguishes reversal caused by mixing from genuine variation in the size or direction of the within-band association. The choice of a standard population matters in its own right.
+
+One useful audit is to reconstruct the pooled rates by using a high-band share of 0.2 for A and 0.8 for B. Read those rows separately. Comparing two values on the same row instead holds the composition fixed.
+
+## A further experiment
+
+Specify who the target population is and whether both groups actually supply observations for each of its bands. Standardisation over a band with an empty denominator requires an additional modelling assumption. Conditioning on a variable affected by group membership can also change the question. A reversal alone tells us nothing about which comparison has a causal interpretation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Simpson&#x27;s paradox and direct standardisation">
+<h3>Simpson&#x27;s paradox and direct standardisation</h3>
+<img class="example-static" loading="lazy" src="../../examples/simpson-reversal/comparison.png" alt="A, B, Difference by HighShare. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="A, B, Difference by HighShare"><thead><tr><th scope="col">HighShare</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.3</td><td>0.2</td><td>0.1</td></tr>
+<tr><th scope="row">0.1</th><td>0.36</td><td>0.26</td><td>0.1</td></tr>
+<tr><th scope="row">0.2</th><td>0.42</td><td>0.32</td><td>0.1</td></tr>
+<tr><th scope="row">0.3</th><td>0.48</td><td>0.38</td><td>0.1</td></tr>
+<tr><th scope="row">0.4</th><td>0.54</td><td>0.44</td><td>0.1</td></tr>
+<tr><th scope="row">0.5</th><td>0.6</td><td>0.5</td><td>0.1</td></tr>
+<tr><th scope="row">0.6</th><td>0.66</td><td>0.56</td><td>0.1</td></tr>
+<tr><th scope="row">0.7</th><td>0.72</td><td>0.62</td><td>0.1</td></tr>
+<tr><th scope="row">0.8</th><td>0.78</td><td>0.68</td><td>0.1</td></tr>
+<tr><th scope="row">0.9</th><td>0.84</td><td>0.74</td><td>0.1</td></tr>
+<tr><th scope="row">1</th><td>0.9</td><td>0.8</td><td>0.1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/simpson-reversal/example.R" download="simpson-reversal-example.R" class="no-external-icon">R script</a><a href="../../examples/simpson-reversal/observations.csv" download="simpson-reversal-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/simpson-reversal/comparison.csv" download="simpson-reversal-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/simpson-reversal/comparison.png" download="simpson-reversal-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(821)
+dat <- data.frame(group=rep(c("A","B"),each=2),
+                  band=rep(c("low","high"),2),
+                  trials=c(80,20,20,80), hits=c(24,18,4,64))
+parts <- dplyr::mutate(dat, rate=hits/trials)
+weights <- seq(0,1,.1)
+at <- function(g,w) {
+  x <- subset(parts,group==g)
+  sum(x$rate * c(1-w,w))
+}
+crude <- with(dat,tapply(hits,group,sum)/tapply(trials,group,sum))
+tab <- data.frame(HighShare=weights,A=sapply(weights,function(w) at("A",w)),
+                  B=sapply(weights,function(w) at("B",w)))
+tab$Difference <- tab$A-tab$B
+print(crude)
+stopifnot(crude[1]<crude[2],all(tab$Difference>0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Sampling Methods](sampling-methods.qmd)
+- [Monte Carlo precision for an estimated probability](monte-carlo-error.qmd)
+- [dplyr package documentation](https://cran.r-project.org/package=dplyr)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

@@ -1,0 +1,129 @@
+---
+title: "Recalculate a panel summary at a fixed cutoff (simulation) · delphyr"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much can late responses change a saved summary?"
+categories:
+  - Research Tools in R
+  - delphyr
+  - purrr
+---
+
+## How much can late responses change a saved summary?
+
+Imagine an analysis scheduled at the end of day four. Scores continue to arrive over the next two days. The exercise computes a cumulative median and the fraction scoring at least six for every possible cutoff. Keeping each cutoff attached to its result lets us reproduce the summary that was available at a particular time.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to delphyr::run_analysis against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 10 records and the result has 6 rows.
+
+Label each value with the round or observation set to which it belongs. A panel summary depends on a particular set of responses, a rule for missing values and a time at which those responses were collected. The exercises use only invented counts and scores. They allow the relationship between the summary, the cutoff and a later round to be examined without operating a live panel.
+
+## Read the comparison
+
+On day four the median is seven and five of six responses reach the threshold. On day six the median is 5.5 and only half meet it. Both summaries can be correct because they refer to different sets of observations. Comparing them requires the cutoff, the row count and a consistent definition of a valid response.
+
+N ranges from 2 to 10. Fraction ranges from 0.5 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+An immutable snapshot preserves the rows used for one analysis. A date alone may be insufficient if records can later be corrected or removed. Retain the selected identifiers as well as the analysis settings when exact repetition matters.
+
+## Try a change
+
+Replace the late scores with values near the original median and repeat the calculation. Compare the movement of the two summaries. A threshold fraction can jump when a score crosses the boundary even when the median changes very little.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/delphyr-run-analysis/comparison.png" alt="N, Median, Fraction by Day. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="N, Median, Fraction by Day"><thead><tr><th scope="col">Day</th><th scope="col">N</th><th scope="col">Median</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2</td><td>6.5</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>7</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>5</td><td>7</td><td>0.8</td></tr>
+<tr><th scope="row">4</th><td>6</td><td>7</td><td>0.8333333</td></tr>
+<tr><th scope="row">5</th><td>9</td><td>6</td><td>0.5555556</td></tr>
+<tr><th scope="row">6</th><td>10</td><td>5.5</td><td>0.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/delphyr-run-analysis/example.R" download="delphyr-run-analysis-example.R" class="no-external-icon">R script</a><a href="../../examples/delphyr-run-analysis/observations.csv" download="delphyr-run-analysis-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/delphyr-run-analysis/comparison.csv" download="delphyr-run-analysis-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/delphyr-run-analysis/comparison.png" download="delphyr-run-analysis-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4148)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- delphyr::run_analysis
+planned <- quote(delphyr::run_analysis(repo, actor, snapshot_id, command_id))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Day = c(1,1,2,3,3,4,5,5,5,6), Score = c(6,7,7,5,8,7,1,2,3,2))
+tab <- purrr::map_dfr(1:6, function(day) {
+  scores <- dat$Score[dat$Day <= day]
+  data.frame(Day = day, N = length(scores), Median = median(scores),
+             Fraction = mean(scores >= 6))
+})
+stopifnot(all(tab$N == c(2,3,5,6,9,10)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Trace which feedback edition precedes each rating round (simulation)](delphyr-assign-feedback.qmd)
+- [Compare two summaries before preparing group feedback (simulation)](delphyr-create-feedback.qmd)
+- [delphyr example and implementation](https://github.com/CTTIR/delphyR/tree/main/packages/delphyr)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

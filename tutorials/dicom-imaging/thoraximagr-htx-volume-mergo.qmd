@@ -1,0 +1,126 @@
+---
+title: "Propagation of depth error in a volume proxy · thoraximagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does an error in one distance propagate into a volume estimate?"
+categories:
+  - DICOM Imaging
+  - thoraximagR
+  - units
+---
+
+## How does an error in one distance propagate into a volume estimate?
+
+Imagine an object represented by a square cross section and a fixed extent. The model multiplies the extent by the square of a measured depth. A small calibration error enters twice through the squared term. Each distance is recorded in centimetres, making the result a cubic centimetre, numerically equal to one millilitre.
+
+## Set up the calculation
+
+The calculation uses thoraximagR with units. Start with the supplied R script in an empty working directory. Find the call to htx_volume_mergo and inspect the object passed to it before running the remaining lines. The input file contains 11 records. The results table has 11 rows, identified by the Depth column.
+
+The measurements describe ideal shapes and illustrate numerical properties of distance-based formulas. The exercise deliberately supplies all the lengths in a single system of units. There are no empirical outcomes against which to judge the model. In an image analysis project one can compare the proxy with a direct measurement on simulated shapes of known size, then vary the shape independently of the distances. That experiment separates geometric assumptions from numerical precision.
+
+## Read the comparison
+
+The central depth is two and the length is eight, giving a reference volume of 32. A quarter increase in depth gives a volume of 50. A quarter decrease gives 18. The two changes have equal magnitude on the input scale but differ on the output scale. The quadratic term accounts for the asymmetry.
+
+Volume ranges from 18 to 50. VolumeChange ranges from -43.75 to 56.25. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Let the measured depth equal the reference depth times one plus a fractional error. Squaring gives a relative change of twice that error plus its square. The linear approximation predicts a fifty per cent change for a quarter error. Its absolute miss is 6.25 percentage points in each direction. The unit conversion is a separate check on the model.
+
+## Try a change
+
+Replace the common depth with independently measured width and height. Introduce the same relative bias in one axis only, then in both axes. Explain which comparison is relevant to a shared calibration error and which represents a misplaced endpoint in a single measurement.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/thoraximagr-htx-volume-mergo/comparison.png" alt="Volume, DepthChange, VolumeChange by Depth. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Volume, DepthChange, VolumeChange by Depth"><thead><tr><th scope="col">Depth</th><th scope="col">Volume</th><th scope="col">DepthChange</th><th scope="col">VolumeChange</th></tr></thead><tbody>
+<tr><th scope="row">1.5</th><td>18</td><td>-25</td><td>-43.75</td></tr>
+<tr><th scope="row">1.6</th><td>20.48</td><td>-20</td><td>-36</td></tr>
+<tr><th scope="row">1.7</th><td>23.12</td><td>-15</td><td>-27.75</td></tr>
+<tr><th scope="row">1.8</th><td>25.92</td><td>-10</td><td>-19</td></tr>
+<tr><th scope="row">1.9</th><td>28.88</td><td>-5</td><td>-9.75</td></tr>
+<tr><th scope="row">2</th><td>32</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2.1</th><td>35.28</td><td>5</td><td>10.25</td></tr>
+<tr><th scope="row">2.2</th><td>38.72</td><td>10</td><td>21</td></tr>
+<tr><th scope="row">2.3</th><td>42.32</td><td>15</td><td>32.25</td></tr>
+<tr><th scope="row">2.4</th><td>46.08</td><td>20</td><td>44</td></tr>
+<tr><th scope="row">2.5</th><td>50</td><td>25</td><td>56.25</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/thoraximagr-htx-volume-mergo/example.R" download="thoraximagr-htx-volume-mergo-example.R" class="no-external-icon">R script</a><a href="../../examples/thoraximagr-htx-volume-mergo/observations.csv" download="thoraximagr-htx-volume-mergo-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/thoraximagr-htx-volume-mergo/comparison.csv" download="thoraximagr-htx-volume-mergo-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/thoraximagr-htx-volume-mergo/comparison.png" download="thoraximagr-htx-volume-mergo-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4764)
+dat <- data.frame(depth=seq(1.5,2.5,.1),length=rep(8,11))
+d <- units::set_units(dat$depth,cm)
+extent <- units::set_units(dat$length,cm)
+actual <- thoraximagR::htx_volume_mergo(dat$depth,dat$length)
+check <- units::set_units(d*d*extent,mL)
+stopifnot(max(abs(actual-as.numeric(check)))<1e-8)
+tab <- data.frame(Depth=dat$depth,Volume=actual,
+  DepthChange=100*(dat$depth/2-1),VolumeChange=100*(actual/32-1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Area and volume fractions from nested diameters](thoraximagr-ptx-light-index.qmd)
+- [What a three-distance linear summary preserves](thoraximagr-ptx-size-collins.qmd)
+- [thoraximagR example and implementation](https://github.com/CTTIR/thoraximagR)
+- [units documentation and references](https://cran.r-project.org/package=units)

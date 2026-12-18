@@ -1,0 +1,134 @@
+---
+title: "Overlap and balance after propensity weighting"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Students with more prior experience tend to enrol in an optional course."
+categories:
+  - Experimental Design
+  - propensity
+  - weighting
+  - balance
+---
+
+## Introduction
+
+Students with more prior experience tend to enrol in an optional course. Can the two groups be compared after weighting? The first task is to see whether students with similar backgrounds appear on both sides. A balanced mean alone can conceal a comparison carried by very few students.
+
+## Prerequisites
+
+Use base R to create 600 students with one measured background variable. Fit a logistic model for enrolment from that variable. Only measurements available before enrolment belong in this model. The design check uses no outcome observations, so it can be repeated before a course effect is estimated.
+
+## Theory
+
+Inverse probability weighting gives enrolled students the reciprocal of their enrolment probability and others the reciprocal of their probability of staying out. An enrolled student whose probability was close to zero can stand for many students. In this example the steep enrolment curve makes such observations uncommon and influential.
+
+## Assumptions and design
+
+Overlap weights give enrolled students one minus their probability and others their probability. Both groups then emphasise backgrounds for which either decision was plausible. To compare the three designs, divide the difference of weighted means by the original standard deviation and use the square of the weight sum divided by the sum of squared weights as an effective size.
+
+## Output and results
+
+The initial standardised gap is 1.314. Inverse weighting reduces it to 0.141 and gives an overall effective size near 183. Overlap weighting brings the gap close to zero and the effective size to about 311. The logistic score equations imply exact mean balance for the fitted term in this unpenalised model with an intercept.
+
+## Interpretation
+
+Look at the weighted second moment. It falls from about 1.05 to 0.31 under overlap weighting. Extreme backgrounds contribute little to the new comparison. A result for this central group cannot automatically answer a question about every student eligible for the course.
+
+## Comparing approaches
+
+WeightIt can construct weights for several target populations. Matching is another option when explicit pairs help explain the comparison. Inspect group-specific effective sizes, the largest weights and distributions of features omitted from the fitted formula. An unrecorded difference can remain even when every plotted mean agrees.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/propensity-overlap/comparison.png" alt="gap, ESS, spread by Weights. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="gap, ESS, spread by Weights"><thead><tr><th scope="col">Weights</th><th scope="col">gap</th><th scope="col">ESS</th><th scope="col">spread</th></tr></thead><tbody>
+<tr><th scope="row">raw</th><td>1.31372</td><td>600</td><td>1.047877</td></tr>
+<tr><th scope="row">inverse</th><td>0.1414164</td><td>183.147</td><td>0.8841457</td></tr>
+<tr><th scope="row">overlap</th><td>6.816739e-16</td><td>310.9109</td><td>0.3135307</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/propensity-overlap/example.R" download="propensity-overlap-example.R" class="no-external-icon">R script</a><a href="../../examples/propensity-overlap/observations.csv" download="propensity-overlap-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/propensity-overlap/comparison.csv" download="propensity-overlap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/propensity-overlap/comparison.png" download="propensity-overlap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(91)
+x <- rnorm(600)
+a <- rbinom(600, 1, plogis(2.4 * x))
+e <- fitted(glm(a ~ x, family = binomial()))
+compare <- function(w) {
+  m <- function(j) weighted.mean(x[a == j], w[a == j])
+  c(gap = (m(1) - m(0)) / sd(x), ESS = sum(w)^2 / sum(w^2),
+    spread = weighted.mean(x^2, w))
+}
+q <- rbind(raw = compare(rep(1, length(a))),
+           inverse = compare(ifelse(a == 1, 1/e, 1/(1-e))),
+           overlap = compare(ifelse(a == 1, 1-e, e)))
+stopifnot(abs(q[3, 1]) < 1e-6)
+dotchart(abs(q[, 1]), xlab = "Absolute standardised gap")
+round(q, 3)
+
+dat <- data.frame(x, a, e)
+tab <- data.frame(Weights = rownames(q), q)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the target population before reporting the balance statistics. State how the propensity was fitted and which denominator standardised the gaps. A large effective size describes weight concentration. It offers no guarantee that students outside the overlap region have suitable counterparts.
+
+## Further reading
+
+- [Principles of Blocking](blocking-principles.qmd)
+- [Weighting by propensity scores in WeightIt](https://ngreifer.github.io/WeightIt/reference/get_w_from_ps.html)

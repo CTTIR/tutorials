@@ -1,0 +1,126 @@
+---
+title: "Recover experimental keys from a folder hierarchy · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can folder names and file tokens reconstruct a balanced table?"
+categories:
+  - Spatial Image Analysis
+  - cellreportR
+  - dplyr
+---
+
+## Can folder names and file tokens reconstruct a balanced table?
+
+Twelve artificial paths describe two plates, three time values and two replicates. The directory levels identify the run, series and plate. A small grammar identifies the time token and a second unit-bearing token in the file name. The exercise works entirely with strings, so no experimental files need to be read.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_parse_paths and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 6 rows, identified by the Group column.
+
+Build a compact correspondence table with the original text, its interpreted value and the rule that produced it. Test a valid value, a near match and an unexpected spelling. The examples deliberately use small invented labels. This makes it possible to list every changed entry and to check whether the procedure combines names that should have remained distinct.
+
+## Read the comparison
+
+Six combinations of plate and time are recovered. Each contains two file names and two distinct replicate values. Time appears as a token with a suffix. Alphabetical sorting places ten minutes before five, which would be misleading on a time axis. Convert to a common numerical unit before plotting.
+
+Files remains at 2. Replicates remains at 2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Use the design grid to predict the number of groups before parsing. Compare every recovered pair of keys with the planned pairs. Correct group counts alone can conceal a missing combination if a misspelled plate name has created a different group of the same size.
+
+## Try a change
+
+Change the replicate suffix of one file to match the other file in its group. The number of paths remains unchanged but the number of distinct replicates falls. Repeat with an unexpected interval suffix and inspect whether the grammar rejects the name or leaves an unassigned field.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-parse-paths/comparison.png" alt="Files, Replicates by Group. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Files, Replicates by Group"><thead><tr><th scope="col">Group</th><th scope="col">Files</th><th scope="col">Replicates</th></tr></thead><tbody>
+<tr><th scope="row">Plate_1 10min</th><td>2</td><td>2</td></tr>
+<tr><th scope="row">Plate_1 20min</th><td>2</td><td>2</td></tr>
+<tr><th scope="row">Plate_1 5min</th><td>2</td><td>2</td></tr>
+<tr><th scope="row">Plate_2 10min</th><td>2</td><td>2</td></tr>
+<tr><th scope="row">Plate_2 20min</th><td>2</td><td>2</td></tr>
+<tr><th scope="row">Plate_2 5min</th><td>2</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-parse-paths/example.R" download="cellreportr-cr-parse-paths-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-parse-paths/observations.csv" download="cellreportr-cr-parse-paths-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-parse-paths/comparison.csv" download="cellreportr-cr-parse-paths-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-parse-paths/comparison.png" download="cellreportr-cr-parse-paths-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4094)
+dat <- expand.grid(Plate = c("Plate_1", "Plate_2"), Time = c(5, 10, 20), Run = 1:2,
+                   stringsAsFactors = FALSE)
+dat$Name <- with(dat, paste0("Series_", Time, "min_10uM_treated_", Run, ".csv"))
+root <- file.path(tempdir(), "layout")
+paths <- file.path(root, "Run1", "Series", dat$Plate, dat$Name)
+out <- cellreportR::cr_parse_paths(paths, root = root, levels = c("run", "compound", "plate"),
+  grammar = cellreportR::cr_filename_grammar(tokens = list(interval = "[0-9]+min", dose = "[0-9]+uM"),
+                                             prefix_strip = "Series"))
+tab <- dplyr::summarise(dplyr::group_by(out, plate, interval), Files = dplyr::n(),
+                        Replicates = dplyr::n_distinct(replicate), .groups = "drop")
+tab <- dplyr::transmute(tab, Group = paste(plate, interval), Files, Replicates)
+stopifnot(all(tab$Files == 2), all(tab$Replicates == 2))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish repeated files from separately labelled runs](cellreportr-cr-merge-rules.qmd)
+- [Detect collisions when standardising measurement names](cellspecr-cs-marker-map.qmd)
+- [Test the vocabulary used for record matching](../research-tools/scimapr-sm-match-types.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

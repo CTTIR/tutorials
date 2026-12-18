@@ -1,0 +1,139 @@
+---
+title: "Check connected object proposals at frame borders · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which object proposals touch a frame boundary?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## Which object proposals touch a frame boundary?
+
+Construct a two-frame sequence with a bright patch in the upper corner and a second patch moving across the interior. Select a single channel, threshold the image and extract connected object proposals. Keep the original frame slot with each result so the label matrix remains associated with the correct image.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_instance_proposals and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 720 records. The results table has 2 rows, identified by the Frame column.
+
+Use a simple constructed image before working with a large annotation project. Count the eligible positions, the labelled objects and the planned review patches separately. Each is a different unit. A patch can contain several objects or include only part of one object, while repeated observations of a position do not increase the unique area of the field.
+
+## Read the comparison
+
+Both frames have two objects and one edge flag. Together the objects occupy 25 positions in each frame. The identical totals hide motion of the interior patch. An edge flag identifies an object that may extend outside the recorded area. It cannot determine the missing area beyond the frame.
+
+Objects remains at 2. Common remains at 180. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Inspect the labels along the first and last rows and columns. Count distinct positive labels on those edges and compare with the reported number of clipped instances. An object touching a corner appears in two edge lists but should contribute only once. The example uses simulated intensities and a deterministic threshold.
+
+## Try a change
+
+Move the corner patch into the interior without changing its size. Recompute the border flags and the number of positive pixels. Then move the two objects close enough to become connected. Compare the changes in total area, object count and the number of flagged objects.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-instance-proposals/comparison.png" alt="Objects, OnEdge, Foreground, Common by Frame. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Objects, OnEdge, Foreground, Common by Frame"><thead><tr><th scope="col">Frame</th><th scope="col">Objects</th><th scope="col">OnEdge</th><th scope="col">Foreground</th><th scope="col">Common</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2</td><td>1</td><td>25</td><td>180</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>1</td><td>25</td><td>180</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-instance-proposals/example.R" download="segmantr-sg-instance-proposals-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-instance-proposals/observations.csv" download="segmantr-sg-instance-proposals-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-instance-proposals/comparison.csv" download="segmantr-sg-instance-proposals-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-instance-proposals/comparison.png" download="segmantr-sg-instance-proposals-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4675)
+d <- c(12L, 15L, 2L, 2L)
+g <- expand.grid(y = 1:12, x = 1:15, band = 1:2, when = 1:2)
+g$signal <- with(g, .1 + .6 * ((x - 5 - when)^2 + (y - 6)^2 <= 6) + .4 * (y < 3 & x < 3))
+dat <- g
+block <- list(values = array(g$signal, d), valid = array(TRUE, d),
+              spatial = array(TRUE, d[c(1, 2, 4)]), band_valid = matrix(TRUE, 2, 2),
+              quality = array(NA_integer_, d[c(1, 2, 4)]),
+              frames = data.frame(frame_id = c("A", "B"), slot = 1:2,
+                sequence_id = "s", acquisition_id = "a", time = c(0, 2),
+                capture_tick = c("5000", "7000"), clock_id = "A", segment = 1L,
+                timing_quality = "ordered"),
+              bands = data.frame(native_index = c(18, 41), wavelength = c(540, 670)),
+              geometry = list(origin = c(3, 5), transform = diag(3)),
+              quantity = list(domain = "reflectance", unit = "fraction", gain = 1,
+                              offset = 0, applied = TRUE),
+              provenance = list(source_sha256 = strrep("a", 64), interpretation = "v1",
+                                product = "stored"))
+segment <- function(image) {
+  segmantR::sg_segment_threshold(image, channel = 1L, min_area = 1L,
+                                  morphology = list(open = 0L, fill_holes = FALSE))
+}
+tab <- purrr::map_dfr(1:2, function(i) {
+  image <- segmantR::sg_from_hsi_block(block, i)
+  mask <- segment(image)
+  z <- segmantR::sg_instance_proposals(mask, image)
+  a <- z$instances
+  data.frame(Frame = i, Objects = nrow(a), OnEdge = sum(a$clipped),
+             Foreground = sum(z$labels > 0), Common = sum(z$valid))
+})
+stopifnot(all(tab$OnEdge <= tab$Objects))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare adjacent masks on their shared support](segmantr-sg-temporal-consistency.qmd)
+- [Budget image patches across annotation rounds](segmantr-sg-active-learning-loop.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

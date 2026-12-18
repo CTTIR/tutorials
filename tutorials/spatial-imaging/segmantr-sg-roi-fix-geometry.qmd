@@ -1,0 +1,128 @@
+---
+title: "Repair rectangles that cross the image boundary · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much of a rectangle lies outside the available grid?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## How much of a rectangle lies outside the available grid?
+
+Place a series of rectangles across the top and left edge of a twenty-by-twenty frame. Move the left boundary in single-unit steps while keeping the other three edges fixed. The original drawing and its intersection with the available image have different areas. A clipping operation should preserve the part inside the frame.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_roi_fix_geometry and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 9 rows, identified by the Offset column.
+
+Keep the original polygon and its coordinate frame separate from any clipped or rasterised copy. The order of geometric operations matters near an edge. A useful small test is a pair of rectangles with known overlap, where every change in area can be checked with multiplication. Record whether a reported result uses continuous coordinates or a count of selected grid cells.
+
+## Read the comparison
+
+The first rectangle has area 216. Only 120 square units lie inside. Moving the left edge towards zero changes the original area, but the visible portion stays constant until the edge enters the frame. The final rectangle still crosses the top boundary and therefore loses an additional strip.
+
+Original ranges from 120 to 216. Expected ranges from 100 to 120. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For the displayed cases, replace negative left coordinates by zero. The visible height is ten because the top edge lies above the frame in every row. Multiply the visible dimensions and compare with the package area after repair. Retain the original coordinates if later review must distinguish clipping from drawing.
+
+## Try a change
+
+Move the right edge beyond the image width as well. Extend the manual formula by taking the smaller of the right coordinate and the frame width. If a rectangle lies entirely outside, inspect how the package represents an empty intersection before computing any average.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-fix-geometry/comparison.png" alt="Original, Clipped, Expected by Offset. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Original, Clipped, Expected by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Original</th><th scope="col">Clipped</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">-6</th><td>216</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">-5</th><td>204</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">-4</th><td>192</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">-3</th><td>180</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">-2</th><td>168</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">-1</th><td>156</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">0</th><td>144</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">1</th><td>132</td><td>110</td><td>110</td></tr>
+<tr><th scope="row">2</th><td>120</td><td>100</td><td>100</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-fix-geometry/example.R" download="segmantr-sg-roi-fix-geometry-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-fix-geometry/observations.csv" download="segmantr-sg-roi-fix-geometry-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-fix-geometry/comparison.csv" download="segmantr-sg-roi-fix-geometry-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-fix-geometry/comparison.png" download="segmantr-sg-roi-fix-geometry-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4688)
+dat <- data.frame(Left = -6:2, Top = -2, Right = 12, Bottom = 10)
+tab <- purrr::pmap_dfr(dat, function(Left, Top, Right, Bottom) {
+  rect <- segmantR::sg_roi_rect(Left, Top, Right, Bottom, label = "A")
+  layer <- segmantR::sg_roi_layer_add(segmantR::sg_roi_layer("Boxes"), rect)
+  p <- segmantR::sg_roi_project(segmantR::sg_roi_frame(c(20, 20)), layer)
+  fixed <- segmantR::sg_roi_fix_geometry(p, verbose = FALSE)
+  data.frame(Offset = Left, Original = (Right - Left) * (Bottom - Top),
+             Clipped = segmantR::sg_roi_rois(fixed)$area_px,
+             Expected = (Right - max(Left, 0)) * Bottom)
+})
+stopifnot(max(abs(tab$Clipped - tab$Expected)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Intersect two labelled grids while retaining source values](segmantr-sg-roi-mask-derive.qmd)
+- [Separate summed annotation area from unique coverage](segmantr-sg-roi-summary.qmd)
+- [Follow a polygon through a multiscale annotation frame](segmantr-sg-roi-transform.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

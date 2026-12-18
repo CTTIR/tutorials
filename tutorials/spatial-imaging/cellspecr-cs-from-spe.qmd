@@ -1,0 +1,124 @@
+---
+title: "Testing a round trip through a spatial container · cellspecR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which parts of a measurement survive export and import?"
+categories:
+  - "Spatial Image Analysis"
+  - cellspecR
+  - matrixStats
+---
+
+## Which parts of a measurement survive export and import?
+
+Construct the signal matrix under one explicit selection policy. Pass the object through a SpatialExperiment container, recover it, and request the same policy again. Compare column medians before and after the round trip, then use matrixStats to calculate spread on the returned columns.
+
+## Inspect the comparison
+
+Use `cellspecR::cs_from_spe()` to follow the example. The first minimum of After is 21.124 at Feature 4. The maximum is 30.9087 at Feature 3. Look for Feature 4 and 1 in the table. These give the low and high values of Spread, respectively 34.4567 and 67.48725.
+
+Use **Show changes** to subtract the values for Feature 1 from every row. At 4 the change in After is -0.98635, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+An elementwise comparison after removal of names tests numeric content in its current order. It cannot establish that the identifiers or units survived. In a separate check, compare row and column keys and verify uniqueness before joining annotations. Permute one feature between export and import to see how easily an unchanged set of medians can coexist with a misplaced measurement.
+
+## A key is part of the measurement
+
+Build a compact manifest containing the feature identifier, the measurement name and its unit. Sort it by identifier before comparing two exports. Also retain the original column order if downstream code uses positions. A join that duplicates one key can increase the apparent number of observations even when every individual value is correct. Test key uniqueness on both sides and count unmatched identifiers before interpreting a numeric comparison.
+
+## Reproduce the result in R
+
+The accompanying extract contains 80 rows with the following fields in file order — `DAPI`, `CD3e`, `Pan-Cytokeratin`, `FOXP3`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cs_from_spe() with cellspecR">
+<h3>Explore cs_from_spe() with cellspecR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellspecr-cs-from-spe/comparison.png" alt="Before, After, Spread by Feature. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Before, After, Spread by Feature"><thead><tr><th scope="col">Feature</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Spread</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>22.11035</td><td>22.11035</td><td>67.48725</td></tr>
+<tr><th scope="row">2</th><td>28.4763</td><td>28.4763</td><td>63.3194</td></tr>
+<tr><th scope="row">3</th><td>30.9087</td><td>30.9087</td><td>56.12945</td></tr>
+<tr><th scope="row">4</th><td>21.124</td><td>21.124</td><td>34.4567</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellspecr-cs-from-spe/example.R" download="cellspecr-cs-from-spe-example.R" class="no-external-icon">R script</a><a href="../../examples/cellspecr-cs-from-spe/observations.csv" download="cellspecr-cs-from-spe-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellspecr-cs-from-spe/comparison.csv" download="cellspecr-cs-from-spe-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellspecr-cs-from-spe/comparison.png" download="cellspecr-cs-from-spe-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellspecR)
+set.seed(2026)
+x <- cs_example()
+policy <- cs_signal_policy(cs_markers(x))
+raw <- cs_signal_matrix(x, policy)$signal
+dat <- as.data.frame(raw)
+spe <- cs_as_spe(x, policy)
+roundtrip <- cs_from_spe(spe)
+y <- cs_signal_matrix(roundtrip, policy)$signal
+tab <- data.frame(Feature = seq_len(ncol(y)), Before = matrixStats::colMedians(raw),
+                  After = matrixStats::colMedians(y),
+                  Spread = matrixStats::colIQRs(y))
+stopifnot(isTRUE(all.equal(unname(raw), unname(y))))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Check median preservation using the saved summaries before consulting the full elementwise assertion in the script.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Before-x$After))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Moving a signal matrix into SpatialExperiment](../spatial-imaging/cellspecr-cs-as-spe.qmd)
+- [Selecting features through a measurement dictionary](../spatial-imaging/cellspecr-cs-features.qmd)
+- [cellspecR in the package guide](../../methods.qmd#cellspecr) · [source for the example version](https://github.com/CTTIR/cellspecR/tree/2991f607fbbec508792bd0e3681647b703c1ce13) · [R package versions](../../examples/packages.csv)

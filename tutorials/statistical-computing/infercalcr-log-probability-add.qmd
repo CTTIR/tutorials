@@ -1,0 +1,126 @@
+---
+title: "Adding tiny probabilities after exponentiation fails · infercalcR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "At what depth does a finite log probability become invisible in ordinary arithmetic?"
+categories:
+  - "Statistical Computing"
+  - infercalcR
+  - matrixStats
+---
+
+## At what depth does a finite log probability become invisible in ordinary arithmetic?
+
+Imagine two disjoint paths to the same event. Their log probabilities differ by two throughout this calculation. Factoring out the larger probability leaves a multiplier of one plus the exponential of minus two. Its logarithm is a fixed positive correction to the larger input, even if neither absolute probability can be stored in a double.
+
+## Inspect the comparison
+
+Use `infercalcR::log_probability_add()` to follow the example. The first minimum of Reference is -999.8731 at Depth 1000. The maximum is -4.873072 at Depth 5.
+
+Choose **Explore relationships** and put Reference on the horizontal axis and Lost on the vertical axis. Follow the row slider from 5 to 1000. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+A finite naive answer can already be inaccurate near the smallest representable numbers. The lost flag detects only a complete collapse. Compare the difference between the stable answer and the larger input with log1p of exp minus two. Repeat with a gap of forty and inspect rounding separately from underflow. Addition here presumes disjoint paths. Overlap would require a correction for the intersection.
+
+## A numerical reference with a different failure mode
+
+Keep the sign, the tail and the scale beside each number while debugging. A printed zero can represent an impossible event, an underflow or an ordinary rounded value. First choose a moderate input where direct arithmetic is reliable. After that comparison succeeds, move toward the difficult end of the grid. On a log scale, subtracting two results measures a log ratio. An absolute tolerance there has a relative interpretation after returning to the original probability scale.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `left`, `right`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore log_probability_add() with infercalcR">
+<h3>Explore log_probability_add() with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-log-probability-add/comparison.png" alt="LogMass, Reference, Lost by Depth. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="LogMass, Reference, Lost by Depth"><thead><tr><th scope="col">Depth</th><th scope="col">LogMass</th><th scope="col">Reference</th><th scope="col">Lost</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>-4.873072</td><td>-4.873072</td><td>0</td></tr>
+<tr><th scope="row">50</th><td>-49.87307</td><td>-49.87307</td><td>0</td></tr>
+<tr><th scope="row">100</th><td>-99.87307</td><td>-99.87307</td><td>0</td></tr>
+<tr><th scope="row">250</th><td>-249.8731</td><td>-249.8731</td><td>0</td></tr>
+<tr><th scope="row">500</th><td>-499.8731</td><td>-499.8731</td><td>0</td></tr>
+<tr><th scope="row">700</th><td>-699.8731</td><td>-699.8731</td><td>0</td></tr>
+<tr><th scope="row">745</th><td>-744.8731</td><td>-744.8731</td><td>0</td></tr>
+<tr><th scope="row">800</th><td>-799.8731</td><td>-799.8731</td><td>1</td></tr>
+<tr><th scope="row">1000</th><td>-999.8731</td><td>-999.8731</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-log-probability-add/example.R" download="infercalcr-log-probability-add-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-log-probability-add/observations.csv" download="infercalcr-log-probability-add-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infercalcr-log-probability-add/comparison.csv" download="infercalcr-log-probability-add-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-log-probability-add/comparison.png" download="infercalcr-log-probability-add-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(left = -c(5,50,100,250,500,700,745,800,1000))
+dat$right <- dat$left - 2
+stable <- mapply(function(a, b) log_probability_add(a, b), dat$left, dat$right)
+naive <- log(exp(dat$left) + exp(dat$right))
+check <- matrixStats::rowLogSumExps(as.matrix(dat))
+tab <- data.frame(Depth = -dat$left, LogMass = stable,
+                  Reference = check, Lost = as.integer(!is.finite(naive)))
+stopifnot(max(abs(stable - check)) < 1e-10)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Add the reported depth back to each log mass. The largest deviation from the theoretical correction measures numerical error across the grid.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Depth + x$LogMass - log1p(exp(-2))))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [How an objective moves a classification threshold](../classification-metrics/infercalcr-select-cutoff.qmd)
+- [Reconstructing a Poisson lower tail in log space](../statistical-computing/infercalcr-log-probability-sum.qmd)
+- [infercalcR in the package guide](../../methods.qmd#infercalcr) · [source for the example version](https://github.com/CTTIR/infercalcR/tree/a899b4c3ad409f19712b6e7d9b1b9fed3cb56737) · [R package versions](../../examples/packages.csv)

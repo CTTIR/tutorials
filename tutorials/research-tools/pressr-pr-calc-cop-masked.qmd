@@ -1,0 +1,128 @@
+---
+title: "How a spatial mask changes the centre of pressure · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a centre measured within a region relate to the whole grid?"
+categories:
+  - Research Tools in R
+  - pressR
+  - dplyr
+---
+
+## How does a centre measured within a region relate to the whole grid?
+
+Six rows and four columns form a rectangular grid. Pressure increases towards the right edge, with the gradient becoming steeper over time. A vertical division creates two regions of the same size. A centre is calculated from the coordinates and weights inside each region using the same physical origin.
+
+## Set up the calculation
+
+The calculation uses pressR with dplyr. Start with the supplied R script in an empty working directory. Find the call to pr_calc_cop_masked and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 10 rows, identified by the Time column.
+
+The array of sensor readings and the coordinate table must use the same order. A permutation of sensor columns leaves every row total intact while moving the estimated centre. Test the mapping with a single active location in each corner. Its weighted position should equal its recorded coordinate. Next activate two corners with equal loads. Their midpoint checks the units and origin without requiring a complicated reference calculation.
+
+## Read the comparison
+
+The left and right centres describe positions within their own supports. Their arithmetic midpoint need not equal the global centre. The right side carries more total pressure and therefore receives more weight in the global calculation. This distinction survives an equal number of sensors in both halves.
+
+Left ranges from 2.3333 to 3.3333. Global ranges from 7.25 to 8.8571. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The mask check selects the first two columns using the sensor layout, then computes an explicit weighted average in millimetres. A mask described in grid indices is sufficient for membership. The returned coordinate still needs its physical calibration. The two concepts should be recorded separately in the exported measurement description.
+
+## Try a change
+
+Recover the global x coordinate from the two regional centres and their respective pressure sums. Then translate the origin by four millimetres. Check which quantities shift and whether the distance between the centres changes. Explain why a shared coordinate frame is essential.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-cop-masked/comparison.png" alt="Left, Right, Global by Time. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Left, Right, Global by Time"><thead><tr><th scope="col">Time</th><th scope="col">Left</th><th scope="col">Right</th><th scope="col">Global</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2.333333</td><td>10.2</td><td>7.25</td></tr>
+<tr><th scope="row">2</th><td>2.571429</td><td>10.26667</td><td>7.818182</td></tr>
+<tr><th scope="row">3</th><td>2.75</td><td>10.3</td><td>8.142857</td></tr>
+<tr><th scope="row">4</th><td>2.888889</td><td>10.32</td><td>8.352941</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>10.33333</td><td>8.5</td></tr>
+<tr><th scope="row">6</th><td>3.090909</td><td>10.34286</td><td>8.608696</td></tr>
+<tr><th scope="row">7</th><td>3.166667</td><td>10.35</td><td>8.692308</td></tr>
+<tr><th scope="row">8</th><td>3.230769</td><td>10.35556</td><td>8.758621</td></tr>
+<tr><th scope="row">9</th><td>3.285714</td><td>10.36</td><td>8.8125</td></tr>
+<tr><th scope="row">10</th><td>3.333333</td><td>10.36364</td><td>8.857143</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-cop-masked/example.R" download="pressr-pr-calc-cop-masked-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-cop-masked/observations.csv" download="pressr-pr-calc-cop-masked-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-cop-masked/comparison.csv" download="pressr-pr-calc-cop-masked-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-cop-masked/comparison.png" download="pressr-pr-calc-cop-masked-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4541)
+lay <- pressR::pr_layout_from_index_map(matrix(1:24,6,4),spacing_mm=4)
+coords <- lay$coords_mm
+p <- outer(1:10,coords$x_mm,function(a,b) 1+a*b/10)
+dat <- data.frame(time=1:10,p)
+trial <- pressR::pr_trial(p,dat$time,lay)
+masks <- pressR::pr_mask_symmetry(lay)
+result <- pressR::pr_calc_cop_masked(trial,masks,units="mm")
+left <- which(coords$col<=2)
+reference <- apply(p[,left],1,function(u)weighted.mean(coords$x_mm[left],u))
+stopifnot(max(abs(reference-result$left$x))<1e-8)
+tab <- dplyr::tibble(Time=dat$time,Left=result$left$x,Right=result$right$x,
+                     Global=pressR::pr_calc_cop(trial)$x)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Centres of pressure in physical coordinates](pressr-pr-calc-cop.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,138 @@
+---
+title: "Decompose a citation index into three sets · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which citation patterns contribute to a signed disruption index?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - purrr
+---
+
+## Which citation patterns contribute to a signed disruption index?
+
+Choose a focal work and collect its sources. Split later links into works that cite only the focal item, those that cite both the focal item and its sources, and those that cite sources without citing the focal item. The last set contributes to the denominator after applying the year rule in the implementation.
+
+## Set up the calculation
+
+The calculation uses scimapR with purrr. Start with the supplied R script in an empty working directory. Find the call to sm_metric_disruption and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 1,852 records. The results table has 12 rows, identified by the Work column.
+
+The simulated collection supports several temporal comparisons. A work's publication year, the year of a citation and the year at which a collection is observed play different roles. Rebuild annual totals from the original identifiers before analysing an apparent trend. Short observation windows can leave recent works with less opportunity to accumulate links.
+
+## Read the comparison
+
+The first displayed work has one exclusive citation and seven joint citations. Its numerator is minus six. The corresponding index is approximately minus 0.429 because the denominator also includes eligible works citing only earlier sources. The score describes the observed reference network and its coverage.
+
+Exclusive ranges from 1 to 10. Estimate ranges from -0.42857 to 0.5. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent set calculation removes repeated links and excludes the focal work from its source-citing set. For the third group it excludes works from years earlier than the focal date. Compare the recomputed fraction to the package result within its six-decimal rounding precision.
+
+## Try a change
+
+Remove one source from the reference list of a focal work. Rebuild all three sets and record which works change category. Check whether a missing index arises from an absent bibliography or an absence of citations. Neither situation should be reported as a measured value of zero.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-metric-disruption/comparison.png" alt="Exclusive, Joint, Direct, Estimate by Work. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Exclusive, Joint, Direct, Estimate by Work"><thead><tr><th scope="col">Work</th><th scope="col">Exclusive</th><th scope="col">Joint</th><th scope="col">Direct</th><th scope="col">Estimate</th></tr></thead><tbody>
+<tr><th scope="row">W000000001</th><td>1</td><td>7</td><td>-0.4285714</td><td>-0.428571</td></tr>
+<tr><th scope="row">W000000002</th><td>10</td><td>1</td><td>0.3</td><td>0.3</td></tr>
+<tr><th scope="row">W000000003</th><td>6</td><td>0</td><td>0.1764706</td><td>0.176471</td></tr>
+<tr><th scope="row">W000000004</th><td>4</td><td>3</td><td>0.01694915</td><td>0.016949</td></tr>
+<tr><th scope="row">W000000005</th><td>8</td><td>0</td><td>0.5</td><td>0.5</td></tr>
+<tr><th scope="row">W000000006</th><td>2</td><td>4</td><td>-0.02083333</td><td>-0.020833</td></tr>
+<tr><th scope="row">W000000008</th><td>1</td><td>4</td><td>-0.03658537</td><td>-0.036585</td></tr>
+<tr><th scope="row">W000000010</th><td>8</td><td>3</td><td>0.2272727</td><td>0.227273</td></tr>
+<tr><th scope="row">W000000011</th><td>6</td><td>1</td><td>0.4166667</td><td>0.416667</td></tr>
+<tr><th scope="row">W000000012</th><td>4</td><td>4</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">W000000013</th><td>7</td><td>6</td><td>0.02941176</td><td>0.029412</td></tr>
+<tr><th scope="row">W000000014</th><td>2</td><td>7</td><td>-0.05555556</td><td>-0.055556</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-metric-disruption/example.R" download="scimapr-sm-metric-disruption-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-metric-disruption/observations.csv" download="scimapr-sm-metric-disruption-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-metric-disruption/comparison.csv" download="scimapr-sm-metric-disruption-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-metric-disruption/comparison.png" download="scimapr-sm-metric-disruption-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4646)
+s <- scimapR::sm_example_corpus(n_works = 200L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- unique(s$references[c("work_id", "cited_work_id")])
+metric <- scimapR::sm_metric_disruption(s)
+yrs <- setNames(s$works$year, s$works$work_id)
+keys <- head(metric$work_id[is.finite(metric$cd_index)], 12)
+tab <- purrr::map_dfr(keys, function(id) {
+  sources <- dat$cited_work_id[dat$work_id == id]
+  focal <- unique(dat$work_id[dat$cited_work_id == id])
+  related <- setdiff(dat$work_id[dat$cited_work_id %in% sources], id)
+  both <- length(intersect(focal, related))
+  only <- length(focal) - both
+  other <- setdiff(related, focal)
+  denominator <- only + both + sum(yrs[other] >= yrs[id])
+  data.frame(Work = id, Exclusive = only, Joint = both,
+             Direct = (only - both) / denominator,
+             Estimate = metric$cd_index[match(id, metric$work_id)])
+})
+stopifnot(max(abs(tab$Direct - tab$Estimate)) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Rebuild a difference in differences from yearly counts](scimapr-sm-did.qmd)
+- [Inspect a segmented trend and its continuation](scimapr-sm-its.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

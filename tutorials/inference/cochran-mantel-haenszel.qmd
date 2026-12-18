@@ -1,6 +1,7 @@
 ---
 title: Cochran-Mantel-Haenszel Test
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Stratified analysis of 2x2 tables across levels of a confounding variable
 categories:
   - Inferential Statistics
@@ -55,10 +56,9 @@ tab <- array(c(30, 10,  5, 55,   # stratum 1
 
 mantelhaen.test(tab, correct = FALSE)
 
-# Pooled OR via epitools::oddsratio (Mantel-Haenszel)
-library(epitools)
-or_stratified <- lapply(1:3, function(k) oddsratio(tab[, , k])$measure)
-or_stratified
+# Compare the three stratum-specific odds ratios
+apply(tab, 3, function(t) t[1, 1] * t[2, 2] / (t[1, 2] * t[2, 1]))
+
 
 # Breslow-Day test for OR homogeneity
 library(DescTools)
@@ -67,25 +67,95 @@ BreslowDayTest(tab)
 
 ## Output & Results
 
-```
-        Mantel-Haenszel chi-squared test without continuity correction
-
-data:  tab
-Mantel-Haenszel X-squared = 67.5, df = 1, p-value < 2.2e-16
-alternative hypothesis: true common odds ratio is not equal to 1
-95 percent confidence interval: 4.82  13.87
-sample estimates: common odds ratio 8.17
-
-        Breslow-Day Test on Homogeneity of Odds Ratios
-
-X-squared = 1.5, df = 2, p-value = 0.47
-```
-
-Pooled OR = 8.17 (95 % CI 4.82 to 13.87); no evidence that stratum-specific ORs differ (Breslow-Day p = 0.47), so the pooled OR is a valid summary.
+The three stratum-specific sample odds ratios are 33, 8.33 and 3. The common odds ratio estimate is 7.60, with an approximate 95 percent interval from 4.49 to 12.88. The uncorrected Mantel–Haenszel statistic is 65.82 on one degree of freedom.
 
 ## Interpretation
 
-Reporting: "In a Mantel-Haenszel stratified analysis across three age groups, the pooled odds ratio was 8.17 (95 % CI 4.82 to 13.87; $\chi^2_{MH}(1) = 67.5$, $p < 0.001$). The Breslow-Day test gave no evidence of heterogeneity of association across strata (p = 0.47)."
+All three comparisons have the same direction. Their magnitudes vary considerably, so a single common effect can obscure an important part of the pattern. The Breslow–Day statistic is 11.20 on two degrees of freedom with p = 0.00370. This is evidence against a common odds ratio. Present the separate estimates prominently.
+
+Inspect the direction of association within each stratum before summarising. A strong positive association in one stratum and a negative association in another can produce a common estimate near one. Show the stratum-specific tables and intervals so readers can distinguish imprecision from genuine variation across groups.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="From grouped counts to observed proportions">
+<h3>From grouped counts to observed proportions</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/cochran-mantel-haenszel/comparison.png" alt="Observed, Fitted by Level. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, Fitted by Level"><thead><tr><th scope="col">Level</th><th scope="col">Observed</th><th scope="col">Fitted</th></tr></thead><tbody>
+<tr><th scope="row">-2</th><td>0.2333333</td><td>0.2192162</td></tr>
+<tr><th scope="row">-1.5</th><td>0.2666667</td><td>0.2894036</td></tr>
+<tr><th scope="row">-1</th><td>0.3666667</td><td>0.3713744</td></tr>
+<tr><th scope="row">-0.5</th><td>0.5333333</td><td>0.4614845</td></tr>
+<tr><th scope="row">0</th><td>0.4666667</td><td>0.5541837</td></tr>
+<tr><th scope="row">0.5</th><td>0.6</td><td>0.6432611</td></tr>
+<tr><th scope="row">1</th><td>0.7666667</td><td>0.7234228</td></tr>
+<tr><th scope="row">1.5</th><td>0.9</td><td>0.7914126</td></tr>
+<tr><th scope="row">2</th><td>0.7666667</td><td>0.8462411</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cochran-mantel-haenszel/example.R" download="cochran-mantel-haenszel-example.R" class="no-external-icon">R script</a><a href="../../examples/cochran-mantel-haenszel/observations.csv" download="cochran-mantel-haenszel-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cochran-mantel-haenszel/comparison.csv" download="cochran-mantel-haenszel-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cochran-mantel-haenszel/comparison.png" download="cochran-mantel-haenszel-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(14996610)
+x <- rep(seq(-2, 2, .5), each = 30)
+dat <- data.frame(x, event = rbinom(length(x), 1, plogis(x)))
+fit <- glm(event ~ x, data = dat, family = binomial())
+means <- aggregate(event ~ x, dat, mean)
+tab <- data.frame(Level = means$x, Observed = means$event,
+                  Fitted = predict(fit, means, type = "response"))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

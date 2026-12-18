@@ -1,0 +1,126 @@
+---
+title: "Compare binary annotations · sonographR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does segmentation_overlap() return in a small example, and how can we check the result?"
+categories:
+  - DICOM Imaging
+  - sonographR
+  - purrr
+---
+
+## The question
+
+What does segmentation_overlap() return in a small example, and how can we check the result?
+
+In this example we use `sonographR` and inspect `segmentation_overlap()`. The starting point is the repeatability example below. Run the initial statements first, then inspect the object returned by the call before moving on to the plot.
+
+## Set up the comparison
+
+Follow `a` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The example explicitly sets shift, Shift, Dice, Jaccard, Shared. Change one setting at a time and keep the original output for comparison. The script builds the full example before it extracts the quantities shown in the figure. Trace a row all the way from its input setting to the output table before rounding.
+
+Translate one copy of a rectangular mask along a horizontal axis while the original stays fixed. The number of foreground pixels in each copy should stay constant because there is enough room for both rectangles on the grid.
+
+## What the numbers measure
+
+The shared count falls as the offset increases. Dice divides twice the shared count by the combined foreground count. Jaccard divides the shared count by the union count. Use purrr to retain both measures at each translation and verify that both start at one. A preserved area alone cannot establish that the mask is in the right place.
+
+A horizontal step in an image can have a different physical length from a vertical step. Convert displacements with the appropriate spacing for each direction before combining them. A series of frames from the same observation is also a repeated measure. Keep related frames together when checking how the analysis generalises to another recording.
+
+## Read the table
+
+Dice ranges from 0.14286 for 6 to 1 for 0. Jaccard ranges from 0.076923 for 6 to 1 for 0. Shared ranges from 7 for 6 to 49 for 0.
+
+At the middle displayed setting, shift 3, the calculation gives Dice 0.57143, Jaccard 0.4, Shared 28. Repeat the calculation by hand for that row. Then compare it with the first and final rows to see which aspect of the input drives the change. Use the original values for numerical checks and round the display only after calculating differences.
+
+## An alternative analysis
+
+Compare averaging readings with retaining every visit. Keep all readings from the same unit together during evaluation.
+
+The R setup is adapted from the public sonographR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore segmentation_overlap() with sonographR">
+<h3>Explore segmentation_overlap() with sonographR</h3>
+<img class="example-static" loading="lazy" src="../../examples/sonographr-segmentation-overlap/comparison.png" alt="Dice, Jaccard, Shared by Shift. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Dice, Jaccard, Shared by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Dice</th><th scope="col">Jaccard</th><th scope="col">Shared</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>1</td><td>49</td></tr>
+<tr><th scope="row">1</th><td>0.8571429</td><td>0.75</td><td>42</td></tr>
+<tr><th scope="row">2</th><td>0.7142857</td><td>0.5555556</td><td>35</td></tr>
+<tr><th scope="row">3</th><td>0.5714286</td><td>0.4</td><td>28</td></tr>
+<tr><th scope="row">4</th><td>0.4285714</td><td>0.2727273</td><td>21</td></tr>
+<tr><th scope="row">5</th><td>0.2857143</td><td>0.1666667</td><td>14</td></tr>
+<tr><th scope="row">6</th><td>0.1428571</td><td>0.07692308</td><td>7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sonographr-segmentation-overlap/example.R" download="sonographr-segmentation-overlap-example.R" class="no-external-icon">R script</a><a href="../../examples/sonographr-segmentation-overlap/observations.csv" download="sonographr-segmentation-overlap-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/sonographr-segmentation-overlap/comparison.csv" download="sonographr-segmentation-overlap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sonographr-segmentation-overlap/comparison.png" download="sonographr-segmentation-overlap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(sonographR)
+set.seed(2026)
+dat <- data.frame(shift = 0:6)
+a <- roi_rectangle(c(16, 16), c(2, 2, 8, 8))
+tab <- purrr::map_dfr(dat$shift, function(s) {
+  b <- roi_rectangle(c(16, 16), c(2+s, 2, 8+s, 8))
+  m <- segmentation_overlap(a, b)
+  data.frame(Shift = s, Dice = m$dice, Jaccard = m$jaccard, Shared = m$tp)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keeping groups together in cross-validation](../machine-learning/grouped-cross-validation.qmd)
+- [sonographR package source and reference examples](https://github.com/CTTIR/sonographR)

@@ -1,0 +1,129 @@
+---
+title: "Extract and check the estimate behind a plot annotation · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a reader recover the exact uncertainty behind a rounded correlation label?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## Can a reader recover the exact uncertainty behind a rounded correlation label?
+
+A scatterplot is fitted repeatedly to prefixes of the same simulated sample. The procedure extracts the stored inference result from the plot and converts that result back to a row of numbers. A separate correlation test on the input rows supplies a coefficient, a probability and a confidence interval.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to inference_results and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 32 records. The results table has 8 rows, identified by the Rows column.
+
+A reader sees rounded strings while a statistical procedure uses numeric values. Preserve the full numerical result for every later calculation and apply formatting only at the final display step. One useful check reads labels from the completed table or plot, parses the numbers and compares them with the stored estimates under an explicit precision rule. The acceptable difference depends on how many digits were requested and on the scale of the quantity.
+
+## Read the comparison
+
+The six-row estimate is imprecise and the corresponding interval is wide. With all 32 rows the correlation is larger and the interval narrower. The prefixes overlap, so the sequence cannot be treated as eight independent replications. It illustrates the sensitivity of an annotation to the records displayed.
+
+Correlation ranges from 0.067602 to 0.83175. Width ranges from 0.23466 to 1.5825. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference is tidied into one row before comparison. The script checks the estimate and probability independently. It extracts the interval width from the reference test. A figure containing several panels or multiple inference layers can store several result objects. Inspect their names and use an explicit key in that setting.
+
+## Try a change
+
+Remove one influential point before building the figure and recompute the reference with the same exclusion. Then deliberately compare with the full table. Use the resulting discrepancy to identify where a plotting filter can change a statistical claim and which row identifiers should be retained.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-inference-results/comparison.png" alt="Correlation, Probability, Width by Rows. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Correlation, Probability, Width by Rows"><thead><tr><th scope="col">Rows</th><th scope="col">Correlation</th><th scope="col">Probability</th><th scope="col">Width</th></tr></thead><tbody>
+<tr><th scope="row">6</th><td>0.2643865</td><td>0.6126606</td><td>1.582523</td></tr>
+<tr><th scope="row">10</th><td>0.06760229</td><td>0.852794</td><td>1.255773</td></tr>
+<tr><th scope="row">14</th><td>0.4002178</td><td>0.1562032</td><td>0.9332711</td></tr>
+<tr><th scope="row">18</th><td>0.6158226</td><td>0.006508763</td><td>0.6318615</td></tr>
+<tr><th scope="row">22</th><td>0.7634019</td><td>3.578124e-05</td><td>0.3924605</td></tr>
+<tr><th scope="row">26</th><td>0.7652329</td><td>5.267814e-06</td><td>0.3519769</td></tr>
+<tr><th scope="row">30</th><td>0.8076964</td><td>6.845361e-08</td><td>0.2736492</td></tr>
+<tr><th scope="row">32</th><td>0.8317531</td><td>3.682269e-09</td><td>0.2346648</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-inference-results/example.R" download="infereportr-inference-results-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-inference-results/observations.csv" download="infereportr-inference-results-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-inference-results/comparison.csv" download="infereportr-inference-results-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-inference-results/comparison.png" download="infereportr-inference-results-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4414)
+dat <- data.frame(id=1:32,x=seq(0,1,length.out=32))
+dat$y <- dat$x+rnorm(32,sd=.25)
+tab <- purrr::map_dfr(c(6,10,14,18,22,26,30,32),function(n) {
+  d <- head(dat,n)
+  p <- ggplot2::ggplot(d,ggplot2::aes(x,y))+ggplot2::geom_point()+
+    infereportR::stat_correlation(method="correlation_pearson")
+  stored <- infereportR::inference_results(p)[[1]]
+  result <- infercalcR::result_data(stored)
+  ref <- broom::tidy(cor.test(d$x,d$y))
+  stopifnot(abs(result$estimate-ref$estimate)<1e-8,
+            abs(result$p.value-ref$p.value)<1e-8)
+  data.frame(Rows=n,Correlation=result$estimate,Probability=result$p.value,
+             Width=ref$conf.high-ref$conf.low)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read a correlation matrix back from its plotted labels](infereportr-figure-correlation-matrix.qmd)
+- [Significant digits in a comparison of small estimates](infereportr-format-estimate.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

@@ -1,0 +1,136 @@
+---
+title: "Audit motion estimates before sampling an image track · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a plausible motion estimate imply that a track was reviewed?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - purrr
+---
+
+## Does a plausible motion estimate imply that a track was reviewed?
+
+A bright region in the supplied image series moves horizontally by one pixel per frame. The first patch provides a known origin. Tracking subsequent frames produces displacement estimates, but a user may still need to decide whether to accept those estimates. The example records the displacement and the review field as separate quantities.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with purrr. Start with the supplied R script in an empty working directory. Find the call to hv_track and inspect the object passed to it before running the remaining lines. The input file contains 17 records. The results table has 17 rows, identified by the Frame column.
+
+Keep an explicit distinction between a location in the original file and its position in a subset. The script reconstructs the image array or reads the example supplied with the package. The CSV records the simulated values or a compact table derived from those observations. Review the requested region and the order of the returned dimensions before comparing a single number across two frames or two reads.
+
+## Read the comparison
+
+Frame one has a distance of zero. Frame seventeen has a distance of sixteen pixels from the starting location. The radius of three constrains local matching between successive positions. It does not impose a three-pixel limit on cumulative motion. The review column remains zero even though the recovered distances match the simulated motion.
+
+Distance ranges from 0 to 16. Reviewed remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the two signed components in the input table. The distance alone would be identical for a horizontal shift in the opposite direction. A match with the teaching trajectory establishes a numerical check for this particular example. The script leaves the review decision unchanged.
+
+## Try a change
+
+Use a different rectangular starting patch. Before plotting, inspect whether the tracking result contains missing displacements or a change in the visibility field. Keep those frames in the summary instead of drawing a straight line through an interval that has no match.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-track/comparison.png" alt="Distance, Expected, Reviewed by Frame. Values are listed in the following table.">
+<details><summary>Results table · 17 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Distance, Expected, Reviewed by Frame"><thead><tr><th scope="col">Frame</th><th scope="col">Distance</th><th scope="col">Expected</th><th scope="col">Reviewed</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>4</td><td>4</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>5</td><td>5</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>6</td><td>6</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>7</td><td>7</td><td>0</td></tr>
+<tr><th scope="row">9</th><td>8</td><td>8</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>9</td><td>9</td><td>0</td></tr>
+<tr><th scope="row">11</th><td>10</td><td>10</td><td>0</td></tr>
+<tr><th scope="row">12</th><td>11</td><td>11</td><td>0</td></tr>
+<tr><th scope="row">13</th><td>12</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">14</th><td>13</td><td>13</td><td>0</td></tr>
+<tr><th scope="row">15</th><td>14</td><td>14</td><td>0</td></tr>
+<tr><th scope="row">16</th><td>15</td><td>15</td><td>0</td></tr>
+<tr><th scope="row">17</th><td>16</td><td>16</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-track/example.R" download="hypervideor-hv-track-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-track/observations.csv" download="hypervideor-hv-track-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-track/comparison.csv" download="hypervideor-hv-track-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-track/comparison.png" download="hypervideor-hv-track-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4357)
+h <- hypervideoR::hv_open(hypervideoR::hv_example())
+b <- tryCatch(hypervideoR::hv_read_block(h, bands = c(1, 7)),
+              finally = hypervideoR::hv_close(h))
+t <- hypervideoR::hv_track(b, 25:39, 25:39, 1, radius = 3)
+dat <- data.frame(Frame = t$slot, Horizontal = t$dx,
+                  Vertical = t$dy, Status = t$visibility, Accepted = t$accepted)
+tab <- purrr::map_dfr(seq_len(nrow(dat)), function(i) {
+  z <- dat[i,]
+  data.frame(Frame = i, Distance = sqrt(z$Horizontal^2 + z$Vertical^2),
+             Expected = i - 1, Reviewed = as.integer(z$Accepted))
+})
+stopifnot(max(abs(tab$Distance - tab$Expected)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Preserve frame and channel identity in a spectral image](../spatial-imaging/segmantr-sg-from-hsi-block.qmd)
+- [Check band order in a partial image read](tivis-r-tivis-read-window.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

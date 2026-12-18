@@ -1,6 +1,7 @@
 ---
 title: "Supervised Learning: Overview"
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Framework, loss functions, generalisation, and the bias-variance decomposition"
 categories:
   - Machine Learning
@@ -64,6 +65,95 @@ The flexible loess model has lower test RMSE on this non-linear signal; the rigi
 ## Interpretation
 
 "The sinusoidal signal is captured by loess (test RMSE 0.31) but missed by linear regression (test RMSE 0.68), illustrating how bias dominates when the hypothesis class is too restrictive."
+
+Define one prediction as a row with an explicit time, a set of available inputs and a later outcome. Decide how to handle observations for which the outcome has not yet been measured. Labelling them as negatives can make a model learn the length of follow-up. Compare against a simple baseline fitted to exactly the same eligible rows.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A probability threshold and its two error rates">
+<h3>A probability threshold and its two error rates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/supervised-learning-overview/comparison.png" alt="Recall, Specificity, Precision by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recall, Specificity, Precision by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">Recall</th><th scope="col">Specificity</th><th scope="col">Precision</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.992126</td><td>0.1554404</td><td>0.4359862</td></tr>
+<tr><th scope="row">0.2</th><td>0.9291339</td><td>0.3678756</td><td>0.4916667</td></tr>
+<tr><th scope="row">0.3</th><td>0.8188976</td><td>0.5699482</td><td>0.5561497</td></tr>
+<tr><th scope="row">0.4</th><td>0.7322835</td><td>0.7512953</td><td>0.6595745</td></tr>
+<tr><th scope="row">0.5</th><td>0.5984252</td><td>0.8445596</td><td>0.7169811</td></tr>
+<tr><th scope="row">0.6</th><td>0.3858268</td><td>0.9274611</td><td>0.7777778</td></tr>
+<tr><th scope="row">0.7</th><td>0.2440945</td><td>0.9740933</td><td>0.8611111</td></tr>
+<tr><th scope="row">0.8</th><td>0.1338583</td><td>0.9896373</td><td>0.8947368</td></tr>
+<tr><th scope="row">0.9</th><td>0.03937008</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/supervised-learning-overview/example.R" download="supervised-learning-overview-example.R" class="no-external-icon">R script</a><a href="../../examples/supervised-learning-overview/observations.csv" download="supervised-learning-overview-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/supervised-learning-overview/comparison.csv" download="supervised-learning-overview-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/supervised-learning-overview/comparison.png" download="supervised-learning-overview-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(8518960)
+x <- rnorm(320)
+prob <- plogis(1.3*x - .5)
+dat <- data.frame(score = prob, label = rbinom(length(x), 1, prob))
+cuts <- seq(.1, .9, .1)
+evaluate <- function(cut) {
+  yes <- dat$score >= cut
+  pos <- dat$label == 1
+  c(Recall = mean(yes[pos]), Specificity = mean(!yes[!pos]),
+    Precision = mean(pos[yes]))
+}
+tab <- data.frame(Cutoff = cuts, t(sapply(cuts, evaluate)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

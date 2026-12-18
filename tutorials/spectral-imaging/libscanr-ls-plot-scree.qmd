@@ -1,0 +1,124 @@
+---
+title: "Reconciling a scree plot with cumulative variance · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why do the first six principal components explain less than one hundred percent?"
+categories:
+  - "Spectral Imaging"
+  - libscanR
+  - ggplot2
+---
+
+## Why do the first six principal components explain less than one hundred percent?
+
+Fit a decomposition retaining six components from a bundled spectral example. The bars in the scree display represent individual shares and the line accumulates them. The table stores fractions while the graphic multiplies them by one hundred. Keep the total variance of the original transformed data as the denominator.
+
+![Reconciling a scree plot with cumulative variance](../../examples/libscanr-ls-plot-scree/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `libscanR::ls_plot_scree()` to follow the example. Look for Component 6 and 1 in the table. These give the low and high values of Variance, respectively 0.0164049 and 0.7525076. Select Component 6 to see how the values line up in a single case. Its readings are Variance 0.0164049, Cumulative 0.8475939.
+
+Choose **Explore relationships** and put Variance on the horizontal axis and Cumulative on the vertical axis. Follow the row slider from 1 to 6. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+The first component accounts for about three quarters of the variance. The next five raise cumulative coverage to about eighty-five percent. Subtract adjacent cumulative values to recover the individual bars. A large variance contribution may represent a baseline shift of little relevance to prediction. Compare reconstruction errors or predictive performance on separate observations before fixing the number of components.
+
+## Separate replication from dimension
+
+A spectrum contains many adjacent channels measured together. They are coordinates of one observation. Replicate shots at a fixed setting describe short-term variation while independent samples address variation across sources. Record the level at which averaging occurs. For a sensitivity check, hold out an entire sample together with its associated shots before estimating any parameters that will later be used to score it.
+
+## Reproduce the result in R
+
+The accompanying extract contains 50 rows with the following fields in file order — `PC1`, `PC2`, `PC3`, `PC4`, `PC5`, `PC6`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore ls_plot_scree() with libscanR">
+<h3>Explore ls_plot_scree() with libscanR</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-plot-scree/comparison.png" alt="Variance, Cumulative by Component. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Variance, Cumulative by Component"><thead><tr><th scope="col">Component</th><th scope="col">Variance</th><th scope="col">Cumulative</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.7525076</td><td>0.7525076</td></tr>
+<tr><th scope="row">2</th><td>0.02479559</td><td>0.7773032</td></tr>
+<tr><th scope="row">3</th><td>0.01915871</td><td>0.7964619</td></tr>
+<tr><th scope="row">4</th><td>0.01750302</td><td>0.8139649</td></tr>
+<tr><th scope="row">5</th><td>0.01722408</td><td>0.831189</td></tr>
+<tr><th scope="row">6</th><td>0.0164049</td><td>0.8475939</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-plot-scree/example.R" download="libscanr-ls-plot-scree-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-plot-scree/observations.csv" download="libscanr-ls-plot-scree-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/libscanr-ls-plot-scree/comparison.csv" download="libscanr-ls-plot-scree-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-plot-scree/comparison.png" download="libscanr-ls-plot-scree-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(libscanR)
+set.seed(2026)
+ds <- ls_example_data("tissue")
+pca <- ls_pca(ds, n_components = 6)
+p <- ls_plot_scree(pca)
+ggplot2::ggsave("detail.png", p, width = 8, height = 5, dpi = 145, bg = "white")
+dat <- as.data.frame(pca$scores)
+tab <- data.frame(Component = 1:6, Variance = pca$variance_explained[1:6],
+                  Cumulative = pca$cumulative_variance[1:6])
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the percentage of total variance left outside the first six components, using the cumulative fraction from the last row.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*(1-tail(x$Cumulative,1))
+```
+
+The result from the supplied file is **15.24061**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [When the quantification limit exceeds the calibration range](../spectral-imaging/libscanr-ls-loq.qmd)
+- [Averaging repeated spectra channel by channel](../spectral-imaging/libscanr-ls-average-shots.qmd)
+- [libscanR in the package guide](../../methods.qmd#libscanr) · [source for the example version](https://github.com/CTTIR/libscanR/tree/4044189d6aa26fc52ba3aa119c078fe9c652879e) · [R package versions](../../examples/packages.csv)

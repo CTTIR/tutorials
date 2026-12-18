@@ -1,0 +1,136 @@
+---
+title: "Evaluation of a pre-declared cutoff rule"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A scoring rule specifies a cutoff of one half before any evaluation labels are opened."
+categories:
+  - Machine Learning
+  - infercalcR
+  - classification
+  - cutpoint-selection
+---
+
+## The question
+
+A scoring rule specifies a cutoff of one half before any evaluation labels are opened. The rule also specifies that a value exactly on the boundary counts as positive. That small detail can shift several items together when scores have been rounded. Reconstruct the four cells directly from the logical comparison.
+
+## Design and assumptions
+
+Separate the information used to fit a rule from the information used to judge it. Predictions for several records from the same item can share errors. If items recur, use the item as the unit for splitting or resampling and report the number of distinct items at evaluation.
+
+The example passes data, cutoff, direction, comparator, predeclared to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies cell and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Three of four positives pass the rule. Two of four negatives also pass. The sensitivity is therefore three quarters while specificity is one half. Compare the rule with an exploratory sweep only after documenting which estimate belongs to the original decision and which belongs to a later proposal.
+
+For an independent check, consult `stats::binom.test`, `pROC::roc`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives an estimate of 3.  Change the comparison from greater than or equal to strictly greater than. Count the scores on the boundary first. This gives an upper bound on the number of decisions that can change and a direct check on the revised table.
+
+Count ranges from 1 for FN to 3 for TP. Share ranges from 0.125 for FN to 0.375 for TP.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/predeclared-cutoff/comparison.png" alt="Count, Share by Cell. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by Cell"><thead><tr><th scope="col">Cell</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">TP</th><td>3</td><td>0.375</td></tr>
+<tr><th scope="row">FN</th><td>1</td><td>0.125</td></tr>
+<tr><th scope="row">FP</th><td>2</td><td>0.25</td></tr>
+<tr><th scope="row">TN</th><td>2</td><td>0.25</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/predeclared-cutoff/example.R" download="predeclared-cutoff-example.R" class="no-external-icon">R script</a><a href="../../examples/predeclared-cutoff/observations.csv" download="predeclared-cutoff-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/predeclared-cutoff/comparison.csv" download="predeclared-cutoff-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/predeclared-cutoff/comparison.png" download="predeclared-cutoff-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "classifier_predeclared_rule"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(id = c("evaluation_1", "evaluation_2", "evaluation_3",
+"evaluation_4", "evaluation_5", "evaluation_6", "evaluation_7", "evaluation_8"
+), truth = c(0, 1, 0, 1, 0, 1, 0, 1), score = c(0.1, 0.2, 0.2, 0.6, 0.7,
+0.8, 0.8, 0.9)), class = "data.frame", row.names = c(NA, -8L)), cutoff = 0.5,
+    direction = "higher_is_positive", comparator = ">=", predeclared = TRUE)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+cells <- c("tp", "fn", "fp", "tn")
+values <- result$estimate[match(cells, result$estimand)]
+tab <- data.frame(Cell = toupper(cells), Count = values, Share = values / sum(values))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+obs <- factor(dat$truth, levels = c(0, 1))
+area <- yardstick::roc_auc_vec(obs, dat$score, event_level = "second")
+ref <- pROC::roc(obs, dat$score, levels = c("0", "1"), direction = "<", quiet = TRUE)
+stopifnot(abs(area - as.numeric(pROC::auc(ref))) < 1e-8)
+print(area)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [Cutpoint Selection](../clinical-biostatistics/cutpoint-selection.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

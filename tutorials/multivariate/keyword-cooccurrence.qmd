@@ -1,0 +1,141 @@
+---
+title: "Building a keyword co-occurrence map"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Six gardening notes mention roses, soil, shade and compost."
+categories:
+  - Multivariate Methods
+  - networks
+  - cosine
+  - keywords
+---
+
+## Introduction
+
+Six gardening notes mention roses, soil, shade and compost. Every note also says garden. Which words link topics, and which simply describe the collection as a whole? A co-occurrence map helps when its edges can be traced back to the documents that created them.
+
+## Prerequisites
+
+Use base R and regard a note as one document. The two identical strings in this toy collection represent distinct observations with the same vocabulary. An imported duplicate would need a different treatment. Split the strings into words and mark each term present at most once in every row.
+
+## Theory
+
+The resulting binary matrix has six rows and five columns. Its cross-product compares each term column with every other term column. The diagonal gives document frequencies. An off-diagonal entry counts documents containing both terms. Repeating a word within one note cannot increase its contribution under this counting rule.
+
+## Assumptions and design
+
+To calculate cosine similarity, divide the shared count by the square root of the product of the two document frequencies. A pair with identical presence patterns gets one. A word absent everywhere has no defined cosine and should be removed before division. Set the diagonal aside when counting links.
+
+## Output and results
+
+Garden and soil occur together three times and have cosine similarity about 0.71. Soil and compost occur together only twice. Their cosine is about 0.82 because both notes containing compost also mention soil and only one additional note mentions soil. Changing the weight reverses their ordering.
+
+## Interpretation
+
+There are seven distinct positive edges. Removing garden leaves three. Roses links soil and shade, and soil links compost. The remaining pair counts stay exactly the same because the documents have been retained. A fresh network layout can move every point even though those counts have stayed fixed.
+
+## Comparing approaches
+
+The sm_network_coword function in scimapR builds this kind of network for a corpus. A citation network instead links works through their references. Choose the unit of an edge before choosing a layout. Save a table of both term names, the joint count and the weight so that a reader can reconstruct the picture.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/keyword-cooccurrence/comparison.png" alt="Count, Cosine by Edge. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Cosine by Edge"><thead><tr><th scope="col">Edge</th><th scope="col">Count</th><th scope="col">Cosine</th></tr></thead><tbody>
+<tr><th scope="row">garden/roses</th><td>3</td><td>0.7071068</td></tr>
+<tr><th scope="row">garden/soil</th><td>3</td><td>0.7071068</td></tr>
+<tr><th scope="row">roses/soil</th><td>1</td><td>0.3333333</td></tr>
+<tr><th scope="row">garden/shade</th><td>2</td><td>0.5773503</td></tr>
+<tr><th scope="row">roses/shade</th><td>1</td><td>0.4082483</td></tr>
+<tr><th scope="row">garden/compost</th><td>2</td><td>0.5773503</td></tr>
+<tr><th scope="row">soil/compost</th><td>2</td><td>0.8164966</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/keyword-cooccurrence/example.R" download="keyword-cooccurrence-example.R" class="no-external-icon">R script</a><a href="../../examples/keyword-cooccurrence/observations.csv" download="keyword-cooccurrence-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/keyword-cooccurrence/comparison.csv" download="keyword-cooccurrence-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/keyword-cooccurrence/comparison.png" download="keyword-cooccurrence-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+docs <- c("garden roses soil", "garden roses shade",
+          "garden soil compost", "garden soil compost",
+          "garden shade", "garden roses")
+terms <- strsplit(docs, " ")
+X <- t(vapply(terms, function(z)
+  as.numeric(c("garden","roses","soil","shade","compost") %in% z),
+  numeric(5)))
+colnames(X) <- c("garden","roses","soil","shade","compost")
+C <- crossprod(X)
+freq <- diag(C)
+cosine <- C / sqrt(outer(freq, freq))
+stopifnot(C["soil", "compost"] == 2, C["garden", "soil"] == 3)
+diag(cosine) <- 0
+edges <- function(M) sum(M[upper.tri(M)] > 0)
+round(cosine, 2)
+c(all = edges(C), focused = edges(C[-1, -1]))
+
+dat <- data.frame(docs, X)
+ij <- which(upper.tri(C) & C > 0, arr.ind = TRUE)
+tab <- data.frame(Edge = paste(rownames(C)[ij[,1]], colnames(C)[ij[,2]], sep = "/"),
+                  Count = C[ij], Cosine = cosine[ij])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report how terms were selected, the document boundary, the counting rule and any minimum frequency. In a small collection, two rare terms that share their only document obtain a perfect cosine. Displaying their count beside the weight helps readers judge how much evidence supports the edge.
+
+## Further reading
+
+- [Distance and Dissimilarity Measures](distance-measures.qmd)
+- [Matrix cross-products in R](https://stat.ethz.ch/R-manual/R-devel/library/base/html/crossprod.html)

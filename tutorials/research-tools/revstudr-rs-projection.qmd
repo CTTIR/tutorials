@@ -1,0 +1,132 @@
+---
+title: "Reconcile collections in a review snapshot · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a reader reconcile a compact table with a nested snapshot?"
+categories:
+  - Research Tools in R
+  - revstudR
+  - purrr
+---
+
+## How can a reader reconcile a compact table with a nested snapshot?
+
+Take an example review snapshot and populate a local copy with invented rows. The added records represent two queued activities, three results with different states and a single assessment. Extract each available collection into a separate table. A collection can be present in the schema even when the current snapshot has no rows for it.
+
+## Set up the calculation
+
+The calculation uses revstudR with purrr. Start with the supplied R script in an empty working directory. Find the call to rs_projection and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 8 records. The results table has 8 rows, identified by the Collection column.
+
+A small declarative record can be checked independently of the larger system that consumes it. Verify the fields, the set of allowable values and the expected number of rows before drawing conclusions from a downstream count. Retain the mapping between the original field names and the extracted summary so a change in the record format can be detected.
+
+## Read the comparison
+
+The results collection contains three entries. Requesting accepted entries alone returns one of those three. The two activities are stored at a different location in the nested object. A traversal that looks only under the main state would overlook them entirely. Empty collections retain an identifier column.
+
+Entries ranges from 0 to 3. Fields ranges from 1 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count the elements of each original list and compare them with the number of projected rows. Empty lists should yield zero rows. The example modifies only an in-memory copy to exercise the reader. It neither changes a project nor establishes that any real review decision was made.
+
+## Try a change
+
+Add a field to just one of the invented results and rerun the extraction. Compare row counts, column counts and missing values in the other records. A wider table need not indicate additional observations. Then add a second accepted result and repeat the filtered comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-projection/comparison.png" alt="Entries, Source, Fields by Collection. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Entries, Source, Fields by Collection"><thead><tr><th scope="col">Collection</th><th scope="col">Entries</th><th scope="col">Source</th><th scope="col">Fields</th></tr></thead><tbody>
+<tr><th scope="row">occurrences</th><td>0</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">runs</th><td>0</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">obligations</th><td>0</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">links</th><td>0</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">results</th><td>3</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">assessments</th><td>1</td><td>1</td><td>3</td></tr>
+<tr><th scope="row">jobs</th><td>2</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">suggestions</th><td>0</td><td>0</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-projection/example.R" download="revstudr-rs-projection-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-projection/observations.csv" download="revstudr-rs-projection-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-projection/comparison.csv" download="revstudr-rs-projection-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-projection/comparison.png" download="revstudr-rs-projection-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4610)
+x <- revstudR::rs_example()
+# Populate a disposable copy with invented rows for the projection exercise.
+x$payload$jobs <- list(j1 = list(status = "ready"), j2 = list(status = "waiting"))
+x$payload$state$results <- list(a = list(state = "accepted", value = 2),
+                               b = list(state = "draft", value = 4),
+                               c = list(state = "draft", value = 6))
+x$payload$state$assessments <- list(m = list(state = "accepted", score = 1))
+stopifnot(nrow(revstudR::rs_projection(x, "results", verified_only = TRUE)) == 1L)
+dat <- data.frame(Collection = c("occurrences", "runs", "obligations", "links",
+                                 "results", "assessments", "jobs", "suggestions"))
+tab <- purrr::map_dfr(dat$Collection, function(field) {
+  z <- revstudR::rs_projection(x, collection = field)
+  raw <- if (field == "jobs") x$payload$jobs else x$payload$state[[field]]
+  data.frame(Collection = field, Entries = nrow(z), Source = length(raw), Fields = ncol(z))
+})
+stopifnot(all(tab$Entries == tab$Source))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Audit a Boolean rule with a complete truth table](../spatial-imaging/gatekeepr-gk-rule.qmd)
+- [Attach explicit summary settings to signal columns](../spatial-imaging/gatekeepr-gk-signal-policy.qmd)
+- [Build a compatibility matrix for threshold methods](../spatial-imaging/gatekeepr-gk-threshold-methods.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

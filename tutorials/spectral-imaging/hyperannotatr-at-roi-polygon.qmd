@@ -1,0 +1,125 @@
+---
+title: "Checking polygon area with a slanted triangle · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does moving the apex away from the midpoint change the area?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - purrr
+---
+
+## Does moving the apex away from the midpoint change the area?
+
+A horizontal base has length twelve. The third point lies three units from the left edge and its height increases in integer steps. Close the polygon by repeating the first coordinate. Half the base times height gives six times the height, independent of the horizontal position of that third point.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_roi_polygon()` to follow the example. The first minimum of Area is 6 at Height 1. The maximum is 60 at Height 10.
+
+Open **Explore relationships** and select Direct vertically. Switch the horizontal choice between row number and Area. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Shift the apex beyond the right endpoint while preserving its height. An enclosing rectangle gets wider but the triangle retains its area. Reverse the order of the three distinct vertices and compare the reported magnitude with a signed shoelace calculation. Ring direction matters for signed sums and for representing holes. The duplicated closing point adds no new side of positive length.
+
+## A geometric check independent of drawing
+
+Keep coordinates as floating point numbers until the operation that requires a discrete image. Use a simple shape with a known answer as a control, then try the irregular outline that motivated the analysis. Record whether lengths are measured in image units or physical units. If horizontal and vertical spacing differ, the conversion for an area is their product. A physical distance buffer may require transforming coordinates before buffering.
+
+## Reproduce the result in R
+
+The accompanying extract contains 10 rows with the following fields in file order — `input`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_roi_polygon() with hyperannotatR">
+<h3>Explore at_roi_polygon() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-roi-polygon/comparison.png" alt="Area, Direct by Height. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Direct by Height"><thead><tr><th scope="col">Height</th><th scope="col">Area</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>6</td><td>6</td></tr>
+<tr><th scope="row">2</th><td>12</td><td>12</td></tr>
+<tr><th scope="row">3</th><td>18</td><td>18</td></tr>
+<tr><th scope="row">4</th><td>24</td><td>24</td></tr>
+<tr><th scope="row">5</th><td>30</td><td>30</td></tr>
+<tr><th scope="row">6</th><td>36</td><td>36</td></tr>
+<tr><th scope="row">7</th><td>42</td><td>42</td></tr>
+<tr><th scope="row">8</th><td>48</td><td>48</td></tr>
+<tr><th scope="row">9</th><td>54</td><td>54</td></tr>
+<tr><th scope="row">10</th><td>60</td><td>60</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-roi-polygon/example.R" download="hyperannotatr-at-roi-polygon-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-roi-polygon/observations.csv" download="hyperannotatr-at-roi-polygon-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-roi-polygon/comparison.csv" download="hyperannotatr-at-roi-polygon-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-roi-polygon/comparison.png" download="hyperannotatr-at-roi-polygon-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(input = 1:10)
+tab <- purrr::map_dfr(dat$input, function(k) {
+  xy <- rbind(c(0,0),c(12,0),c(3,k),c(0,0))
+  roi <- at_roi_polygon(xy, label = "triangle")
+  data.frame(Height = k, Area = at_roi_area(roi), Direct = 6*k)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the increment in area per extra unit of height using the two endpoints. It should equal half the fixed base length.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Area))/diff(range(x$Height))
+```
+
+The result from the supplied file is **6**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [How many segments does an ellipse need?](../spectral-imaging/hyperannotatr-at-roi-ellipse.qmd)
+- [Preserving area across image pyramid levels](../spectral-imaging/hyperannotatr-at-roi-rescale.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)

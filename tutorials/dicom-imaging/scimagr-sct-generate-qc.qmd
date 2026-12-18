@@ -1,0 +1,132 @@
+---
+title: "Select overlay slices that reveal a local alignment error (simulation) · scimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can regularly spaced review slices miss a local mismatch?"
+categories:
+  - DICOM Imaging
+  - scimagR
+  - purrr
+---
+
+## Can regularly spaced review slices miss a local mismatch?
+
+A stack of 25 artificial slices contains a displacement on just three consecutive slices. The displacements are one, three and five grid units. We begin at the first slice and increase the distance between displayed slices. This separates the number of inspected images from their location in the stack.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to scimagR::sct_generate_qc against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 25 records and the result has 9 rows.
+
+A stack of slices has both an order and a geometric interpretation. Start by identifying the selected slice numbers and the units of any distance or area. Keep the original sequence available when presenting a smaller selection. The examples show what can be learned from a known set of slice values without running an image analysis program.
+
+## Read the comparison
+
+A stride of five displays five slices and detects only the smallest displacement. A stride of six also displays five slices but reaches the maximum displacement. With a stride of seven none of the three changed slices is displayed. The number of panels alone gives little information about which local changes are visible.
+
+Viewed ranges from 3 to 25. Maximum ranges from 0 to 5. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A generated overlay report still requires visual inspection of its orientation, slice selection and alignment. The example uses an invented displacement vector. It evaluates a sampling decision and cannot establish the quality of any actual segmentation.
+
+## Try a change
+
+Vary the starting offset for each stride. Count how many offsets reveal at least one displacement and how many capture the maximum. Use a colour grid with stride on one axis and starting offset on the other to display the missed intervals.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimagr-sct-generate-qc/comparison.png" alt="Viewed, Flagged, Maximum by Stride. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Viewed, Flagged, Maximum by Stride"><thead><tr><th scope="col">Stride</th><th scope="col">Viewed</th><th scope="col">Flagged</th><th scope="col">Maximum</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>25</td><td>3</td><td>5</td></tr>
+<tr><th scope="row">2</th><td>13</td><td>2</td><td>5</td></tr>
+<tr><th scope="row">3</th><td>9</td><td>1</td><td>5</td></tr>
+<tr><th scope="row">4</th><td>7</td><td>1</td><td>5</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>5</td><td>1</td><td>5</td></tr>
+<tr><th scope="row">7</th><td>4</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>4</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">9</th><td>3</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimagr-sct-generate-qc/example.R" download="scimagr-sct-generate-qc-example.R" class="no-external-icon">R script</a><a href="../../examples/scimagr-sct-generate-qc/observations.csv" download="scimagr-sct-generate-qc-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimagr-sct-generate-qc/comparison.csv" download="scimagr-sct-generate-qc-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimagr-sct-generate-qc/comparison.png" download="scimagr-sct-generate-qc-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4622)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- scimagR::sct_generate_qc
+planned <- quote(scimagR::sct_generate_qc(input, segmentation, qc_dir, plane = "axial"))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Slice = 1:25, Offset = c(rep(0, 10), 1, 3, 5, rep(0,12)))
+tab <- purrr::map_dfr(1:9, function(step) {
+  selected <- seq(1, nrow(dat), by = step)
+  delta <- dat$Offset[selected]
+  data.frame(Stride = step, Viewed = length(selected),
+             Flagged = sum(delta > 0), Maximum = max(delta))
+})
+stopifnot(tab$Maximum[1] == max(dat$Offset), any(tab$Flagged == 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Convert a slice mask into cross-sectional area (simulation)](scimagr-sct-process-segmentation.qmd)
+- [scimagR example and implementation](https://github.com/CTTIR/scimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

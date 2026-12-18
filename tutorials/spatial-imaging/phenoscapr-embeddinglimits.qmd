@@ -1,0 +1,122 @@
+---
+title: "Quantify what a cropped embedding hides · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many observations disappear when we tighten plot limits?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - purrr
+---
+
+## How many observations disappear when we tighten plot limits?
+
+Start from a central cloud and add two distant observations. Define each axis by lower and upper sample quantiles, then pad both ends by four percent of the interval. Vary the excluded tail probability on each axis and count the points that fall outside the resulting rectangle.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with purrr. Start with the supplied R script in an empty working directory. Find the call to EmbeddingLimits and inspect the object passed to it before running the remaining lines. The input file contains 202 records. The results table has 5 rows, identified by the Tail column.
+
+The location of a label, the outline of a dense group and the limits of the plotting region are three choices made after computing coordinates. Change one at a time and inspect the same points under both settings. A group can look more compact because an outer point was cropped, because the density was smoothed or because a different label moved the eye towards the centre.
+
+## Read the comparison
+
+The full horizontal range with padding is 41.04 units. With five percent tails the width falls to about 3.61 and 28 of 202 points fall outside at least one axis. A marginal tail probability does not specify the fraction hidden by a two-dimensional window. Some points cross both limits and padding restores others.
+
+Width ranges from 3.6135 to 41.04. Visible ranges from 174 to 202. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compute the horizontal quantile difference directly. Padding each side by four percent multiplies the width by 1.08. The independent width check catches confusion between adding a margin in fixed units and expanding a data-dependent range by a proportion.
+
+## Try a change
+
+Use the same window for two groups and compare their hidden fractions. Then calculate separate windows for the groups. Determine whether an apparent difference in scatter can be explained by changing the coordinate ranges. Record the excluded counts in the final figure caption.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-embeddinglimits/comparison.png" alt="Width, Height, Hidden, Visible by Tail. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Width, Height, Hidden, Visible by Tail"><thead><tr><th scope="col">Tail</th><th scope="col">Width</th><th scope="col">Height</th><th scope="col">Hidden</th><th scope="col">Visible</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>41.04</td><td>5.868102</td><td>0</td><td>202</td></tr>
+<tr><th scope="row">0.005</th><td>6.221029</td><td>5.498119</td><td>2</td><td>200</td></tr>
+<tr><th scope="row">0.01</th><td>5.576455</td><td>4.721648</td><td>8</td><td>194</td></tr>
+<tr><th scope="row">0.025</th><td>4.146197</td><td>4.616865</td><td>11</td><td>191</td></tr>
+<tr><th scope="row">0.05</th><td>3.613463</td><td>3.97341</td><td>28</td><td>174</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-embeddinglimits/example.R" download="phenoscapr-embeddinglimits-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-embeddinglimits/observations.csv" download="phenoscapr-embeddinglimits-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-embeddinglimits/comparison.csv" download="phenoscapr-embeddinglimits-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-embeddinglimits/comparison.png" download="phenoscapr-embeddinglimits-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4486)
+dat <- data.frame(x = c(rnorm(200), 18, -20), y = c(rnorm(200), 2, -1))
+tab <- purrr::map_dfr(c(0, .005, .01, .025, .05), function(p) {
+  lim <- phenoscapR::EmbeddingLimits(dat, probs = c(p, 1 - p), pad = .04)
+  outside <- with(dat, x < lim$xmin | x > lim$xmax | y < lim$ymin | y > lim$ymax)
+  width <- lim$xmax - lim$xmin
+  direct <- diff(quantile(dat$x, c(p, 1 - p), names = FALSE)) * 1.08
+  stopifnot(abs(width - direct) < 1e-9)
+  data.frame(Tail = p, Width = width, Height = lim$ymax - lim$ymin,
+             Hidden = sum(outside), Visible = sum(!outside))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Place group labels with coordinate medians](phenoscapr-clusterlabelpositions.qmd)
+- [Track the span of a density contour across resolutions](phenoscapr-densitylevelcontour.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

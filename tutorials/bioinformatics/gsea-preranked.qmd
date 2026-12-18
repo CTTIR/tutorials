@@ -1,6 +1,7 @@
 ---
 title: GSEA Preranked Analysis
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Enrichment of gene sets in a ranked list without a significance cutoff
 categories:
   - Bioinformatics
@@ -57,6 +58,93 @@ A table with NES, p-value, and adjusted p-value per pathway. The enrichment plot
 ## Interpretation
 
 "GSEA against MSigDB Hallmark revealed positive enrichment for inflammatory response (NES = 1.8, BH-FDR < 0.01) and negative enrichment for oxidative phosphorylation (NES = -1.5)."
+
+Consider an ordered list with many identical scores near zero. Reordering those ties can change the running sum without any change in the measurements. Record the tie rule and compare the leading sets under an alternative ordering. In the results table, indicate how many identifiers in each set were present in the ranked universe.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Variation in a simulated table of feature counts">
+<h3>Variation in a simulated table of feature counts</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/gsea-preranked/comparison.png" alt="First, Second, LogRatio by Feature. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, LogRatio by Feature"><thead><tr><th scope="col">Feature</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">LogRatio</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>4.166667</td><td>8.5</td><td>0.9475326</td></tr>
+<tr><th scope="row">2</th><td>8.5</td><td>14.5</td><td>0.7369656</td></tr>
+<tr><th scope="row">3</th><td>12</td><td>18.66667</td><td>0.6166714</td></tr>
+<tr><th scope="row">4</th><td>20.33333</td><td>20.33333</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>22</td><td>23.5</td><td>0.0931094</td></tr>
+<tr><th scope="row">6</th><td>27.66667</td><td>26.66667</td><td>-0.05215128</td></tr>
+<tr><th scope="row">7</th><td>36</td><td>37.16667</td><td>0.0453919</td></tr>
+<tr><th scope="row">8</th><td>36.83333</td><td>45.5</td><td>0.3011695</td></tr>
+<tr><th scope="row">9</th><td>43.33333</td><td>44.16667</td><td>0.0271702</td></tr>
+<tr><th scope="row">10</th><td>44.83333</td><td>43.33333</td><td>-0.04854385</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gsea-preranked/example.R" download="gsea-preranked-example.R" class="no-external-icon">R script</a><a href="../../examples/gsea-preranked/observations.csv" download="gsea-preranked-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gsea-preranked/comparison.csv" download="gsea-preranked-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gsea-preranked/comparison.png" download="gsea-preranked-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(10585701)
+# Anonymous features with known group differences
+dat <- data.frame(feature = rep(1:10, each = 12), group = rep(0:1, 60))
+rate <- rep(seq(5, 50, 5), each = 12)
+change <- ifelse(dat$feature <= 3, 1.6, 1)
+dat$count <- rpois(nrow(dat), rate * change^dat$group)
+m <- with(dat, tapply(count, list(feature, group), mean))
+tab <- data.frame(Feature = 1:10, First = m[,1], Second = m[,2],
+                  LogRatio = log2((m[,2] + .5)/(m[,1] + .5)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

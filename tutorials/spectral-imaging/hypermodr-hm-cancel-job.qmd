@@ -1,0 +1,126 @@
+---
+title: "Keep cancelled resampling folds out of an average · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should an interrupted fold affect a summary?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - purrr
+---
+
+## How should an interrupted fold affect a summary?
+
+Suppose a three-fold analysis is stopped before any of the predictions can be collected. An empty result might be stored as a zero by a careless summary routine. For an error measure that would look like perfect prediction. Here each iteration starts its own temporary modelling job and immediately cancels that same job using its returned handle.
+
+## Set up the calculation
+
+The calculation uses hypermodR with purrr. Start with the supplied R script in an empty working directory. Find the call to hm_cancel_job and inspect the object passed to it before running the remaining lines. The input file contains 3 records. The results table has 3 rows, identified by the Fold column.
+
+The example uses a local modelling process on simulated spectra. It sends a grouped split, learner choice and fixed seed to a worker and checks the state of the returned job. The input file records the planned subsets or the observations required for a numerical comparison. Use the script to recreate the full example with the installed package.
+
+## Read the comparison
+
+There are 32 planned assessment rows per fold. After all three cancellations there are 96 unscored rows and zero available scores. The cumulative total describes missing work. Dividing a sum of errors by 96 in this situation would create an estimate with no observed basis. With no completed folds the summary must remain unavailable.
+
+Planned remains at 32. Scores remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The example uses a local installation with background process support and callr. Check the returned state after cancellation and confirm there is no result object. In a separate environment a job may finish before the cancellation request. The final state is the evidence for how it should be counted.
+
+## Try a change
+
+Let one job finish and retain the other two cancellations. Record the effective assessment count beside any error calculated from the completed fold. If one particular kind of input is more likely to cause interruption, discuss how a selective set of completed folds could distort the summary.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-cancel-job/comparison.png" alt="Planned, Unscored, Scores by Fold. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Planned, Unscored, Scores by Fold"><thead><tr><th scope="col">Fold</th><th scope="col">Planned</th><th scope="col">Unscored</th><th scope="col">Scores</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>32</td><td>32</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>32</td><td>64</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>32</td><td>96</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-cancel-job/example.R" download="hypermodr-hm-cancel-job-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-cancel-job/observations.csv" download="hypermodr-hm-cancel-job-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-cancel-job/comparison.csv" download="hypermodr-hm-cancel-job-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-cancel-job/comparison.png" download="hypermodr-hm-cancel-job-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4271)
+library(hypermodR)
+d <- hm_example()
+task <- hm_task("response", "regression", "spectrum", "subject_id")
+w <- hm_workflow(task, hm_recipe(), hm_model_spec("lm", task))
+splits <- hm_split(d, task, "grouped", seed = 42, folds = 3)$folds
+dat <- purrr::map_dfr(seq_along(splits), function(i) {
+  s <- splits[[i]]
+  job <- hm_submit_job(w, d, s, control = list(seed = 42))
+  on.exit(hypermodR::hm_cancel_job(job))
+  state <- hypermodR::hm_cancel_job(job)
+  data.frame(Fold = i, Training = length(s$train), Held = length(s$test),
+             State = state, ResultPresent = !is.null(hm_job_status(job)$result))
+})
+tab <- data.frame(Fold = dat$Fold, Planned = dat$Held,
+                  Unscored = cumsum(dat$Held * (dat$State == "cancelled")),
+                  Scores = as.integer(dat$ResultPresent))
+stopifnot(all(dat$State == "cancelled"), sum(tab$Scores) == 0)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare a background fit with the same fit in the foreground](hypermodr-hm-submit-job.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,0 +1,272 @@
+---
+title: "Choosing an analysis from the design"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Take a synthetic two-group study from an explicit question to a contrast with uncertainty."
+categories:
+  - Research Workflows
+  - workflow
+  - inferguidR
+  - infercalcR
+  - infereportR
+---
+
+## The question
+
+Take a synthetic two-group study from an explicit question to a contrast with uncertainty. Keep planning inputs separate from observations.
+
+## A worked route
+
+Specify a standardised mean difference of one half, equal allocation and a two-sided five percent test. inferguidR solves for eighty percent power. pwr then recalculates the power at that integer allocation. The simulated first sample deliberately has a larger standard deviation than the second. Its realised power can differ from the original equal-variance target.
+
+Both infercalcR methods subtract the second sample mean from the first. With equal sizes the standard errors coincide under the two formulas. Their degrees of freedom can differ and so can their interval endpoints. The table shows a lower endpoint slightly below zero. Choosing a procedure after seeing which produces a smaller probability would compromise the intended interpretation. The two columns of observations are independent despite being printed together.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Plan first, observe second
+set.seed(2026)
+spec <- inferguidR::analysis_spec("t_means_two_independent", "a_priori",
+  inputs = list(alpha = .05, power = .80, d = .5, allocation_ratio = 1),
+  options = list(tails = "two"))
+plan <- inferguidR::solve_design(spec)
+n <- plan$solved$n_total/2
+stopifnot(abs(pwr::pwr.t.test(n = n, d = .5, type = "two.sample")$power -
+              plan$achieved$power) < 1e-5)
+x <- rnorm(n, .5, 1.3)
+y <- rnorm(n)
+dat <- data.frame(row_index = 1:n, first = x, second = y)
+compare <- function(equal) {
+  method <- if (equal) "t_means_two_independent_student" else "t_means_two_independent_welch"
+  fit <- infercalcR::run_inference(infercalcR::method_spec(method), x = x, y = y)
+  a <- infercalcR::result_data(fit)
+  check <- t.test(x, y, var.equal = equal)
+  stopifnot(abs(a$p.value[1] - check$p.value) < 1e-6)
+  data.frame(Method = if (equal) "Pooled" else "Welch", Estimate = mean(x) - mean(y),
+    Low = check$conf.int[1], High = check$conf.int[2], P = check$p.value)
+}
+tab <- rbind(compare(TRUE), compare(FALSE))
+print(broom::tidy(t.test(x, y)))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Scales of Measurement](../statistical-foundations/scales-of-measurement.qmd)
+
+Specify the outcome scale and target difference. Distinguish comparison of means from comparison of probabilities.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Keep the raw difference distinct from its standardised planning value"}
+
+```r
+goal <- data.frame(unit = "points",difference = .5, assumed_sd = 1)
+goal$d <- goal$difference/goal$assumed_sd
+print(goal)
+```
+
+:::
+
+### 2 · [Repeated-Measures Designs](../experimental-design/repeated-measures-design.qmd)
+
+Decide whether observations form pairs, independent groups or clusters. Check key uniqueness within a time point.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Construct independent identifiers for values stored on the same display row"}
+
+```r
+ids <- c(paste0("first-",dat$row_index),paste0("second-",dat$row_index))
+stopifnot(!anyDuplicated(ids), length(ids)==length(x)+length(y))
+```
+
+:::
+
+### 3 · [Sample Size for a Two-Sample t-Test](../sample-size/power-two-sample-t.qmd)
+
+Choose a design effect and allocation before inspecting the example outcomes. Compare the planned method with its analysis assumptions.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Vary the assumed effect before interpreting the observed measurements"}
+
+```r
+plans <- inferguidR::sweep_design(spec,"d",c(.3,.4,.5,.6))
+print(plans[,c("value","solved_n_total","achieved_power")])
+```
+
+:::
+
+### 4 · [Welch's t-Test](../inference/welch-t-test.qmd)
+
+Compare unequal-variance and pooled calculations. Record which assumptions justify the primary choice.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Compare the standard errors and the reference degrees of freedom"}
+
+```r
+fits <- lapply(c(FALSE,TRUE), function(pool) broom::tidy(t.test(x,y,var.equal=pool)))
+print(dplyr::bind_rows(fits)[c("estimate","parameter","conf.low","conf.high")])
+```
+
+:::
+
+### 5 · [Effect Sizes: Overview](../inference/effect-sizes-overview.qmd)
+
+Put the estimate and interval on the original scale. Compare a standardised effect with the practical threshold.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Check the practical target against both intervals"}
+
+```r
+print(transform(tab, includes_target = Low <= goal$difference & High >= goal$difference))
+print((mean(x)-mean(y))/sqrt((var(x)+var(y))/2))
+```
+
+:::
+
+### 6 · [Forest Plots (Visualisation)](../visualisation/forest-plots-viz.qmd)
+
+Display the prespecified result along with any sensitivity estimates. Verify the direction, denominator and interval level in the caption.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Put both differences on the same axis"}
+
+```r
+print(ggplot2::ggplot(tab, ggplot2::aes(Estimate,Method)) +
+  ggplot2::geom_segment(ggplot2::aes(x = Low,xend = High,yend = Method)) +
+  ggplot2::geom_point() + ggplot2::geom_vline(xintercept = 0,linetype = 2))
+```
+
+:::
+
+## Inspect the calculation
+
+Estimate stays at 0.39052 throughout the table. Low ranges from -0.018613 for Welch to -0.01861 for Pooled. High ranges from 0.79965 for Pooled to 0.79966 for Welch. P ranges from 0.061197 for Pooled to 0.061199 for Welch.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 9">
+<h3>Run the worked example for path 9</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-choose-a-test/comparison.png" alt="Estimate, Low, High, P by Method. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, Low, High, P by Method"><thead><tr><th scope="col">Method</th><th scope="col">Estimate</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">P</th></tr></thead><tbody>
+<tr><th scope="row">Pooled</th><td>0.3905211</td><td>-0.01861001</td><td>0.7996521</td><td>0.06119656</td></tr>
+<tr><th scope="row">Welch</th><td>0.3905211</td><td>-0.01861347</td><td>0.7996556</td><td>0.06119857</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-choose-a-test/example.R" download="workflow-choose-a-test-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-choose-a-test/observations.csv" download="workflow-choose-a-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-choose-a-test/comparison.csv" download="workflow-choose-a-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-choose-a-test/comparison.png" download="workflow-choose-a-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Plan first, observe second
+set.seed(2026)
+spec <- inferguidR::analysis_spec("t_means_two_independent", "a_priori",
+  inputs = list(alpha = .05, power = .80, d = .5, allocation_ratio = 1),
+  options = list(tails = "two"))
+plan <- inferguidR::solve_design(spec)
+n <- plan$solved$n_total/2
+stopifnot(abs(pwr::pwr.t.test(n = n, d = .5, type = "two.sample")$power -
+              plan$achieved$power) < 1e-5)
+x <- rnorm(n, .5, 1.3)
+y <- rnorm(n)
+dat <- data.frame(row_index = 1:n, first = x, second = y)
+compare <- function(equal) {
+  method <- if (equal) "t_means_two_independent_student" else "t_means_two_independent_welch"
+  fit <- infercalcR::run_inference(infercalcR::method_spec(method), x = x, y = y)
+  a <- infercalcR::result_data(fit)
+  check <- t.test(x, y, var.equal = equal)
+  stopifnot(abs(a$p.value[1] - check$p.value) < 1e-6)
+  data.frame(Method = if (equal) "Pooled" else "Welch", Estimate = mean(x) - mean(y),
+    Low = check$conf.int[1], High = check$conf.int[2], P = check$p.value)
+}
+tab <- rbind(compare(TRUE), compare(FALSE))
+print(broom::tidy(t.test(x, y)))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Keep the raw difference distinct from its standardised planning value
+  goal <- data.frame(unit = "points",difference = .5, assumed_sd = 1)
+  goal$d <- goal$difference/goal$assumed_sd
+  print(goal)
+
+  # 2. Construct independent identifiers for values stored on the same display row
+  ids <- c(paste0("first-",dat$row_index),paste0("second-",dat$row_index))
+  stopifnot(!anyDuplicated(ids), length(ids)==length(x)+length(y))
+
+  # 3. Vary the assumed effect before interpreting the observed measurements
+  plans <- inferguidR::sweep_design(spec,"d",c(.3,.4,.5,.6))
+  print(plans[,c("value","solved_n_total","achieved_power")])
+
+  # 4. Compare the standard errors and the reference degrees of freedom
+  fits <- lapply(c(FALSE,TRUE), function(pool) broom::tidy(t.test(x,y,var.equal=pool)))
+  print(dplyr::bind_rows(fits)[c("estimate","parameter","conf.low","conf.high")])
+
+  # 5. Check the practical target against both intervals
+  print(transform(tab, includes_target = Low <= goal$difference & High >= goal$difference))
+  print((mean(x)-mean(y))/sqrt((var(x)+var(y))/2))
+
+  # 6. Put both differences on the same axis
+  print(ggplot2::ggplot(tab, ggplot2::aes(Estimate,Method)) +
+    ggplot2::geom_segment(ggplot2::aes(x = Low,xend = High,yend = Method)) +
+    ggplot2::geom_point() + ggplot2::geom_vline(xintercept = 0,linetype = 2))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Comparing four allocation ratios for a mean difference](../sample-size/inferguidr-compare-designs.qmd)
+- [From two standard deviations to a planning effect](../sample-size/inferguidr-effect-size.qmd)
+- [Sweeping a standardised effect across a fixed design](../sample-size/inferguidr-sweep-design.qmd)
+- [Welch's t-Test](../inference/welch-t-test.qmd)
+- [Workflow directory](../../workflows.qmd#path-9)

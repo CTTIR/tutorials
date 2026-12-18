@@ -1,0 +1,126 @@
+---
+title: "Reconcile physical coordinates with unequal pixel dimensions · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why should an image conversion use a different scale for each axis?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - dplyr
+---
+
+## Why should an image conversion use a different scale for each axis?
+
+A point table gives positions in micrometres. A second table describes the sampling grid. The horizontal step is a quarter of a micrometre and the vertical step is half a micrometre. Eight artificial events provide distinct coordinate pairs for checking the conversion. The example uses an origin shared by both descriptions.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with dplyr. Start with the supplied R script in an empty working directory. Find the call to bs_as_cellspec and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 8 rows, identified by the Point column.
+
+Before transferring an image or a block of values, describe the dimensions in the order used by the source. Keep a second description of the intended result. Select a few asymmetric positions and check how each one moves between the two descriptions. The small tables in these exercises preserve the quantities needed for the comparison, while the scripts construct the image objects or read the installed examples.
+
+## Read the comparison
+
+The first point at five and twenty one physical units maps to twenty and forty two grid units. Using the horizontal spacing for both axes would double its vertical coordinate. The stored physical positions would still look reasonable, making the error easy to miss until the table was drawn over the source image.
+
+X ranges from 20 to 160. Vertical ranges from 21 to 28. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Multiply the converted grid positions by the pitch on their respective axes. The recovered values must agree with the source coordinates for every identifier. A separate origin offset would need to be accounted for before this multiplication could recover absolute positions.
+
+## Try a change
+
+Replace the two pitches with a common value and calculate the distance between the first and last points in physical units. Compare with the distance after conversion back using the original pitches. Distortion depends on the direction of the displacement as well as its length.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-bs-as-cellspec/comparison.png" alt="X, Y, Horizontal, Vertical by Point. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y, Horizontal, Vertical by Point"><thead><tr><th scope="col">Point</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Horizontal</th><th scope="col">Vertical</th></tr></thead><tbody>
+<tr><th scope="row">P1</th><td>20</td><td>42</td><td>5</td><td>21</td></tr>
+<tr><th scope="row">P2</th><td>40</td><td>44</td><td>10</td><td>22</td></tr>
+<tr><th scope="row">P3</th><td>60</td><td>46</td><td>15</td><td>23</td></tr>
+<tr><th scope="row">P4</th><td>80</td><td>48</td><td>20</td><td>24</td></tr>
+<tr><th scope="row">P5</th><td>100</td><td>50</td><td>25</td><td>25</td></tr>
+<tr><th scope="row">P6</th><td>120</td><td>52</td><td>30</td><td>26</td></tr>
+<tr><th scope="row">P7</th><td>140</td><td>54</td><td>35</td><td>27</td></tr>
+<tr><th scope="row">P8</th><td>160</td><td>56</td><td>40</td><td>28</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-bs-as-cellspec/example.R" download="bloodspottr-bs-as-cellspec-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-bs-as-cellspec/observations.csv" download="bloodspottr-bs-as-cellspec-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-bs-as-cellspec/comparison.csv" download="bloodspottr-bs-as-cellspec-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-bs-as-cellspec/comparison.png" download="bloodspottr-bs-as-cellspec-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4063)
+dat <- data.frame(event_id = paste0("P", 1:8), image_id = "I", physical_slide_id = "S",
+                  x_um = 5 * (1:8), y_um = 21:28, event_type = "candidate")
+images <- data.frame(image_id = "I", physical_slide_id = "S", pixel_width_um = .25,
+                     pixel_height_um = .5, width_px = 400L, height_px = 400L)
+s <- bloodspottR::bs_as_cellspec(dat, images)
+tab <- dplyr::transmute(s$cells, Point = cell_id, X = x_px, Y = y_px,
+                        Horizontal = x_px * .25, Vertical = y_px * .5)
+stopifnot(all(tab$Horizontal == dat$x_um), all(tab$Vertical == dat$y_um))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Estimate the size of spectral extracts from image metadata](../spectral-imaging/hyperannotatr-at-hsi-meta.qmd)
+- [Preserve image extent when pixel size changes](../spectral-imaging/hyperannotatr-at-pixel-size.qmd)
+- [Verify wavelength order when converting a spectral cube](../spectral-imaging/hypermodr-hm-as-hsi-cube.qmd)
+- [Retain original frame identifiers through a spectral subset](../spectral-imaging/hypermodr-hm-from-hv-block.qmd)
+- [Reconstruct elapsed time for irregularly spaced scans](../spectral-imaging/hypervideor-hv-scan-series.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

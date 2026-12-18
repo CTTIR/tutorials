@@ -1,0 +1,123 @@
+---
+title: "How a territory cap changes polygon complexity · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does extending a territory produce more pieces or just more vertices?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## Does extending a territory produce more pieces or just more vertices?
+
+Build clipped territories around a fixed set of labelled points in the same viewing window. For each cap, collect the vertex counts of returned pieces, their sum and their median. These describe the complexity of the polygon representation and the work required to draw it.
+
+## Inspect the comparison
+
+Use `phenoscapR::TerritoryTiles()` to follow the example. Look for Cap 2 and 12 in the table. These give the low and high values of Pieces, respectively 60 and 112. Select Cap 12 to see how the values line up in a single case. Its readings are Pieces 112, Vertices 666, Typical 6.
+
+Choose **Explore relationships** and put Pieces on the horizontal axis and Vertices on the vertical axis. Follow the row slider from 2 to 12. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+A ring can acquire many vertices along a short curved boundary without gaining appreciable area. Compare one high-complexity piece against its actual planar area before using vertex count as a proxy for coverage. Repeat with a translated frame and inspect edge pieces separately. Preserve the convention for repeated closing vertices if another geometry library rewrites the rings.
+
+## Separate the field from its partition
+
+Plot the complete field on equal horizontal and vertical scales before inspecting the chosen subsets. Keep the viewport fixed when changing a tuning parameter. If the partition changes, record both the objects that changed assignment and the area affected. A large region can contain only a few points. A small shift in a dense area can reassign many of them. The preferred stability measure depends on whether the scientific unit is a point or a location.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore TerritoryTiles() with phenoscapR">
+<h3>Explore TerritoryTiles() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-territorytiles/comparison.png" alt="Pieces, Vertices, Typical by Cap. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pieces, Vertices, Typical by Cap"><thead><tr><th scope="col">Cap</th><th scope="col">Pieces</th><th scope="col">Vertices</th><th scope="col">Typical</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>60</td><td>362</td><td>6</td></tr>
+<tr><th scope="row">4</th><td>68</td><td>409</td><td>6</td></tr>
+<tr><th scope="row">6</th><td>80</td><td>476</td><td>6</td></tr>
+<tr><th scope="row">8</th><td>93</td><td>553</td><td>6</td></tr>
+<tr><th scope="row">10</th><td>102</td><td>608</td><td>6</td></tr>
+<tr><th scope="row">12</th><td>112</td><td>666</td><td>6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-territorytiles/example.R" download="phenoscapr-territorytiles-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-territorytiles/observations.csv" download="phenoscapr-territorytiles-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-territorytiles/comparison.csv" download="phenoscapr-territorytiles-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-territorytiles/comparison.png" download="phenoscapr-territorytiles-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+tab <- purrr::map_dfr(c(2,4,6,8,10,12), function(r) {
+  tt <- TerritoryTiles(dat, c(50,50), 60, cap = r, label = "class")
+  vertices <- table(tt$tiles$tile)
+  data.frame(Cap = r, Pieces = length(vertices), Vertices = sum(vertices),
+             Typical = median(as.numeric(vertices)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure the largest number of vertices per returned piece on average. Compare with the median to see how much large pieces influence that value.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Vertices/x$Pieces)
+```
+
+The result from the supplied file is **6.033333**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Neighbourhood size and the balance of spatial domains](../spatial-imaging/phenoscapr-spatialdomains.qmd)
+- [Comparing class abundance across independent samples](../spatial-imaging/phenoscapr-differentialabundance.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

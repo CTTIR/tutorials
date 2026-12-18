@@ -1,0 +1,124 @@
+---
+title: "Map text matches to a local institution vocabulary · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do repeated text matches resolve to one stable local identifier?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## Do repeated text matches resolve to one stable local identifier?
+
+Use a small dictionary that maps two fictional library names to short institutional labels. The first step identifies a name in a text field. The second assigns a key in a local vocabulary. Keeping the original text, matched label and output key together makes both transformations inspectable.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_attribute_institution and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 159 records. The results table has 2 rows, identified by the institution_match column.
+
+These exercises deliberately use a small offline dictionary and fictional names. Keep the matched text separate from the key assigned to the entity. Count rows at the authorship level and again at the work level before computing any shares. An institution mentioned twice on one work can generate several matching records while representing only one distinct work.
+
+## Read the comparison
+
+North appears on 79 rows and South on forty. All matched rows for a given label resolve to a single key. The two labels receive different keys. This verifies consistency within the artificial vocabulary. An external registry would require an explicit reconciliation of names and identifiers.
+
+Records ranges from 40 to 79. Works ranges from 32 to 38. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count distinct identifiers within each matched label, then count distinct identifiers across all matched records. The first check finds inconsistent assignments for one name. The second can reveal a collision between different names. Review unmatched records separately because they may carry earlier identifiers.
+
+## Try a change
+
+Add two labels that differ only by punctuation or case. Inspect the resulting keys before joining them to a catalogue. If normalisation collapses two intended entities, supply a curated mapping that preserves their distinction. Record any changes to that mapping across versions.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-attribute-institution/comparison.png" alt="Records, IDs, Works by institution_match. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Records, IDs, Works by institution_match"><thead><tr><th scope="col">institution_match</th><th scope="col">Records</th><th scope="col">IDs</th><th scope="col">Works</th></tr></thead><tbody>
+<tr><th scope="row">North</th><td>79</td><td>1</td><td>38</td></tr>
+<tr><th scope="row">South</th><td>40</td><td>1</td><td>32</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-attribute-institution/example.R" download="scimapr-sm-attribute-institution-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-attribute-institution/observations.csv" download="scimapr-sm-attribute-institution-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-attribute-institution/comparison.csv" download="scimapr-sm-attribute-institution-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-attribute-institution/comparison.png" download="scimapr-sm-attribute-institution-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4629)
+s <- scimapR::sm_example_corpus(n_works = 40L, n_authors = 16L,
+                                n_clusters = 3L, seed = 27L)
+patterns <- list("North" = "North library", "South" = "South library")
+values <- c("North library", "South library", "Unlisted", "North library")
+s$authorships$raw_affiliation <- rep(values, length.out = nrow(s$authorships))
+m <- scimapR::sm_affiliation_match(s, patterns = patterns, email_domain_fallback = FALSE)
+dat <- m$authorships[c("work_id", "author_id", "raw_affiliation", "institution_match",
+                       "match_signal")]
+out <- scimapR::sm_attribute_institution(m, vocabulary = "custom")
+dat$Key <- out$authorships$institution_id
+matched <- dplyr::filter(dat, !is.na(institution_match))
+tab <- dplyr::summarise(dplyr::group_by(matched, institution_match),
+                          Records = dplyr::n(), IDs = dplyr::n_distinct(Key),
+                          Works = dplyr::n_distinct(work_id))
+stopifnot(all(tab$IDs == 1), dplyr::n_distinct(matched$Key) == nrow(tab))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count observed and unused evidence categories](scimapr-sm-affiliation-signals.qmd)
+- [Compare contributor links and unique works at each site](scimapr-sm-affiliation-summary.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

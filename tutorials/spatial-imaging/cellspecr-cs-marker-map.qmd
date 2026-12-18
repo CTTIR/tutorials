@@ -1,0 +1,118 @@
+---
+title: "Detect collisions when standardising measurement names · cellspecR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which original names collapse onto the same standard label?"
+categories:
+  - Spatial Image Analysis
+  - cellspecR
+  - dplyr
+---
+
+## Which original names collapse onto the same standard label?
+
+Two collaborators can use abbreviations for the same measurement. A dictionary makes these translations explicit. Before applying it to a wide table, group by the proposed destination and count the distinct original names. Several sources pointing to one target can be intentional synonyms or measurements that require separate columns.
+
+## Set up the calculation
+
+The calculation uses cellspecR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cs_marker_map and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 4 rows, identified by the to column.
+
+Build a compact correspondence table with the original text, its interpreted value and the rule that produced it. Test a valid value, a near match and an unexpected spelling. The examples deliberately use small invented labels. This makes it possible to list every changed entry and to check whether the procedure combines names that should have remained distinct.
+
+## Read the comparison
+
+Six input labels map to four targets. Area and height each have two source names. Width and length each have one. The collision column marks where a later rename could create duplicate columns. It does not resolve whether a pair represents two names for the same observation or two independently measured quantities.
+
+Inputs ranges from 1 to 2. Collision ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum the counts by target and compare the total with the number of distinct original names. Check the reverse direction as well. Each original name should have a unique destination in a given context. A context-dependent abbreviation needs a wider key than the text alone.
+
+## Try a change
+
+Add a unit column to the input dictionary. Give one of the proposed aliases a different unit. Group by both destination and unit, then decide which rows require conversion before standardisation. Store the original label and unit alongside the agreed name for future imports.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellspecr-cs-marker-map/comparison.png" alt="Inputs, Collision by to. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Inputs, Collision by to"><thead><tr><th scope="col">to</th><th scope="col">Inputs</th><th scope="col">Collision</th></tr></thead><tbody>
+<tr><th scope="row">area</th><td>2</td><td>1</td></tr>
+<tr><th scope="row">height</th><td>2</td><td>1</td></tr>
+<tr><th scope="row">length</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">width</th><td>1</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellspecr-cs-marker-map/example.R" download="cellspecr-cs-marker-map-example.R" class="no-external-icon">R script</a><a href="../../examples/cellspecr-cs-marker-map/observations.csv" download="cellspecr-cs-marker-map-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellspecr-cs-marker-map/comparison.csv" download="cellspecr-cs-marker-map-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellspecr-cs-marker-map/comparison.png" download="cellspecr-cs-marker-map-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4121)
+dat <- data.frame(Original = c("Area", "A", "Width", "Height", "H", "Length"),
+                  Target = c("area", "area", "width", "height", "height", "length"))
+key <- cellspecR::cs_marker_map(dat$Original, dat$Target)
+tab <- dplyr::summarise(dplyr::group_by(key, to),
+                        Inputs = dplyr::n_distinct(from), Collision = as.integer(Inputs > 1))
+stopifnot(sum(tab$Inputs) == nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish repeated files from separately labelled runs](cellreportr-cr-merge-rules.qmd)
+- [Recover experimental keys from a folder hierarchy](cellreportr-cr-parse-paths.qmd)
+- [Test the vocabulary used for record matching](../research-tools/scimapr-sm-match-types.qmd)
+- [cellspecR example and implementation](https://github.com/CTTIR/cellspecR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

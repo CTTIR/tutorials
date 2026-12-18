@@ -1,0 +1,135 @@
+---
+title: "A held-out group check for spectral classifiers · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we verify that repeated spectra stay together during validation?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - dplyr
+---
+
+## How can we verify that repeated spectra stay together during validation?
+
+Each of twelve units contributes six spectra. Two classes are represented within every unit. The validation procedure assigns whole units to four folds and predicts the held-out spectra. The first audit counts the number of distinct test folds associated with every unit identifier.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hs_grouped_evaluate and inspect the object passed to it before running the remaining lines. The input file contains 72 records. The results table has 12 rows, identified by the Unit column.
+
+Evaluation involves a population, a scoring rule and a decision about which observations can be reused. A high value can be entirely consistent with an overly easy evaluation. Identify the unit that will be new at prediction time and keep all observations from that unit together. When selecting a threshold or preparing features, save a record of the data used to make each choice. A later evaluation can then distinguish model development from assessment on fresh observations.
+
+## Read the comparison
+
+An accuracy of five sixths reflects one incorrect prediction in a unit with six spectra. A single additional error changes the score by about seventeen percentage points. The errors in two units can be quite different even when both were held out in the same fold. Inspect these counts before quoting a pooled result.
+
+Accuracy ranges from 0.5 to 1. Errors ranges from 0 to 3. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent summary recomputes accuracy from the stored class labels and predictions. It also checks the fold assigned to every unit. A successful result verifies bookkeeping. It cannot establish that the classification method generalises beyond this simulated setting. For a model comparison, reuse the same splits and reserve the final assessment for untouched units.
+
+## Try a change
+
+Increase the number of repeated spectra for just one unit and compare the pooled fraction correct with the equally weighted average of the twelve unit scores. Describe the type of future observation each one represents. Keep data-dependent transformations within the training portion of each split.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-grouped-evaluate/comparison.png" alt="Fold, Accuracy, Errors by Unit. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Fold, Accuracy, Errors by Unit"><thead><tr><th scope="col">Unit</th><th scope="col">Fold</th><th scope="col">Accuracy</th><th scope="col">Errors</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>0.8333333</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>2</td><td>0.5</td><td>3</td></tr>
+<tr><th scope="row">6</th><td>3</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>3</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>1</td><td>0.6666667</td><td>2</td></tr>
+<tr><th scope="row">9</th><td>1</td><td>0.8333333</td><td>1</td></tr>
+<tr><th scope="row">10</th><td>4</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">11</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">12</th><td>4</td><td>0.6666667</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-grouped-evaluate/example.R" download="hyperspectr-hs-grouped-evaluate-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-grouped-evaluate/observations.csv" download="hyperspectr-hs-grouped-evaluate-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-grouped-evaluate/comparison.csv" download="hyperspectr-hs-grouped-evaluate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-grouped-evaluate/comparison.png" download="hyperspectr-hs-grouped-evaluate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4311)
+dat <- expand.grid(repeat_id=1:6,unit=1:12)
+dat$class <- ifelse(dat$repeat_id<=3,"A","B")
+wave <- seq(450,700,length.out=16)
+spectra <- outer(as.numeric(dat$class=="B"),sin(wave/45))+
+  matrix(rnorm(nrow(dat)*length(wave),sd=.95),nrow(dat))
+dat <- data.frame(dat,spectra)
+out <- hyperspectR::hs_grouped_evaluate(spectra,wave,dat$class,dat$unit,
+  n_folds=4,method="svm",seed=52L,bootstrap=100L)
+z <- out$predictions
+check <- dplyr::summarise(dplyr::group_by(z,group),
+  folds=dplyr::n_distinct(fold),value=mean(observed==predicted))
+v <- out$group_metrics
+stopifnot(all(check$folds==1),
+          max(abs(v$accuracy-check$value[match(v$group,check$group)]))<1e-8)
+tab <- data.frame(Unit=v$group,Fold=z$fold[match(v$group,z$group)],
+                  Accuracy=v$accuracy,Errors=v$n*(1-v$accuracy))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Why the apparent area under a fitted ROC curve can be optimistic](../classification-metrics/cellreportr-cr-auc.qmd)
+- [A threshold sweep with a confusion matrix at every step](../classification-metrics/cellreportr-cr-confusion-matrix.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

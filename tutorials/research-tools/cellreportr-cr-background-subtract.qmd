@@ -1,0 +1,124 @@
+---
+title: "Background subtraction and the pile-up at zero · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a higher background quantile reshape a signal distribution?"
+categories:
+  - "Research Tools in R"
+  - cellreportR
+  - purrr
+---
+
+## How does a higher background quantile reshape a signal distribution?
+
+The simulated experiment contains repeated measurements in each well. Apply a sequence of background quantiles to the same marker and retain the corrected measurements. The median records a change in location. The zero fraction reveals how many corrected values sit on the lower boundary.
+
+## Inspect the comparison
+
+Use `cellreportR::cr_background_subtract()` to follow the example. Look for Percent 30 and 0 in the table. These give the low and high values of Median, respectively 211.4427 and 691.8889. Select Percent 15 to see how the values line up in a single case. Its readings are Median 417.3004, ZeroShare 0.1653799, Spread 1097.272.
+
+Open **Explore relationships** and select ZeroShare vertically. Switch the horizontal choice between row number and Median. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Subtracting a constant alone preserves every pairwise difference. Clipping a negative result to zero destroys that property. Compare the interquartile range across the sweep and look for the stage at which the lower quartile reaches zero. Inspect the distribution by well before pooling. A well with many observations can dominate a pooled summary even though the number of independent units has barely changed.
+
+## Respect the experimental unit
+
+Summarising all measurements first weights wells according to how many observations they contribute. A mean of well means gives each well the same weight. As a sensitivity exercise, duplicate the observations of a single well under fresh row identifiers and compare both summaries. The number of independent wells remains fixed. For uncertainty calculations preserve the unit at which conditions were assigned and retain the record of which measurements came from it.
+
+## Reproduce the result in R
+
+The extract has 2,461 rows and 11 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_background_subtract() with cellreportR">
+<h3>Explore cr_background_subtract() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-background-subtract/comparison.png" alt="Median, ZeroShare, Spread by Percent. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Median, ZeroShare, Spread by Percent"><thead><tr><th scope="col">Percent</th><th scope="col">Median</th><th scope="col">ZeroShare</th><th scope="col">Spread</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>691.8889</td><td>0.03900853</td><td>1512.21</td></tr>
+<tr><th scope="row">5</th><td>571.4689</td><td>0.07151564</td><td>1305.988</td></tr>
+<tr><th scope="row">10</th><td>494.1647</td><td>0.1182446</td><td>1189.532</td></tr>
+<tr><th scope="row">15</th><td>417.3004</td><td>0.1653799</td><td>1097.272</td></tr>
+<tr><th scope="row">20</th><td>334.67</td><td>0.2161723</td><td>1022.812</td></tr>
+<tr><th scope="row">25</th><td>276.6357</td><td>0.2653393</td><td>946.9787</td></tr>
+<tr><th scope="row">30</th><td>211.4427</td><td>0.3092239</td><td>843.684</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-background-subtract/example.R" download="cellreportr-cr-background-subtract-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-background-subtract/observations.csv" download="cellreportr-cr-background-subtract-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-background-subtract/comparison.csv" download="cellreportr-cr-background-subtract-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-background-subtract/comparison.png" download="cellreportr-cr-background-subtract-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+e <- cr_example_experiment(seed = 2026, n_cells_per_well = 25)
+dat <- merge(e$cells[c("cell_id","well","marker_1")], e$design, by = "well")
+tab <- purrr::map_dfr(seq(0, .30, .05), function(q) {
+  result <- cr_background_subtract(e, "marker_1", q = q)
+  adjusted <- result$cells$marker_1
+  data.frame(Percent = round(100*q), Median = median(adjusted),
+             ZeroShare = mean(adjusted == 0), Spread = IQR(adjusted))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure how many percentage points the largest zero fraction adds over the smallest. The initial setting can already include some zeroes.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*diff(range(x$ZeroShare))
+```
+
+The result from the supplied file is **27.02154**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Choosing an offset for fold change](../research-tools/cellreportr-cr-fold-change.qmd)
+- [Checking a batch correction with planted offsets](../research-tools/cellreportr-cr-correct-batch.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)

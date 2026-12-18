@@ -1,0 +1,124 @@
+---
+title: "A width ratio with unequal pixel spacing · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When can the ratio of two pixel counts be interpreted as a distance ratio?"
+categories:
+  - DICOM Imaging
+  - tbimagR
+  - units
+---
+
+## When can the ratio of two pixel counts be interpreted as a distance ratio?
+
+A vertical span covers twelve row steps and a horizontal reference covers eighty column steps. The row pitch varies between images. Column pitch stays at 0.8 millimetres. Converting both lengths to millimetres before forming the ratio leaves a dimensionless number whose interpretation survives a change of measurement units.
+
+## Set up the calculation
+
+The calculation uses tbimagR with units. Start with the supplied R script in an empty working directory. Find the call to compute_bicaudate_index and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 9 rows, identified by the Spacing column.
+
+The two components of a ratio carry more information than their quotient. Store them together and retain their original units. If repeated measurements are available, calculate the ratio for each matched pair and compare the average of those ratios with the ratio of the two averages. The second operation weights pairs in proportion to their denominators. A difference between the two answers can be meaningful even when the arithmetic in both calculations is correct.
+
+## Read the comparison
+
+The raw pixel ratio is 0.15 in every row. At a row pitch of 0.4 millimetres it overstates the physical ratio by a factor of two. At 1.2 millimetres it understates the ratio. The crossing at 0.8 provides a useful positive control for a square grid.
+
+Physical ranges from 0.075 to 0.225. Error ranges from -0.075 to 0.075. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The separate units calculation forms a physical length for each direction before cancellation. It is intentionally transparent about which spacing multiplies which count. Recording whether counts represent intervals or inclusive pixel indices matters as much as the spacing. The distance between the first and last centre of twelve pixels spans eleven steps.
+
+## Try a change
+
+Transpose the array and exchange the spacing components while preserving the original physical directions. Then transpose only the array. Compare the two outcomes. A ratio of parallel spans acquired along one axis would respond differently, because both lengths would share a single calibration factor.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-compute-bicaudate-index/comparison.png" alt="Physical, Pixel, Error by Spacing. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Physical, Pixel, Error by Spacing"><thead><tr><th scope="col">Spacing</th><th scope="col">Physical</th><th scope="col">Pixel</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">0.4</th><td>0.075</td><td>0.15</td><td>0.075</td></tr>
+<tr><th scope="row">0.5</th><td>0.09375</td><td>0.15</td><td>0.05625</td></tr>
+<tr><th scope="row">0.6</th><td>0.1125</td><td>0.15</td><td>0.0375</td></tr>
+<tr><th scope="row">0.7</th><td>0.13125</td><td>0.15</td><td>0.01875</td></tr>
+<tr><th scope="row">0.8</th><td>0.15</td><td>0.15</td><td>-2.775558e-17</td></tr>
+<tr><th scope="row">0.9</th><td>0.16875</td><td>0.15</td><td>-0.01875</td></tr>
+<tr><th scope="row">1</th><td>0.1875</td><td>0.15</td><td>-0.0375</td></tr>
+<tr><th scope="row">1.1</th><td>0.20625</td><td>0.15</td><td>-0.05625</td></tr>
+<tr><th scope="row">1.2</th><td>0.225</td><td>0.15</td><td>-0.075</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-compute-bicaudate-index/example.R" download="tbimagr-compute-bicaudate-index-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-compute-bicaudate-index/observations.csv" download="tbimagr-compute-bicaudate-index-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tbimagr-compute-bicaudate-index/comparison.csv" download="tbimagr-compute-bicaudate-index-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-compute-bicaudate-index/comparison.png" download="tbimagr-compute-bicaudate-index-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4754)
+dat <- data.frame(row_mm=seq(.4,1.2,.1),col_mm=rep(.8,9),rows=12,cols=80)
+span <- units::set_units(dat$rows*dat$row_mm,mm)
+base <- units::set_units(dat$cols*dat$col_mm,mm)
+ratio <- tbimagR::compute_bicaudate_index(as.numeric(span),as.numeric(base))
+naive <- dat$rows/dat$cols
+stopifnot(max(abs(as.numeric(span/base)-ratio))<1e-10)
+tab <- data.frame(Spacing=dat$row_mm,Physical=ratio,
+                  Pixel=naive,Error=naive-ratio)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A reference ratio under additive and proportional error](vascimagr-api-index.qmd)
+- [Rounding the endpoints of a normalised distance](tbimagr-compute-evans-index.qmd)
+- [tbimagR example and implementation](https://github.com/CTTIR/tbimagR)
+- [units documentation and references](https://cran.r-project.org/package=units)

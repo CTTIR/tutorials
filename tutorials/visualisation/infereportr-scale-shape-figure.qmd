@@ -1,0 +1,123 @@
+---
+title: "Distinct plotting shapes after scale training · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Will a group keep the intended marker when a plot is built?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## Will a group keep the intended marker when a plot is built?
+
+Six groups are assigned six plotting symbols. The code creates a scatterplot and inspects the trained point layer, where each observation has a concrete shape code. This check reaches beyond the list of requested symbols. It observes the mapping after the graphical scale has processed the data.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to scale_shape_figure and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 24 records. The results table has 6 rows, identified by the Group column.
+
+A visual check should include the encoded data and the final appearance. Ask a reader to identify a particular observation, state its group and describe the relevant comparison. Record any hesitation and inspect the corresponding legend, scale and label. Repeat once in a reduced format or in monochrome. A successful numerical check on a built plot can establish that a layer exists while leaving unanswered whether a reader can use it accurately.
+
+## Read the comparison
+
+The Glyph column contains identifiers for plotting symbols. Its values have no meaningful ordering by magnitude. Read it alongside the group letters, then inspect the figure itself. The Count and Centre columns summarise the data attached to each symbol and can help identify a label swap.
+
+Count remains at 4. Centre ranges from -0.4734 to 0.7216. Select a row in the chart to read the values together. The panel for the symbol code should be read as a lookup table. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The verification compares every point with the code implied by its group letter. It assumes that the built point layer retains input order. For a summary layer that aggregates observations, carry a key through the transformation and join on that key. A shape check by row index would be unreliable after aggregation.
+
+## Try a change
+
+Remove the first group and retrain the scale. Compare an unnamed vector of shape codes with a vector named by group. Repeat with a different factor order. Record a mapping that keeps the same category recognisable across several panels and a monochrome printout.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-scale-shape-figure/comparison.png" alt="Glyph, Count, Centre by Group. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Glyph, Count, Centre by Group"><thead><tr><th scope="col">Group</th><th scope="col">Glyph</th><th scope="col">Count</th><th scope="col">Centre</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1</td><td>4</td><td>-0.4448921</td></tr>
+<tr><th scope="row">B</th><td>2</td><td>4</td><td>-0.4733974</td></tr>
+<tr><th scope="row">C</th><td>0</td><td>4</td><td>0.3528301</td></tr>
+<tr><th scope="row">D</th><td>5</td><td>4</td><td>-0.3506937</td></tr>
+<tr><th scope="row">E</th><td>6</td><td>4</td><td>0.02179798</td></tr>
+<tr><th scope="row">F</th><td>3</td><td>4</td><td>0.7215972</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-scale-shape-figure/example.R" download="infereportr-scale-shape-figure-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-scale-shape-figure/observations.csv" download="infereportr-scale-shape-figure-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-scale-shape-figure/comparison.csv" download="infereportr-scale-shape-figure-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-scale-shape-figure/comparison.png" download="infereportr-scale-shape-figure-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4415)
+dat <- data.frame(category=rep(LETTERS[1:6],each=4),x=rep(1:4,6),y=rnorm(24))
+codes <- c(1L,2L,0L,5L,6L,3L)
+p <- ggplot2::ggplot(dat,ggplot2::aes(x,y,shape=category))+
+  ggplot2::geom_point(size=3)+infereportR::scale_shape_figure(values=codes)
+print(p)
+layer <- ggplot2::ggplot_build(p)$data[[1]]
+idx <- match(dat$category,LETTERS[1:6])
+stopifnot(all(layer$shape==codes[idx]))
+tab <- data.frame(Group=LETTERS[1:6],Glyph=layer$shape[match(1:6,idx)],
+                  Count=as.numeric(table(idx)),Centre=as.numeric(tapply(dat$y,idx,mean)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check a figure for paper and projection](infereportr-check-figure.qmd)
+- [Sparklines and the danger of a missing time point](infereportr-figure-sparklines.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

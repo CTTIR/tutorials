@@ -1,0 +1,127 @@
+---
+title: "When zeros change the apparent symmetry of a sensor map · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Is an empty sensor a zero reading or outside the active region?"
+categories:
+  - Research Tools in R
+  - pressR
+  - matrixStats
+---
+
+## Is an empty sensor a zero reading or outside the active region?
+
+All eight sensors on the right receive the same signal. The experiment progressively activates the eight sensors on the left. Active sites have equal amplitudes on both sides. A difference in the full-grid averages therefore measures the changing occupied fraction, with no change in the intensity of an active site.
+
+## Set up the calculation
+
+The calculation uses pressR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to pr_calc_symmetry_map and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 8 rows, identified by the Active column.
+
+A working sensor with a recorded zero is different from a location that was never sampled. Keep an availability map separate from the observed values. When a comparison is restricted to loaded positions, report how many positions remain in each region and how that count changes with time. A map with only a few active sites can produce the same scalar as a fully occupied grid even though the spatial evidence behind the result differs.
+
+## Read the comparison
+
+Starting with one active sensor on the left gives a full-grid mean of 0.375 against 3 on the right. Restricting the averages to loaded sensors removes that difference entirely. Both definitions agree when all sites are active. A symmetry plot should say which sites were eligible to contribute.
+
+Left ranges from 0.375 to 3. Loaded remains at 0. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference first averages over time at each of the eight left sensors and then averages these sensor means. Identical recording lengths make the two stages easy to verify. If individual positions are unavailable for part of a recording, specify how those gaps affect the spatial weights before using the same calculation.
+
+## Try a change
+
+Move the active group to a different part of the left half and retain the same number of active sites. The aggregate output may be unchanged. Compare a spatial map and a scalar summary to identify which interpretation requires the original sensor coordinates.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-symmetry-map/comparison.png" alt="Left, Right, Full, Loaded by Active. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Left, Right, Full, Loaded by Active"><thead><tr><th scope="col">Active</th><th scope="col">Left</th><th scope="col">Right</th><th scope="col">Full</th><th scope="col">Loaded</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.375</td><td>3</td><td>-155.5556</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.75</td><td>3</td><td>-120</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>1.125</td><td>3</td><td>-90.90909</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>1.5</td><td>3</td><td>-66.66667</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>1.875</td><td>3</td><td>-46.15385</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>2.25</td><td>3</td><td>-28.57143</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>2.625</td><td>3</td><td>-13.33333</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>3</td><td>3</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-symmetry-map/example.R" download="pressr-pr-calc-symmetry-map-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-symmetry-map/observations.csv" download="pressr-pr-calc-symmetry-map-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-symmetry-map/comparison.csv" download="pressr-pr-calc-symmetry-map-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-symmetry-map/comparison.png" download="pressr-pr-calc-symmetry-map-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4563)
+lay <- pressR::pr_layout_from_index_map(matrix(1:16,4,4))
+dat <- data.frame(t=0:5,signal=c(1,3,4,6,3,1))
+tab <- purrr::map_dfr(1:8,function(k) {
+  p <- outer(dat$signal,c(as.numeric(1:8<=k),rep(1,8)))
+  x <- pressR::pr_trial(p,dat$t,lay)
+  a <- pressR::pr_calc_symmetry_map(x,denominator="grid")
+  b <- pressR::pr_calc_symmetry_map(x,denominator="loaded")
+  ref <- mean(matrixStats::colMeans2(p,cols=1:8))
+  stopifnot(abs(ref-a$left_value)<1e-8)
+  data.frame(Active=k,Left=a$left_value,Right=a$right_value,
+             Full=a$asymmetry_pct,Loaded=b$asymmetry_pct)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Concentration indices and the size of the active grid](pressr-pr-calc-pci.qmd)
+- [Orientation and sign in a bilateral symmetry index](pressr-pr-calc-symmetry-index.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

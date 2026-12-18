@@ -1,0 +1,122 @@
+---
+title: "Explore minimum support and missingness together · gatekeepR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a large batch still have too many unavailable measurements?"
+categories:
+  - Spatial Image Analysis
+  - gatekeepR
+  - dplyr
+---
+
+## Can a large batch still have too many unavailable measurements?
+
+Create six batches with different total sizes and missing counts. Use a minimum of twenty observed values and a maximum missing fraction of one fifth as illustrative settings. Build a support configuration and extract those two settings to evaluate the conditions separately in a transparent table.
+
+## Set up the calculation
+
+The calculation uses gatekeepR with dplyr. Start with the supplied R script in an empty working directory. Find the call to gk_min_support and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Batch column.
+
+Follow the records from the original list through each step of the decision. A measurement can be present or missing, a reviewed item can receive an unfavourable rating and an item can still await review. Keep those states in separate fields. A report that collapses them all into one negative category can change when additional reviews arrive even if every observed measurement stays fixed.
+
+## Read the comparison
+
+Batch A has complete data but falls one observation short. Batch C lies exactly on the missingness boundary and meets both conditions. Batch F contains forty observed values yet one third of the original batch is missing. A minimum count and a maximum missing fraction answer distinct questions.
+
+Available ranges from 19 to 42. Within ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check equality on both boundaries before extending the rule to a larger set. The example constructs a configuration and evaluates two of its fields explicitly. Other criteria in a complete analysis, including variation in the measured signal, require their own checks. Passing these two indicators alone cannot certify a batch.
+
+## Try a change
+
+Add ten observed values to every batch while keeping the missing count fixed. Predict which indicators will change. Repeat with ten missing values instead. The observed count will stay the same in the second experiment while the missing fraction increases. Compare the effects around the boundary.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gatekeepr-gk-min-support/comparison.png" alt="Available, Fraction, Enough, Within by Batch. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Available, Fraction, Enough, Within by Batch"><thead><tr><th scope="col">Batch</th><th scope="col">Available</th><th scope="col">Fraction</th><th scope="col">Enough</th><th scope="col">Within</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>19</td><td>0</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">B</th><td>20</td><td>0</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">C</th><td>24</td><td>0.2</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">D</th><td>31</td><td>0.225</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">E</th><td>42</td><td>0.16</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">F</th><td>40</td><td>0.3333333</td><td>1</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gatekeepr-gk-min-support/example.R" download="gatekeepr-gk-min-support-example.R" class="no-external-icon">R script</a><a href="../../examples/gatekeepr-gk-min-support/observations.csv" download="gatekeepr-gk-min-support-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gatekeepr-gk-min-support/comparison.csv" download="gatekeepr-gk-min-support-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gatekeepr-gk-min-support/comparison.png" download="gatekeepr-gk-min-support-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4208)
+dat <- data.frame(Batch = LETTERS[1:6], Total = c(19, 20, 30, 40, 50, 60),
+                  Missing = c(0, 0, 6, 9, 8, 20))
+rule <- gatekeepR::gk_min_support(min_cells = 20L, max_unavailable = .2)
+tab <- dplyr::transmute(dat, Batch, Available = Total - Missing,
+                        Fraction = Missing / Total,
+                        Enough = as.integer(Available >= rule$min_cells),
+                        Within = as.integer(Fraction <= rule$max_unavailable))
+stopifnot(tab$Enough[1] == 0, tab$Enough[2] == 1, tab$Within[3] == 1)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep pending image reviews visible in a quality summary](../dicom-imaging/tbimagr-apply-qc.qmd)
+- [Preserve ordinal categories when counting image artefacts](../dicom-imaging/tbimagr-classify-artifact.qmd)
+- [Keep unknown measurements distinct from negative calls](gatekeepr-gk-fixed-state-diagnostics.qmd)
+- [gatekeepR example and implementation](https://github.com/CTTIR/gatekeepR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

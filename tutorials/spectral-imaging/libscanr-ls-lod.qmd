@@ -1,0 +1,123 @@
+---
+title: "Derive a detection limit from residual variation · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do residual variation and calibration slope enter a detection limit?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - broom
+---
+
+## How do residual variation and calibration slope enter a detection limit?
+
+Fit the example calibration and inspect the response-scale regression. Its slope converts a change in the input quantity to a change in expected response. Divide a multiple of the response noise by the absolute slope to express a limit on the input scale. Here the implementation uses three residual standard deviations.
+
+## Set up the calculation
+
+The calculation uses libscanR with broom. Start with the supplied R script in an empty working directory. Find the call to ls_lod and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 27 records. The results table has 5 rows, identified by the NoiseFactor column.
+
+An apparent peak is described by its position, intensity and surrounding noise. A tolerance in wavelength units controls which references are considered plausible matches. A response calibration converts a measured signal to an input quantity. Record the two units separately and avoid treating agreement in wavelength as evidence that an intensity estimate is reliable.
+
+## Read the comparison
+
+At the fitted residual scale the calculation gives approximately 3,361 in the example's input units. Halving the assumed noise halves that value. Increasing the assumed noise by half increases the result in the same proportion. These are sensitivity scenarios at one fixed slope. The alternative rows have not been fitted to new data.
+
+ResidualSD ranges from 0.60166 to 1.805. Baseline remains at 3361.1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Use broom to extract the residual standard deviation independently from the response model. Compare three times that value divided by the absolute fitted slope with the package result. A nearly flat slope would make this conversion unstable. Treat this exercise as a check of the calculation on the supplied data.
+
+## Try a change
+
+Plot the residuals against the fitted response. If the spread changes markedly, examine what a common residual standard deviation represents near the low end of the range. Repeat the sensitivity table using a separately estimated local noise scale and document its origin.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-lod/comparison.png" alt="ResidualSD, ScenarioLimit, Baseline by NoiseFactor. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="ResidualSD, ScenarioLimit, Baseline by NoiseFactor"><thead><tr><th scope="col">NoiseFactor</th><th scope="col">ResidualSD</th><th scope="col">ScenarioLimit</th><th scope="col">Baseline</th></tr></thead><tbody>
+<tr><th scope="row">0.5</th><td>0.6016566</td><td>1680.531</td><td>3361.061</td></tr>
+<tr><th scope="row">0.75</th><td>0.902485</td><td>2520.796</td><td>3361.061</td></tr>
+<tr><th scope="row">1</th><td>1.203313</td><td>3361.061</td><td>3361.061</td></tr>
+<tr><th scope="row">1.25</th><td>1.504142</td><td>4201.327</td><td>3361.061</td></tr>
+<tr><th scope="row">1.5</th><td>1.80497</td><td>5041.592</td><td>3361.061</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-lod/example.R" download="libscanr-ls-lod-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-lod/observations.csv" download="libscanr-ls-lod-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-lod/comparison.csv" download="libscanr-ls-lod-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-lod/comparison.png" download="libscanr-ls-lod-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4443)
+ds <- libscanR::ls_example_data("calibration")
+x <- ds$sample_info$concentration
+fit <- libscanR::ls_calibrate(ds, "Ca", 393.37, x, verbose = FALSE)
+reported <- libscanR::ls_lod(fit)
+m <- fit$response_model
+dat <- data.frame(Concentration = x, Fitted = fitted(m), Residual = residuals(m))
+slope <- unname(coef(m)[["concentration"]])
+sigma <- broom::glance(m)$sigma
+stopifnot(abs(reported - 3 * sigma / abs(slope)) < 1e-8)
+scales <- c(.5, .75, 1, 1.25, 1.5)
+tab <- data.frame(NoiseFactor = scales, ResidualSD = scales * sigma,
+                  ScenarioLimit = 3 * scales * sigma / abs(slope), Baseline = reported)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count competing matches around a spectral peak](libscanr-ls-identify-peaks.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [broom documentation and references](https://cran.r-project.org/package=broom)

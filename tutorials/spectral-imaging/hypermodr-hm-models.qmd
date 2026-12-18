@@ -1,0 +1,128 @@
+---
+title: "Count model choices without counting a shared entry twice · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many distinct model identifiers are available for a task?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - purrr
+---
+
+## How many distinct model identifiers are available for a task?
+
+A model registry can contain several entries with the same model identifier and entries that support more than one task. Expand each entry to one row per supported task and retain its candidate backend. Query the registry for each task separately. Compare the number of returned entries with the number of distinct identifiers.
+
+## Set up the calculation
+
+The calculation uses hypermodR with purrr. Start with the supplied R script in an empty working directory. Find the call to hm_models and inspect the object passed to it before running the remaining lines. The input file contains 95 records. The results table has 12 rows, identified by the Task column.
+
+A workflow inventory can describe a package interface, a catalogue entry or an individual processing result. Record which of those units is being counted. The examples describe the installed versions used for the published comparison. Availability, catalogue size and reuse of previous outputs may differ on another installation. The script shows which local objects the counts came from.
+
+## Read the comparison
+
+The classification query returns 28 entries and 23 distinct model identifiers in this version. Reconstruction has sixteen entries and fourteen distinct identifiers. Regression has seventeen under both counts. Reporting the number of entries as the number of different modelling ideas would obscure these differences. Inspect the corresponding backend entries before combining rows.
+
+Listed ranges from 1 to 28. Direct ranges from 1 to 28. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum the rows assigned to each task in the expanded catalogue and compare with the task-specific query. The number of distinct identifiers cannot exceed the number of returned entries. Neither count evaluates predictive performance. The exercise inspects the registry without fitting any models.
+
+## Try a change
+
+Count distinct pairs of model identifier and backend within each task. Compare those counts with the identifier-only result. Then repeat using the option that excludes unavailable entries. The latter depends on the local installation and should carry an environment description when published.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-models/comparison.png" alt="Listed, Distinct, Direct by Task. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Listed, Distinct, Direct by Task"><thead><tr><th scope="col">Task</th><th scope="col">Listed</th><th scope="col">Distinct</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">anomaly</th><td>3</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">auxiliary_explanation</th><td>6</td><td>6</td><td>6</td></tr>
+<tr><th scope="row">classification</th><td>28</td><td>23</td><td>28</td></tr>
+<tr><th scope="row">clustering</th><td>3</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">embedding</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">ordinal</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">reconstruction</th><td>16</td><td>14</td><td>16</td></tr>
+<tr><th scope="row">regression</th><td>17</td><td>17</td><td>17</td></tr>
+<tr><th scope="row">segmentation</th><td>8</td><td>8</td><td>8</td></tr>
+<tr><th scope="row">survival</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">temporal</th><td>7</td><td>7</td><td>7</td></tr>
+<tr><th scope="row">unmixing</th><td>4</td><td>4</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-models/example.R" download="hypermodr-hm-models-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-models/observations.csv" download="hypermodr-hm-models-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-models/comparison.csv" download="hypermodr-hm-models-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-models/comparison.png" download="hypermodr-hm-models-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4280)
+all <- hypermodR::hm_models()
+dat <- purrr::map_dfr(all, function(x) data.frame(Model = x$model_id, Task = x$tasks, Backend = paste(x$candidate_backend, collapse = "+")))
+tab <- purrr::map_dfr(sort(unique(dat$Task)), function(task) {
+  choices <- hypermodR::hm_models(task = task)
+  keys <- vapply(choices, function(x) x$model_id, character(1))
+  data.frame(Task = task, Listed = length(keys), Distinct = length(unique(keys)),
+             Direct = sum(dat$Task == task))
+})
+stopifnot(all(tab$Distinct <= tab$Listed), all(tab$Direct == tab$Listed))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check which parts of a spectral workflow are locally available](hyperloom-hyperloom-preflight.qmd)
+- [Track which spectral summaries are reused on a second pass](hyperspectr-hs-batch.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,6 +1,7 @@
 ---
 title: Chi-Squared Test of Independence
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Testing association between two categorical variables via observed vs. expected counts under independence
 categories:
   - Inferential Statistics
@@ -30,7 +31,7 @@ $$\chi^2 = \sum_{i, j} \frac{(O_{ij} - E_{ij})^2}{E_{ij}} \sim \chi^2_{(r-1)(c-1
 
 Effect sizes:
 
-- 2x2: Phi $\phi = \sqrt{\chi^2 / n}$, equivalent to the Matthews correlation.
+- 2x2: Phi $\phi = \sqrt{\chi^2 / n}$, the magnitude of the signed Matthews correlation when the uncorrected statistic is used.
 - $r \times c$: Cramer's $V = \sqrt{\chi^2 / [n \min(r - 1, c - 1)]}$; range $[0, 1]$.
 - Thresholds: 0.10 / 0.30 / 0.50 for small / medium / large.
 
@@ -42,7 +43,6 @@ Effect sizes:
 ## R Implementation
 
 ```r
-library(vcd); library(effectsize)
 
 tab <- matrix(c(42, 38, 65,
                 28, 55, 50,
@@ -56,30 +56,112 @@ chi
 chi$expected
 chi$stdres     # standardised residuals
 
-# Effect sizes
-cramers_v(tab)
-assocstats(tab)
+# Uncorrected Cramer's V and mosaic plot
+sqrt(unname(chi$statistic) / (sum(tab) * min(dim(tab) - 1)))
+mosaicplot(tab, shade = TRUE)
 
-# Mosaic plot of residuals
-mosaic(tab, shade = TRUE, legend = TRUE)
 ```
 
 ## Output & Results
 
-```
-        Pearson's Chi-squared test
-X-squared = 8.92, df = 4, p-value = 0.063
-
-Cramer's V | 95% CI
------------------------
-0.128      | [0.00, 0.21]
-```
-
-Borderline rejection at $\alpha = 0.05$. Small effect by Cramer's V. Standardised residuals identify which cells drive the pattern.
+The table contains 368 observations. The uncorrected Pearson statistic is 8.368 on four degrees of freedom, with p = 0.0790. The unadjusted Cramer’s V is 0.107. The most negative standardised residual, about minus 2.53, occurs in row I at site B.
 
 ## Interpretation
 
-"Stage and site were not significantly associated ($\chi^2(4) = 8.92$, p = 0.063, Cramer's V = 0.13)." Report counts and row/column percentages alongside the test.
+At a prespecified five percent level, the data do not provide enough evidence to reject independence. This is compatible with a range of small associations. Give the observed cell counts and row percentages so the differences can be judged on the original scale.
+
+For the first cell, the row total is 145, the column total is 88 and the grand total is 368. Independence therefore predicts about 34.7 observations, compared with 42 observed. The difference is only one part of the statistic. Calculate the same quantity for every cell before deciding which pattern deserves attention. In particular, the first row contains fewer observations at site B than expected. Exploratory residuals can suggest questions for a new sample. Treating the largest residual as a prespecified comparison would overstate the evidence.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/chi-squared-independence/comparison.png" alt="Count, Share by Cell. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by Cell"><thead><tr><th scope="col">Cell</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">Group1/A</th><td>30</td><td>0.15</td></tr>
+<tr><th scope="row">Group2/A</th><td>45</td><td>0.225</td></tr>
+<tr><th scope="row">Group1/B</th><td>40</td><td>0.2</td></tr>
+<tr><th scope="row">Group2/B</th><td>35</td><td>0.175</td></tr>
+<tr><th scope="row">Group1/C</th><td>30</td><td>0.15</td></tr>
+<tr><th scope="row">Group2/C</th><td>20</td><td>0.1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/chi-squared-independence/example.R" download="chi-squared-independence-example.R" class="no-external-icon">R script</a><a href="../../examples/chi-squared-independence/observations.csv" download="chi-squared-independence-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/chi-squared-independence/comparison.csv" download="chi-squared-independence-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/chi-squared-independence/comparison.png" download="chi-squared-independence-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "chisq_independence_rxc"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(counts = structure(c(30, 45, 40, 35, 30, 20), dim = 2:3, dimnames = list(
+    c("Group1", "Group2"), c("A", "B", "C"))))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+counts <- inputs[[1]]
+dat <- as.data.frame(as.table(counts))
+tab <- data.frame(Cell = paste(dat[[1]], dat[[2]], sep = "/"),
+                  Count = dat$Freq, Share = dat$Freq / sum(dat$Freq))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(chisq.test(inputs$counts, correct = FALSE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

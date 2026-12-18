@@ -1,0 +1,124 @@
+---
+title: "Converting voxel indices to millimetres · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why is the first voxel centre at zero when R indices start at one?"
+categories:
+  - "DICOM Imaging"
+  - tbimagR
+  - purrr
+---
+
+## Why is the first voxel centre at zero when R indices start at one?
+
+Create an image with half-millimetre spacing in the first two directions and five millimetres between slices. With the default origin, subtract one from each index before applying its spacing. Traverse eight columns of the second slice while holding the row fixed.
+
+## Inspect the comparison
+
+Use `tbimagR::voxel_to_world()` to follow the example. Zmm stays at 5 to the displayed precision across all 8 rows. Xmm ranges from 0 to 3.5. The first rows attaining those limits have Index values 1 and 8, respectively.
+
+Use **Show changes** to subtract the values for Index 1 from every row. At 8 the change in Zmm is 0, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The horizontal coordinate increases by half a millimetre at each step. The slice coordinate stays at five. Compare the distance between two consecutive columns with that between two consecutive slices. The ratio is ten even though both changes are one index step. A rotated affine mixes the coordinate directions, so using spacing alone would fail for that image.
+
+## Three pieces of image geometry
+
+Separate the position of the first sample, the spacing between samples and the direction of each axis. A homogeneous coordinate transform combines all three. Its translation acts on locations while its linear part acts on displacement vectors. Apply the transform to two adjacent centres and subtract the results. The difference should reproduce a column of the linear part. The check is useful even for a one-slice image.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `col`, `row`, `slice`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore voxel_to_world() with tbimagR">
+<h3>Explore voxel_to_world() with tbimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-voxel-to-world/comparison.png" alt="Xmm, Zmm by Index. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Xmm, Zmm by Index"><thead><tr><th scope="col">Index</th><th scope="col">Xmm</th><th scope="col">Zmm</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>5</td></tr>
+<tr><th scope="row">2</th><td>0.5</td><td>5</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>5</td></tr>
+<tr><th scope="row">4</th><td>1.5</td><td>5</td></tr>
+<tr><th scope="row">5</th><td>2</td><td>5</td></tr>
+<tr><th scope="row">6</th><td>2.5</td><td>5</td></tr>
+<tr><th scope="row">7</th><td>3</td><td>5</td></tr>
+<tr><th scope="row">8</th><td>3.5</td><td>5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-voxel-to-world/example.R" download="tbimagr-voxel-to-world-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-voxel-to-world/observations.csv" download="tbimagr-voxel-to-world-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/tbimagr-voxel-to-world/comparison.csv" download="tbimagr-voxel-to-world-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-voxel-to-world/comparison.png" download="tbimagr-voxel-to-world-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(tbimagR)
+set.seed(2026)
+img <- as_tbi_image(array(0, c(10, 10, 4)), pixdim = c(0.5, 0.5, 5))
+dat <- data.frame(col = 1:8, row = 1, slice = 2)
+tab <- purrr::pmap_dfr(dat, function(col, row, slice) {
+  pt <- voxel_to_world(img, c(col, row, slice))
+  data.frame(Index = col, Xmm = pt[1], Zmm = pt[3])
+})
+stopifnot(all(diff(tab$Xmm) == 0.5))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the spacing in millimetres from successive world coordinates. Dividing by the index step keeps the calculation valid for a subsampled grid.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+median(diff(x$Xmm)/diff(x$Index))
+```
+
+The result from the supplied file is **0.5**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Taking world coordinates back to a voxel grid](../dicom-imaging/tbimagr-world-to-voxel.qmd)
+- [Reorienting a volume without moving a landmark](../dicom-imaging/tbimagr-reorient-ras.qmd)
+- [tbimagR in the package guide](../../methods.qmd#tbimagr) · [source for the example version](https://github.com/CTTIR/tbimagR/tree/4bfbbf8a2d40a8972edc33e949a17f34f3be7892) · [R package versions](../../examples/packages.csv)

@@ -1,0 +1,126 @@
+---
+title: "Quantify how resolving disagreements changes inclusion (simulation) · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much can adjudication change the number of included reports?"
+categories:
+  - Meta-Analysis
+  - revstudR
+  - dplyr
+---
+
+## How much can adjudication change the number of included reports?
+
+Two reviewers independently assess four small batches. Before a disagreement is resolved, the number accepted by both reviewers gives a provisional lower bound. The number accepted by either reviewer gives an upper bound if all agreements remain in place. The gap between those bounds is the number of disputed reports.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to revstudR::rs_adjudicate against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 16 records and the result has 4 rows.
+
+A review normally preserves an initial judgement and a later state in separate fields. Examine the distribution of initial responses before using any combined result. When two opinions conflict, the agreement statistic and the final inclusion count answer different questions. The example uses small sets of invented decisions that can be inspected one row at a time.
+
+## Read the comparison
+
+In batch one all votes agree and the bounds coincide at two. In batch four every report is disputed, leaving a range from zero to four. The constructed final decision includes one of those reports. A single resolved total does not describe the uncertainty that preceded it.
+
+Lower ranges from 0 to 2. Disputed ranges from 0 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The bounds assume that an agreed decision is retained. If the protocol permits reconsidering agreements, identify those cases separately and update the calculation. Preserve the reason for the final judgement and its source location alongside the two original assessments.
+
+## Try a change
+
+Change one agreed decision during adjudication and inspect whether the original bounds still apply. Then calculate agreement before and after resolution. Only the original independent decisions describe how often the reviewers initially agreed.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-adjudicate/comparison.png" alt="Lower, Upper, Resolved, Disputed by Batch. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lower, Upper, Resolved, Disputed by Batch"><thead><tr><th scope="col">Batch</th><th scope="col">Lower</th><th scope="col">Upper</th><th scope="col">Resolved</th><th scope="col">Disputed</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2</td><td>2</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>3</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>3</td><td>3</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>0</td><td>4</td><td>1</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-adjudicate/example.R" download="revstudr-rs-adjudicate-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-adjudicate/observations.csv" download="revstudr-rs-adjudicate-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-adjudicate/comparison.csv" download="revstudr-rs-adjudicate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-adjudicate/comparison.png" download="revstudr-rs-adjudicate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4605)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- revstudR::rs_adjudicate
+planned <- quote(revstudR::rs_adjudicate(client, pid, report = report, stage = "full", original = "yes", seed = "yes", kind = "primary", basis = basis, location = location, revision = revision))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Batch = rep(1:4, each = 4), A = rep(c(0,0,1,1), 4),
+                  B = c(0,0,1,1, 0,1,0,1, 1,0,1,1, 1,1,0,0),
+                  Final = c(0,0,1,1, 0,0,1,1, 1,0,1,1, 1,0,0,0))
+tab <- dplyr::summarise(dplyr::group_by(dat, Batch), Lower = sum(A*B),
+                        Upper = sum(pmax(A,B)), Resolved = sum(Final), Disputed = sum(A != B))
+stopifnot(all(tab$Lower <= tab$Resolved & tab$Resolved <= tab$Upper))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Track verification separately from drafting (simulation)](revstudr-rs-verify-assessment.qmd)
+- [Check agreement before combining independent votes (simulation)](revstudr-rs-vote.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

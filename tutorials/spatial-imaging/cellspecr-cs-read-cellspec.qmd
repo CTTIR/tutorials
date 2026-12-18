@@ -1,0 +1,138 @@
+---
+title: "Read a canonical cellspec directory · cellspecR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we check the cells / area field when using cellspecR for feature tables?"
+categories:
+  - Spatial Image Analysis
+  - cellspecR
+  - dplyr
+---
+
+## The question
+
+How can we check the cells / area field when using cellspecR for feature tables?
+
+In this example we use `cellspecR` and inspect `cs_read_cellspec()`. The package reference describes the operation as follows. “Reads the sidecar and cell table written by cs_write(), verifies the manifest and DONE marker by default, and returns a validated object.”
+
+## Set up the comparison
+
+Follow `path` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The expression `result$cells$area` supplies the values for the figure. The downloadable input table contains the numeric extract used for the calculation. To reproduce earlier transformations, start with the setup at the top of the script.
+
+Sort the finite entries of the selected output. The first column requests percentiles in steps of ten. A percentile indicates a location in the ordered sample. It has the same units as the original readings. The empirical distribution function reverses this question by giving the fraction of readings at or below a specified value.
+
+## What the numbers measure
+
+After dplyr has removed nonfinite entries from this extract, two quantile conventions are compared. Type seven interpolates between adjacent order statistics at a fractional position. Type one chooses the first observed value whose cumulative proportion meets the target. An interpolation between two distinct readings can produce a value that was never observed. Ties can make several probability levels select one reading.
+
+Keep the object key alongside the channel and the measurement definition. An object with two channels can legitimately occupy two rows in a long table. Joining both rows by object alone to another long table can produce four rows. Compare distinct key combinations before and after the join and use tidyr to widen only after checking that each intended entry is unique.
+
+## Read the table
+
+For 80 retained values, the median by interpolation is 65.352. The observed-value convention gives 64.038 at the same probability. The fraction at or below the interpolated median is 0.5. The lower and upper deciles are 41.022 and 89.95 under interpolation.
+
+Try the 50 percent row. The two estimates are 65.352 and 64.038. This row attains the largest absolute difference in the displayed grid. A manual check uses position one plus the sample size minus one multiplied by the probability, with the multiplication applied to the size difference. Compare the entries on either side of that position.
+
+## An alternative analysis
+
+Compare a validated object with a plain data frame. Reconcile row keys, missing channels and coordinates before conversion.
+
+The R setup follows the public cellspecR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cs_read_cellspec() with cellspecR">
+<h3>Explore cs_read_cellspec() with cellspecR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellspecr-cs-read-cellspec/comparison.png" alt="Linear, Observed, AtOrBelow by Percent. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Linear, Observed, AtOrBelow by Percent"><thead><tr><th scope="col">Percent</th><th scope="col">Linear</th><th scope="col">Observed</th><th scope="col">AtOrBelow</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>29.1602</td><td>29.1602</td><td>0.0125</td></tr>
+<tr><th scope="row">10</th><td>41.02201</td><td>40.6234</td><td>0.1</td></tr>
+<tr><th scope="row">20</th><td>49.4971</td><td>48.8131</td><td>0.2</td></tr>
+<tr><th scope="row">30</th><td>53.76287</td><td>53.9525</td><td>0.3</td></tr>
+<tr><th scope="row">40</th><td>59.34608</td><td>58.8905</td><td>0.4</td></tr>
+<tr><th scope="row">50</th><td>65.35225</td><td>64.0382</td><td>0.5</td></tr>
+<tr><th scope="row">60</th><td>70.07924</td><td>70.223</td><td>0.6</td></tr>
+<tr><th scope="row">70</th><td>75.11013</td><td>75.6604</td><td>0.7</td></tr>
+<tr><th scope="row">80</th><td>79.8346</td><td>79.6482</td><td>0.8</td></tr>
+<tr><th scope="row">90</th><td>89.95048</td><td>89.874</td><td>0.9</td></tr>
+<tr><th scope="row">100</th><td>128.3525</td><td>128.3525</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellspecr-cs-read-cellspec/example.R" download="cellspecr-cs-read-cellspec-example.R" class="no-external-icon">R script</a><a href="../../examples/cellspecr-cs-read-cellspec/observations.csv" download="cellspecr-cs-read-cellspec-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/cellspecr-cs-read-cellspec/comparison.csv" download="cellspecr-cs-read-cellspec-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellspecr-cs-read-cellspec/comparison.png" download="cellspecr-cs-read-cellspec-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellspecR)
+set.seed(2026)
+path <- tempfile("cellspec-")
+cs_write(cs_example(), path)
+result <- cs_read_cellspec(path)
+
+# Keep a numeric extract of the result for the comparison.
+field <- result$cells$area
+v <- as.numeric(field)
+dat <- data.frame(Index = seq_along(v), Value = v)
+dat <- dplyr::filter(dat, is.finite(Value))
+prob <- seq(0, 1, by = 0.1)
+tab <- data.frame(Percent = round(100 * prob),
+  Linear = as.numeric(quantile(dat$Value, prob, type = 7)),
+  Observed = as.numeric(quantile(dat$Value, prob, type = 1)))
+tab$AtOrBelow <- ecdf(dat$Value)(tab$Linear)
+stopifnot(isTRUE(all.equal(tab$Linear[6], median(dat$Value))))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Summary by Group](../descriptive-statistics/summary-by-group.qmd)
+- [cellspecR package source and reference examples](https://github.com/CTTIR/cellspecR)

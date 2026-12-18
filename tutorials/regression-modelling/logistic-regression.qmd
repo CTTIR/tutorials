@@ -1,6 +1,7 @@
 ---
 title: Logistic Regression
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Regression for binary outcomes: odds ratios, logit link, and MLE fitting"
 categories:
   - "Regression & Modelling"
@@ -57,6 +58,96 @@ check_model(fit)
 
 A reporting sentence: "A multivariable logistic regression of transmission type on weight and horsepower estimated that each additional 1000 lbs of weight reduced the odds of manual transmission by a factor of 0.10 (95 % CI 0.02 to 0.43, $p = 0.003$), adjusted for horsepower; the model's in-sample AUC was 0.93 (95 % CI 0.84 to 1.00)." Always report odds ratios, not raw coefficients on the log-odds scale.
 
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/logistic-regression/comparison.png" alt="Estimate by ResultRow. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate by ResultRow"><thead><tr><th scope="col">ResultRow</th><th scope="col">Estimate</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>1.110223e-16</td></tr>
+<tr><th scope="row">3</th><td>0.8428752</td></tr>
+<tr><th scope="row">4</th><td>2.323037</td></tr>
+<tr><th scope="row">5</th><td>0.7714553</td></tr>
+<tr><th scope="row">6</th><td>2.162912</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/logistic-regression/example.R" download="logistic-regression-example.R" class="no-external-icon">R script</a><a href="../../examples/logistic-regression/observations.csv" download="logistic-regression-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/logistic-regression/comparison.csv" download="logistic-regression-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/logistic-regression/comparison.png" download="logistic-regression-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "regression_logistic_binary"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(id = 1:24, x1 = c(-1, 0, 1, -1, 0, 1, -1, 0, 1,
+-1, 0, 1, -1, 0, 1, -1, 0, 1, -1, 0, 1, -1, 0, 1), x2 = c(0, 0, 0, 0, 0,
+0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1), y = c(0, 0, 1,
+0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1)), class = "data.frame", row.names = c(NA,
+-24L)), predictors = c("x1", "x2"), independent_units = TRUE)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+ok <- which(is.finite(result$estimate))
+tab <- data.frame(ResultRow = ok, Estimate = result$estimate[ok])
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+print(broom::tidy(glm(y ~ x1 + x2, family = binomial, data = dat), exponentiate = TRUE))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
 ## Practical Tips
 
 - Report odds ratios with confidence intervals; coefficients on the log-odds scale are rarely the most communicative summary for clinical readers.
@@ -69,3 +160,7 @@ A reporting sentence: "A multivariable logistic regression of transmission type 
 ## R Packages Used
 
 Base R `glm()` with `family = binomial`; `broom::tidy()` and `glance()` for tidy summaries; `pROC` for ROC and AUC; `performance::check_model()` for diagnostic plots; `logistf` for Firth-penalised logistic regression; `glmnet` for elastic-net logistic regression; `survival::clogit` for matched designs.
+
+## Go further
+
+- [Average changes on the probability scale](average-marginal-change.qmd)

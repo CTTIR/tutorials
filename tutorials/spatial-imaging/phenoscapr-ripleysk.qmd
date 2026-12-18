@@ -1,0 +1,130 @@
+---
+title: "Edge correction for Ripley’s K in a finite window · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why do two estimates diverge as the neighbourhood radius grows?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Why do two estimates diverge as the neighbourhood radius grows?
+
+A point near the frame has neighbours outside the field that cannot be observed. An uncorrected count treats the missing part of the circle as empty. Translation correction weights observed pairs using the overlap of a window with a translated copy. The overlap becomes smaller for more widely separated points.
+
+## Inspect the comparison
+
+Use `phenoscapR::RipleysK()` to follow the example. Look for Radius 2 and 20 in the table. These give the low and high values of Unadjusted, respectively 7.44741 and 991.9951. Translated ranges from 7.576149 to 1194.38. The first rows attaining those limits have Radius values 2 and 20, respectively. Select Radius 10 to see how the values line up in a single case. Its readings are Unadjusted 244.2751, Translated 267.0172, Uniform 314.1593.
+
+Follow Unadjusted and Translated together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Radius before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+For a homogeneous Poisson process on the plane the reference curve is the area of a disc. This analytic reference has no simulation envelope. Restrict the maximum radius and inspect whether the difference between estimates shrinks. To judge a departure, simulate many complete patterns on the same window and repeat the entire curve calculation. Neighbouring radii reuse most of the same pairs.
+
+## A neighbourhood needs a frame
+
+Specify the spatial unit, the observed boundary and whether a query can find itself. Two points from separate fields can share coordinates without ever having been neighbours. Carry a frame key through the search and compare the largest requested radius with the width of that frame. Near a boundary the available part of a neighbourhood is smaller. A count per full disc can therefore vary with position even under constant density.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`, `first`, `second`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore RipleysK() with phenoscapR">
+<h3>Explore RipleysK() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-ripleysk/comparison.png" alt="Unadjusted, Translated, Uniform by Radius. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Unadjusted, Translated, Uniform by Radius"><thead><tr><th scope="col">Radius</th><th scope="col">Unadjusted</th><th scope="col">Translated</th><th scope="col">Uniform</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>7.44741</td><td>7.576149</td><td>12.56637</td></tr>
+<tr><th scope="row">4</th><td>37.98179</td><td>39.35875</td><td>50.26548</td></tr>
+<tr><th scope="row">6</th><td>92.34789</td><td>97.59079</td><td>113.0973</td></tr>
+<tr><th scope="row">8</th><td>163.843</td><td>176.1357</td><td>201.0619</td></tr>
+<tr><th scope="row">10</th><td>244.2751</td><td>267.0172</td><td>314.1593</td></tr>
+<tr><th scope="row">12</th><td>367.1573</td><td>409.9806</td><td>452.3893</td></tr>
+<tr><th scope="row">14</th><td>507.1687</td><td>577.3036</td><td>615.7522</td></tr>
+<tr><th scope="row">16</th><td>653.1379</td><td>757.1376</td><td>804.2477</td></tr>
+<tr><th scope="row">18</th><td>815.4914</td><td>963.7542</td><td>1017.876</td></tr>
+<tr><th scope="row">20</th><td>991.9951</td><td>1194.38</td><td>1256.637</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-ripleysk/example.R" download="phenoscapr-ripleysk-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-ripleysk/observations.csv" download="phenoscapr-ripleysk-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-ripleysk/comparison.csv" download="phenoscapr-ripleysk-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-ripleysk/comparison.png" download="phenoscapr-ripleysk-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+dat$first <- rnorm(160) + dat$x / 30
+dat$second <- rnorm(160) + dat$y / 35
+meta <- data.frame(cell_id = 1:160, sample_id = "one", phenotype = dat$class)
+obj <- CreateSpatialObject(as.matrix(dat[c("first","second")]), dat[c("x","y")], meta)
+r <- seq(2, 20, 2)
+a <- RipleysK(obj, r_seq = r)
+b <- RipleysK(obj, r_seq = r, correction = "translation")
+tab <- dplyr::transmute(a, Radius = r, Unadjusted = K,
+                        Translated = b$K, Uniform = pi * r^2)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the radius with the largest absolute change from translation correction. Compare that distance with the width of the observed window.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Radius[which.max(abs(x$Translated-x$Unadjusted))]
+```
+
+The result from the supplied file is **20**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Checking a triangulation one edge at a time](../spatial-imaging/phenoscapr-buildexactdelaunayedges.qmd)
+- [Pruning a Delaunay graph by edge length](../spatial-imaging/phenoscapr-delaunaynetwork.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

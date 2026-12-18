@@ -1,0 +1,123 @@
+---
+title: "Verify the proportions in a stacked composition chart · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do stacked proportions add up when sample sizes differ?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - ggplot2
+---
+
+## Do stacked proportions add up when sample sizes differ?
+
+Construct three samples containing twenty, thirty and forty objects. Assign each object to one of three artificial categories and draw a composition plot. A proportion chart gives each sample the same total height. This makes relative composition easy to compare while removing the visible difference in sample sizes.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to CompositionPlot and inspect the object passed to it before running the remaining lines. The input file contains 90 records. The results table has 3 rows, identified by the Sample column.
+
+The example object keeps measurement columns, display coordinates and group labels in separate places. Preserve the identifier that connects these pieces. A short descriptive label is useful for describing a partition, while the feature values and the original group codes make it possible to recompute the comparison. A projected map supplies another view of the same observations.
+
+## Read the comparison
+
+In sample A the three proportions are 0.35, 0.25 and 0.40. The third category therefore contains eight objects. In sample C the same 0.40 share corresponds to sixteen objects. Equal segment heights can represent different absolute numbers of observations. Include a separate sample-size annotation when that distinction matters.
+
+P ranges from 0.23333 to 0.35. Height remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Inspect the actual layer data returned by ggplot2 after the stacking operation. The highest segment boundary in each sample should equal the row sum of independently calculated proportions. This checks total height. To verify the mapping of individual colours, compare each segment thickness with its labelled category.
+
+## Try a change
+
+Draw a second panel with raw counts and align its sample order with the proportion chart. Then combine the three samples and compare the overall proportion with the unweighted average of the three displayed shares. Identify which sample has the most influence in each calculation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-compositionplot/comparison.png" alt="P, Q, R, Height by Sample. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="P, Q, R, Height by Sample"><thead><tr><th scope="col">Sample</th><th scope="col">P</th><th scope="col">Q</th><th scope="col">R</th><th scope="col">Height</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>0.35</td><td>0.25</td><td>0.4</td><td>1</td></tr>
+<tr><th scope="row">B</th><td>0.2333333</td><td>0.3</td><td>0.4666667</td><td>1</td></tr>
+<tr><th scope="row">C</th><td>0.3</td><td>0.3</td><td>0.4</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-compositionplot/example.R" download="phenoscapr-compositionplot-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-compositionplot/observations.csv" download="phenoscapr-compositionplot-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-compositionplot/comparison.csv" download="phenoscapr-compositionplot-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-compositionplot/comparison.png" download="phenoscapr-compositionplot-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4477)
+dat <- data.frame(id = 1:90, x = runif(90), y = runif(90),
+                  sample = rep(LETTERS[1:3], c(20, 30, 40)),
+                  type = sample(c("P", "Q", "R"), 90, replace = TRUE))
+meta <- data.frame(cell_id = dat$id, sample_id = dat$sample, phenotype = dat$type)
+obj <- phenoscapR::CreateSpatialObject(as.matrix(dat[c("x","y")]), dat[c("x","y")], meta)
+p <- phenoscapR::CompositionPlot(obj)
+print(p)
+bars <- ggplot2::ggplot_build(p)$data[[1]]
+counts <- table(dat$sample, dat$type)
+z <- prop.table(counts, 1)
+tab <- data.frame(Sample = rownames(z), P = z[, 1], Q = z[, 2], R = z[, 3],
+                  Height = as.numeric(tapply(bars$ymax, bars$x, max)))
+stopifnot(max(abs(rowSums(z) - tab$Height)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Decode the leading features behind a group label](phenoscapr-annotateclusters.qmd)
+- [Measure neighbourhood retention in a two-dimensional view](phenoscapr-runsong.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

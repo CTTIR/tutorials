@@ -1,0 +1,122 @@
+---
+title: "Compare uncertainty at two levels of aggregation · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does apparently greater precision at a finer aggregation level mean?"
+categories:
+  - Inferential Statistics
+  - cellreportR
+  - dplyr
+---
+
+## What does apparently greater precision at a finer aggregation level mean?
+
+The synthetic input holds the centre of each effect fixed while varying the width assigned to repeated observations. The interval based on independent units is supplied directly. The second interval is constructed by dividing its half-width by the square root of the number of repeats.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_compare_levels and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Group column.
+
+An interval is a statement on a specified scale. Zero is a useful reference for an additive difference, while a ratio may require a reference of one or a logarithmic transformation. For asymmetric intervals, retain the two endpoints instead of inferring them from a width and a centre. Mark the reference and both bounds on the same axis before comparing several rows. A narrow interval can be misleading if the independent units were identified incorrectly.
+
+## Read the comparison
+
+The width ratio reaches the square root of 32 in the final row. This is the consequence of a deliberately imposed independence assumption. It shows how a table can present the same point estimate with a strikingly narrower interval if a different unit is used to calculate uncertainty.
+
+Unit ranges from 0.6 to 1.2. UnitOverRow ranges from 1 to 5.6569. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The calculation supplies both lower and upper bounds on a common scale. Subtraction gives the width in each row. Comparing their quotient with the square root of the repeat count checks the join and the extraction. A missing group on one side requires explicit handling. Match the identifiers before discussing any gain in precision.
+
+## Try a change
+
+Replace the nominal repeat count with an effective count based on a positive within-unit correlation. Plot the width ratio over a range of correlations. At perfect correlation every repeated observation carries the same information about the underlying unit. Predict the two widths at that endpoint.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-compare-levels/comparison.png" alt="Unit, Row, UnitOverRow by Group. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Unit, Row, UnitOverRow by Group"><thead><tr><th scope="col">Group</th><th scope="col">Unit</th><th scope="col">Row</th><th scope="col">UnitOverRow</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">B</th><td>0.8</td><td>0.5656854</td><td>1.414214</td></tr>
+<tr><th scope="row">C</th><td>0.9</td><td>0.45</td><td>2</td></tr>
+<tr><th scope="row">D</th><td>1.2</td><td>0.4242641</td><td>2.828427</td></tr>
+<tr><th scope="row">E</th><td>0.7</td><td>0.175</td><td>4</td></tr>
+<tr><th scope="row">F</th><td>0.6</td><td>0.106066</td><td>5.656854</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-compare-levels/example.R" download="cellreportr-cr-compare-levels-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-compare-levels/observations.csv" download="cellreportr-cr-compare-levels-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-compare-levels/comparison.csv" download="cellreportr-cr-compare-levels-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-compare-levels/comparison.png" download="cellreportr-cr-compare-levels-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4078)
+dat <- data.frame(key=LETTERS[1:6],centre=seq(.2,.7,.1),
+                  spread=c(.5,.4,.45,.6,.35,.3),repeats=c(1,2,4,8,16,32))
+bounds <- function(s) dplyr::transmute(dat,key=key,cohens_d=centre,
+                    cohens_d_ci_low=centre-s,cohens_d_ci_high=centre+s)
+by_unit <- bounds(dat$spread)
+by_row <- bounds(dat$spread/sqrt(dat$repeats))
+res <- cellreportR::cr_compare_levels(by_unit,by_row,by="key")
+stopifnot(max(abs(res$width_unit/res$width_cell-sqrt(dat$repeats)))<1e-8)
+tab <- data.frame(Group=res$key,Unit=res$width_unit,Row=res$width_cell,
+                  UnitOverRow=res$width_unit/res$width_cell)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Which effect sizes remain compatible with an interval](cellreportr-cr-conservative-effect.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

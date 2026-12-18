@@ -1,0 +1,279 @@
+---
+title: "From a study plan to a rebuilt report"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Use a small paired study to connect a versioned plan, a data check, an analysis, a figure and a reproducible report."
+categories:
+  - Research Workflows
+  - workflow
+  - cttiR
+  - reflowR
+  - themakR
+---
+
+## The question
+
+Use a small paired study to connect a versioned plan, a data check, an analysis, a figure and a reproducible report.
+
+## A worked route
+
+Eight pairs are recorded twice. The signed difference is follow-up minus baseline. A cttiR specification records the visit labels and measurement units. The first pair falls by four units. Inspect the last pair too, then compare the complete difference vector with the changes used to build the example. This catches a silent reversal of the visit order.
+
+A separate planning calculation with pwr uses a hypothesised paired effect of one half. It does not derive a target from the observed effect. The reference interval in stats uses seven degrees of freedom. broom turns it into a table for reporting. The running mean is order dependent, whereas the final estimate is invariant to the order of the complete pairs. Omitting each pair shows which observations have the largest influence.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Paired plan, numerical check and a figure
+set.seed(2026)
+spec <- cttiR::study_paired_spec("pair_run", "Changes", "What is the mean change?",
+    "Simulated pairs", "subject_id", "occasion", list(name = "measurement",
+    type = "continuous", unit = "mm"), "baseline", "followup", independent_pairs = TRUE)
+change <- c(-4, -2, -1, 0, 1, 3, 5, 6)
+dat <- data.frame(subject_id = rep(paste0("pair_", 1:8), 2L),
+  occasion = rep(c("baseline", "followup"), each = 8L),
+  measurement = c(100 + 1:8, 100 + 1:8 + change))
+stopifnot(!anyDuplicated(dat[c("subject_id","occasion")]))
+result <- cttiR::study_analyze(spec, dat, c(measurement = "mm"))
+delta <- result$diagnostics$difference
+stopifnot(isTRUE(all.equal(as.numeric(delta), change)))
+print(pwr::pwr.t.test(d = .5, power = .8, type = "paired"))
+fit <- t.test(delta)
+print(broom::tidy(fit))
+se <- sd(delta)/sqrt(length(delta))
+stopifnot(abs(mean(delta) - qt(.975, 7)*se - fit$conf.int[1]) < 1e-8)
+tab <- data.frame(Pair = 1:8, Change = delta, Running = dplyr::cummean(delta),
+  LeaveOut = sapply(1:8, function(i) mean(delta[-i])))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Paired t-Test](../inference/paired-t-test.qmd)
+
+Declare the order of subtraction, pair keys and units. Reject incomplete or duplicate pairs before fitting.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Check the key and both measurement occasions before subtracting"}
+
+```r
+paired <- tidyr::pivot_wider(dat,names_from=occasion,values_from=measurement)
+stopifnot(!anyNA(paired),all(paired$followup-paired$baseline==delta))
+```
+
+:::
+
+### 2 · [Power for Paired t-Test](../sample-size/power-paired-t.qmd)
+
+Keep the assumed spread of differences with the design. Compare alternative within-pair correlations.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Keep equal marginal standard deviations while varying the correlation"}
+
+```r
+rho <- c(.1,.4,.7,.9)
+difference_sd <- sqrt(2*4^2*(1-rho))
+pairs <- vapply(2/difference_sd,function(d)
+  ceiling(pwr::pwr.t.test(d=d,power=.8,type="paired")$n),numeric(1))
+print(data.frame(rho,difference_sd,pairs))
+```
+
+:::
+
+### 3 · [Confidence Intervals: Introduction](../statistical-foundations/confidence-intervals-introduction.qmd)
+
+Recompute the standard error from the saved differences. Check the interval against the planned confidence level.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Reconstruct both limits from one saved set of differences"}
+
+```r
+limits <- mean(delta) + c(-1,1)*qt(.975,length(delta)-1)*se
+stopifnot(max(abs(limits-fit$conf.int))<1e-8)
+```
+
+:::
+
+### 4 · [Dot Plots](../visualisation/dot-plots.qmd)
+
+Pair the effect display with individual changes. Keep the zero reference visible and the direction consistent.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Compare the individual changes with the common estimate"}
+
+```r
+print(ggplot2::ggplot(tab,ggplot2::aes(Pair,Change)) +
+  ggplot2::geom_point() + ggplot2::geom_hline(yintercept=0,linetype=2) +
+  ggplot2::geom_hline(yintercept=mean(delta)))
+```
+
+:::
+
+### 5 · [Saving and Exporting Figures](../visualisation/ggsave-and-export.qmd)
+
+Write a results table and figure using one shared estimate. Test the exported size and compare rounded text with the full precision output.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Write the exact values before choosing display precision"}
+
+```r
+estimate <- data.frame(mean=mean(delta),lower=limits[1],upper=limits[2])
+write.csv(estimate,"paired-estimate.csv",row.names=FALSE)
+print(round(estimate,2))
+```
+
+:::
+
+### 6 · [Sampling Distributions](../statistical-foundations/sampling-distributions.qmd)
+
+Repeat the report from an empty session. Check deterministic quantities exactly and simulation results against a declared tolerance.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Check a fresh read and show how much each pair affects the mean"}
+
+```r
+stopifnot(isTRUE(all.equal(estimate,read.csv("paired-estimate.csv"))))
+print(tab$LeaveOut-mean(delta))
+print(digest::digest(readLines("paired-estimate.csv"),algo="sha256"))
+```
+
+:::
+
+## Inspect the calculation
+
+Change ranges from -4 for 1 to 6 for 8. Running ranges from -4 for 1 to 1 for 8. LeaveOut ranges from 0.28571 for 8 to 1.7143 for 1.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 11">
+<h3>Run the worked example for path 11</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-paired-report/comparison.png" alt="Change, Running, LeaveOut by Pair. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Change, Running, LeaveOut by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Change</th><th scope="col">Running</th><th scope="col">LeaveOut</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-4</td><td>-4</td><td>1.714286</td></tr>
+<tr><th scope="row">2</th><td>-2</td><td>-3</td><td>1.428571</td></tr>
+<tr><th scope="row">3</th><td>-1</td><td>-2.333333</td><td>1.285714</td></tr>
+<tr><th scope="row">4</th><td>0</td><td>-1.75</td><td>1.142857</td></tr>
+<tr><th scope="row">5</th><td>1</td><td>-1.2</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>3</td><td>-0.5</td><td>0.7142857</td></tr>
+<tr><th scope="row">7</th><td>5</td><td>0.2857143</td><td>0.4285714</td></tr>
+<tr><th scope="row">8</th><td>6</td><td>1</td><td>0.2857143</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-paired-report/example.R" download="workflow-paired-report-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-paired-report/observations.csv" download="workflow-paired-report-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-paired-report/comparison.csv" download="workflow-paired-report-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-paired-report/comparison.png" download="workflow-paired-report-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Paired plan, numerical check and a figure
+set.seed(2026)
+spec <- cttiR::study_paired_spec("pair_run", "Changes", "What is the mean change?",
+    "Simulated pairs", "subject_id", "occasion", list(name = "measurement",
+    type = "continuous", unit = "mm"), "baseline", "followup", independent_pairs = TRUE)
+change <- c(-4, -2, -1, 0, 1, 3, 5, 6)
+dat <- data.frame(subject_id = rep(paste0("pair_", 1:8), 2L),
+  occasion = rep(c("baseline", "followup"), each = 8L),
+  measurement = c(100 + 1:8, 100 + 1:8 + change))
+stopifnot(!anyDuplicated(dat[c("subject_id","occasion")]))
+result <- cttiR::study_analyze(spec, dat, c(measurement = "mm"))
+delta <- result$diagnostics$difference
+stopifnot(isTRUE(all.equal(as.numeric(delta), change)))
+print(pwr::pwr.t.test(d = .5, power = .8, type = "paired"))
+fit <- t.test(delta)
+print(broom::tidy(fit))
+se <- sd(delta)/sqrt(length(delta))
+stopifnot(abs(mean(delta) - qt(.975, 7)*se - fit$conf.int[1]) < 1e-8)
+tab <- data.frame(Pair = 1:8, Change = delta, Running = dplyr::cummean(delta),
+  LeaveOut = sapply(1:8, function(i) mean(delta[-i])))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Check the key and both measurement occasions before subtracting
+  paired <- tidyr::pivot_wider(dat,names_from=occasion,values_from=measurement)
+  stopifnot(!anyNA(paired),all(paired$followup-paired$baseline==delta))
+
+  # 2. Keep equal marginal standard deviations while varying the correlation
+  rho <- c(.1,.4,.7,.9)
+  difference_sd <- sqrt(2*4^2*(1-rho))
+  pairs <- vapply(2/difference_sd,function(d)
+    ceiling(pwr::pwr.t.test(d=d,power=.8,type="paired")$n),numeric(1))
+  print(data.frame(rho,difference_sd,pairs))
+
+  # 3. Reconstruct both limits from one saved set of differences
+  limits <- mean(delta) + c(-1,1)*qt(.975,length(delta)-1)*se
+  stopifnot(max(abs(limits-fit$conf.int))<1e-8)
+
+  # 4. Compare the individual changes with the common estimate
+  print(ggplot2::ggplot(tab,ggplot2::aes(Pair,Change)) +
+    ggplot2::geom_point() + ggplot2::geom_hline(yintercept=0,linetype=2) +
+    ggplot2::geom_hline(yintercept=mean(delta)))
+
+  # 5. Write the exact values before choosing display precision
+  estimate <- data.frame(mean=mean(delta),lower=limits[1],upper=limits[2])
+  write.csv(estimate,"paired-estimate.csv",row.names=FALSE)
+  print(round(estimate,2))
+
+  # 6. Check a fresh read and show how much each pair affects the mean
+  stopifnot(isTRUE(all.equal(estimate,read.csv("paired-estimate.csv"))))
+  print(tab$LeaveOut-mean(delta))
+  print(digest::digest(readLines("paired-estimate.csv"),algo="sha256"))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Power for Paired t-Test](../sample-size/power-paired-t.qmd)
+- [Evaluate changes under a paired study plan · cttiR](../research-tools/cttir-study-analyze.qmd)
+- [Paired t-Test](../inference/paired-t-test.qmd)
+- [Workflow directory](../../workflows.qmd#path-11)

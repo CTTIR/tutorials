@@ -1,0 +1,123 @@
+---
+title: "Separate individual trajectories from the mean at each visit · scimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What can a nearly flat average hide in repeated observations?"
+categories:
+  - DICOM Imaging
+  - scimagR
+  - dplyr
+---
+
+## What can a nearly flat average hide in repeated observations?
+
+Fifteen simulated series share four observation times. Each series has its own starting level and slope. Connecting readings within the same identifier shows whether individual paths follow the group average. Using the actual visit times also preserves the much longer interval between the last two measurements.
+
+## Set up the calculation
+
+The calculation uses scimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to plot_spaghetti and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 60 records. The results table has 4 rows, identified by the Visit column.
+
+Choose one mark in the figure and identify the observations behind it. A mark might represent an individual reading, a paired difference, a summary across observations or a count after a selection step. State the denominator and the unit of analysis in the caption. The data extract allows you to check that interpretation with arithmetic before changing any of the plotting options.
+
+## Read the comparison
+
+![](../../examples/scimagr-plot-spaghetti/detail.png){fig-alt="The trajectories spread apart over time while their mean stays near forty." width="100%"}
+
+The trajectories spread apart over time while their mean stays near forty. The standard deviation grows from about 6.14 to 12.65. Some series increase while others decline. A single fitted line through all measurements would give little indication of that variation, especially near the last visit.
+
+Average ranges from 38.957 to 40.766. Samples remains at 15. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Confirm that each identifier and time occur together exactly once. Sort the table by those two columns and trace one series from the raw values through the figure. The observation count is fifteen at every visit here. It cannot be treated as sixty independent series in a later analysis.
+
+## Try a change
+
+Remove the final observation from the five series with the steepest increases. Recalculate the mean and report the number of available series at every visit. Compare that curve with the curve restricted to subjects observed throughout. The contrast illustrates how changing membership can influence an apparent trend.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimagr-plot-spaghetti/comparison.png" alt="Average, Middle, Spread, Samples by Visit. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Average, Middle, Spread, Samples by Visit"><thead><tr><th scope="col">Visit</th><th scope="col">Average</th><th scope="col">Middle</th><th scope="col">Spread</th><th scope="col">Samples</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>39.19263</td><td>38.46767</td><td>6.144103</td><td>15</td></tr>
+<tr><th scope="row">3</th><td>38.95676</td><td>39.03735</td><td>6.687248</td><td>15</td></tr>
+<tr><th scope="row">10</th><td>39.80004</td><td>39.62175</td><td>7.863564</td><td>15</td></tr>
+<tr><th scope="row">30</th><td>40.7655</td><td>39.06292</td><td>12.65017</td><td>15</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimagr-plot-spaghetti/example.R" download="scimagr-plot-spaghetti-example.R" class="no-external-icon">R script</a><a href="../../examples/scimagr-plot-spaghetti/observations.csv" download="scimagr-plot-spaghetti-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimagr-plot-spaghetti/comparison.csv" download="scimagr-plot-spaghetti-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimagr-plot-spaghetti/comparison.png" download="scimagr-plot-spaghetti-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4619)
+dat <- expand.grid(Visit = c(0, 3, 10, 30), Person = LETTERS[1:15])
+dat$Reading <- with(dat, 40 + rnorm(15, 0, 6)[as.integer(Person)] +
+                    Visit * runif(15, -.5, .8)[as.integer(Person)] + rnorm(60))
+g <- scimagR::plot_spaghetti(dat, x = "Visit", y = "Reading", group = "Person", smoother = FALSE)
+tab <- dplyr::summarise(dplyr::group_by(dat, Visit), Average = mean(Reading),
+                        Middle = median(Reading), Spread = sd(Reading), Samples = dplyr::n())
+stopifnot(all(tab$Samples == 15), !anyDuplicated(dat[c("Visit", "Person")]))
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read cumulative and stepwise removal in a quality table](../spatial-imaging/cellreportr-cr-table-qc.qmd)
+- [Read bias and limits separately in a paired comparison](../time-series/gaitr-plot-gait-agreement.qmd)
+- [Show interval width and individual observations together](../spatial-imaging/phenoscapr-plotintervalforest.qmd)
+- [scimagR example and implementation](https://github.com/CTTIR/scimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

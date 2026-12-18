@@ -1,0 +1,127 @@
+---
+title: "Applying a maturity lag to citation records · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which publication years are eligible under a fixed observation date?"
+categories:
+  - "Research Tools in R"
+  - scimapR
+  - purrr
+---
+
+## Which publication years are eligible under a fixed observation date?
+
+Freeze the example corpus at the start of 2025 and vary the minimum age expressed in calendar years. A record is mature under this rule if its publication year is no later than the refresh year minus the lag. Count eligible and provisional records separately.
+
+## Inspect the comparison
+
+Use `scimapR::sm_citation_maturity()` to follow the example. The first minimum of Provisional is 0 at Lag 0. The maximum is 148 at Lag 8. Eligible ranges from 52 to 200. The first rows attaining those limits have Lag values 8 and 0, respectively. The top value occurs 2 times.
+
+Use **Show changes** to subtract the values for Lag 0 from every row. At 8 the change in Provisional is 148, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The two categories exhaust the example because every record has a year. A missing year in another corpus would require an explicit unknown category. Compare successive lag counts to recover the cohort crossing each boundary. An annual rule treats January and December publications alike within a cohort. It cannot guarantee an equal number of observed months.
+
+## Keep the observation window reproducible
+
+Save a snapshot of the records, the date to which counts apply and the rule for combining duplicates. Two extracts with the same query can differ after indexing delays or record merges. Reconcile identifiers before interpreting changes in overall totals. A small table of new, removed and unchanged identifiers is often more informative than a net change, because large opposing changes can cancel.
+
+## Reproduce the result in R
+
+The accompanying extract contains 200 rows with the following fields in file order — `index`, `year`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_citation_maturity() with scimapR">
+<h3>Explore sm_citation_maturity() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-citation-maturity/comparison.png" alt="Eligible, Provisional by Lag. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Eligible, Provisional by Lag"><thead><tr><th scope="col">Lag</th><th scope="col">Eligible</th><th scope="col">Provisional</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>200</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>200</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>169</td><td>31</td></tr>
+<tr><th scope="row">3</th><td>144</td><td>56</td></tr>
+<tr><th scope="row">4</th><td>135</td><td>65</td></tr>
+<tr><th scope="row">5</th><td>117</td><td>83</td></tr>
+<tr><th scope="row">6</th><td>90</td><td>110</td></tr>
+<tr><th scope="row">7</th><td>73</td><td>127</td></tr>
+<tr><th scope="row">8</th><td>52</td><td>148</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-citation-maturity/example.R" download="scimapr-sm-citation-maturity-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-citation-maturity/observations.csv" download="scimapr-sm-citation-maturity-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-citation-maturity/comparison.csv" download="scimapr-sm-citation-maturity-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-citation-maturity/comparison.png" download="scimapr-sm-citation-maturity-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+corpus <- sm_example_corpus(n_works = 200, seed = 42)
+corpus$metadata$last_refresh <- as.POSIXct("2025-01-01", tz = "UTC")
+dat <- data.frame(index = seq_len(nrow(corpus$works)), year = corpus$works$year)
+tab <- purrr::map_dfr(0:8, function(k) {
+  x <- sm_citation_maturity(corpus, lag = k)$works
+  data.frame(Lag = k, Eligible = sum(x$citation_mature),
+             Provisional = sum(x$cnci_provisional))
+})
+stopifnot(all(tab$Eligible + tab$Provisional == nrow(dat)))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count the records that change status between a two-year lag and a three-year lag at the same refresh date.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Eligible[x$Lag == 2]-x$Eligible[x$Lag == 3]
+```
+
+The result from the supplied file is **25**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Distinguishing complete citation windows from known counts](../research-tools/scimapr-sm-citation-window.qmd)
+- [Auditing coverage against a nested reference set](../research-tools/scimapr-sm-coverage-audit.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)

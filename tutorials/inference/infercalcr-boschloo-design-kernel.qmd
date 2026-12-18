@@ -1,0 +1,124 @@
+---
+title: "Reusing a Boschloo design kernel"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which part of an exact power calculation can be reused across alternatives?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+Which part of an exact power calculation can be reused across alternatives?
+
+A design kernel stores the rejection region associated with the group sizes, tail convention and nominal level. These settings determine the integer grid. Once the region has been obtained, a different pair of alternative probabilities changes the weights assigned to its cells while leaving membership unchanged.
+
+## Setting up the calculation
+
+The infercalcR function `boschloo_design_kernel()` supplies the starting point. The example uses equal groups of four through twelve. For each size, construct an outer product of the two binomial mass vectors. Reading it in column order makes the first count change fastest. The sum at the returned indices provides a transparent check on the region probability function.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+Across the 9 displayed settings, Tables ranges from 3 to 42. Inspect the row for N 12 in the results table. Its values are Tables 42, Size 0.049549, Power 0.60747. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+The number of selected tables rises with the size of the grid. Their joint mass is the relevant quantity for power. Compare the attained null size with the nominal five percent before attributing a change in power to sample size alone. Rebuild the kernel whenever a denominator, the alternative direction or the nominal level changes.
+
+## A check to try
+
+A cached index vector only makes sense alongside its grid dimensions. An index of eleven can refer to a very different count pair when the first denominator changes. Retain the two sizes, the chosen level and the alternative convention as part of the key when reusing the calculation in a simulation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_design_kernel with infercalcR">
+<h3>Explore boschloo_design_kernel with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-design-kernel/comparison.png" alt="Tables, Size, Power by N. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Tables, Size, Power by N"><thead><tr><th scope="col">N</th><th scope="col">Tables</th><th scope="col">Size</th><th scope="col">Power</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>3</td><td>0.03515625</td><td>0.2534381</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>0.03092405</td><td>0.2579819</td></tr>
+<tr><th scope="row">6</th><td>8</td><td>0.03378827</td><td>0.3029728</td></tr>
+<tr><th scope="row">7</th><td>12</td><td>0.03757785</td><td>0.375977</td></tr>
+<tr><th scope="row">8</th><td>17</td><td>0.04112137</td><td>0.4580218</td></tr>
+<tr><th scope="row">9</th><td>23</td><td>0.04876709</td><td>0.5376073</td></tr>
+<tr><th scope="row">10</th><td>27</td><td>0.04470428</td><td>0.5452442</td></tr>
+<tr><th scope="row">11</th><td>34</td><td>0.0466402</td><td>0.5705623</td></tr>
+<tr><th scope="row">12</th><td>42</td><td>0.04954925</td><td>0.6074673</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-design-kernel/example.R" download="infercalcr-boschloo-design-kernel-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-design-kernel/observations.csv" download="infercalcr-boschloo-design-kernel-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-boschloo-design-kernel/comparison.csv" download="infercalcr-boschloo-design-kernel-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-design-kernel/comparison.png" download="infercalcr-boschloo-design-kernel-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(per_group = 4:12)
+tab <- purrr::map_dfr(dat$per_group, function(n) {
+  k <- boschloo_design_kernel(n,n,alpha = .05,variant = "less")
+  mass <- as.vector(outer(dbinom(0:n,n,.25),dbinom(0:n,n,.65)))
+  power <- binomial_region_probability(k$idx,n,n,.25,.65)
+  stopifnot(abs(power - sum(mass[k$idx])) < 1e-9)
+  data.frame(N = n, Tables = length(k$idx), Size = k$size$value, Power = power)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verifying exact power by summing rejected tables](../sample-size/inferguidr-boschloo-power.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

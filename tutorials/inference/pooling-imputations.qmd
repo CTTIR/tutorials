@@ -1,0 +1,135 @@
+---
+title: "Pooling estimates after multiple imputation"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Two of eight students omitted the number of pages they read."
+categories:
+  - Inferential Statistics
+  - missing-data
+  - imputation
+  - variance
+---
+
+## Introduction
+
+Two of eight students omitted the number of pages they read. A colleague returns three completed surveys and an interval from each. How much uncertainty remains about average reading volume? The three means differ because the missing entries could have taken different plausible values.
+
+## Prerequisites
+
+Use base R for the calculation and mice for a numerical cross-check. The three pairs of filled values are chosen by hand to make disagreement visible. They demonstrate pooling arithmetic. A real imputation analysis needs appropriate random draws from a model that reflects the missingness assumptions and the planned analysis.
+
+## Theory
+
+Calculate the mean and its estimated sampling variance separately for every completion. Average the variances to obtain the within-imputation component. Next calculate the sample variance of the three means. This between-imputation component captures how much the answer varies when the filled entries change.
+
+## Assumptions and design
+
+Rubin’s total variance adds the within component to the between component multiplied by one plus the reciprocal of the number of imputations. The extra fraction accounts for using a finite number of draws. The calculation uses variances until the last step. Averaging the three standard errors would lose the disagreement between the means.
+
+## Output and results
+
+The mean is 20.83 pages. The within variance is 4.90 squared pages and the between variance is 5.77. After multiplying the latter by four thirds the total is 12.59. The check compares that number with scalar pooling in mice using the large complete-sample convention.
+
+## Interpretation
+
+The illustrative Rubin interval is 11.89 to 29.78 pages with about 5.36 degrees of freedom. Averaging ordinary interval endpoints gives 15.65 to 26.02. These intervals differ both in their variance calculation and in their reference quantile. Only the former incorporates the shift in estimates across completions.
+
+## Comparing approaches
+
+For a small survey use a finite complete-data degrees-of-freedom adjustment, such as the Barnard–Rubin calculation in mice. Repeat with the actual sample size and parameter count. In regression, pool the coefficients and their variances on the fitted scale before transforming a log odds ratio back to an odds ratio.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/pooling-imputations/comparison.png" alt="Mean, Variance by Draw. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Variance by Draw"><thead><tr><th scope="col">Draw</th><th scope="col">Mean</th><th scope="col">Variance</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>18.25</td><td>4.0625</td></tr>
+<tr><th scope="row">2</th><td>21.25</td><td>3.848214</td></tr>
+<tr><th scope="row">3</th><td>23</td><td>6.785714</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pooling-imputations/example.R" download="pooling-imputations-example.R" class="no-external-icon">R script</a><a href="../../examples/pooling-imputations/observations.csv" download="pooling-imputations-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pooling-imputations/comparison.csv" download="pooling-imputations-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pooling-imputations/comparison.png" download="pooling-imputations-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+pages <- c(12, 16, 20, 21, 24, 27, NA, NA)
+fills <- list(c(11, 15), c(21, 29), c(29, 35))
+complete <- lapply(fills, function(z) replace(pages, is.na(pages), z))
+q <- vapply(complete, mean, numeric(1))
+u <- vapply(complete, var, numeric(1)) / length(pages)
+m <- length(q)
+within_var <- mean(u)
+between_var <- var(q)
+total <- within_var + (1 + 1/m) * between_var
+df <- (m - 1) * (1 + within_var / ((1 + 1/m) * between_var))^2
+pool <- mean(q) + c(-1, 1) * qt(.975, df) * sqrt(total)
+naive <- mean(q) + c(-1, 1) * qt(.975, 7) * mean(sqrt(u))
+check <- mice::pool.scalar(q, u, n = Inf)
+stopifnot(abs(check$t - total) < 1e-10)
+c(mean(q), within_var, between_var, total, df)
+rbind(pool, naive)
+
+dat <- data.frame(pages, do.call(cbind, complete))
+tab <- data.frame(Draw = 1:m, Mean = q, Variance = u)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the number of imputations, the model used to generate them, the target statistic and the pooling convention. Three completions are deliberately few. Increasing their number can stabilise the variance estimate but cannot repair a missing predictor that makes the imputation model implausible.
+
+## Further reading
+
+- [Multiple Imputation](../clinical-biostatistics/multiple-imputation.qmd)
+- [Scalar pooling in mice](https://amices.org/mice/reference/pool.scalar.html)

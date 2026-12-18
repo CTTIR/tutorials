@@ -1,0 +1,134 @@
+---
+title: "Mask overlap when a region changes – shrink · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What happens to overlap and boundary distance when we shrink a rectangular volume?"
+categories:
+  - DICOM Imaging
+  - tbimagR
+  - purrr
+---
+
+## The question
+
+What happens to overlap and boundary distance when we shrink a rectangular volume?
+
+In this example we use `tbimagR` and inspect `segmentation_agreement()`. The starting point is the volume reproducibility example below. Run the initial statements first, then inspect the object returned by the call before moving on to the plot.
+
+## Set up the comparison
+
+Follow `a` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The example explicitly sets step, pixdim, Step, Dice, Jaccard. Change one setting at a time and keep the original output for comparison. The script builds the full example before it extracts the quantities shown in the figure. Trace a row all the way from its input setting to the output table before rounding.
+
+The reference block contains eleven rows by eleven columns in five slices. Each voxel has a side length of one millimetre. The comparison block changes by a known number of rows at each step. The two arrays always share a grid, so no resampling is needed. A point retained in both regions contributes to the intersection. A point retained in either contributes to the union.
+
+## What the numbers measure
+
+The Jaccard coefficient divides the intersection size by the union size. Dice doubles the intersection size and divides it by the sum of the two region sizes. The relation between them is exact on a nonempty union. Multiply Jaccard by two and divide by one plus Jaccard to obtain Dice. A direct logical calculation checks Jaccard on every purrr iteration. The last column gives the Hausdorff distance in millimetres.
+
+A position recorded in array indices needs an origin, spacing and direction matrix before it can be interpreted in physical coordinates. Transform a corner and an interior point and then map both back. Checking only the centre can miss a reflected axis. A one-index shift has different consequences along axes with unequal spacing.
+
+## Read the table
+
+Dice ranges from 0.53333 for 7 to 1 for 0. Jaccard ranges from 0.36364 for 7 to 1 for 0. VolumeGap ranges from -0.385 for 7 to 0 for 0. Surface ranges from 0 for 0 to 7 for 7.
+
+At the middle displayed setting, step 4, the calculation gives Dice 0.77778, Jaccard 0.63636, VolumeGap -0.22, Surface 4. Repeat the calculation by hand for that row. Then compare it with the first and final rows to see which aspect of the input drives the change. Use the original values for numerical checks and round the display only after calculating differences.
+
+## An alternative analysis
+
+Compare a geometric approximation with voxel counts on drawn solids. Vary shape and spacing separately.
+
+The R setup is adapted from the public tbimagR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore segmentation_agreement() with tbimagR">
+<h3>Explore segmentation_agreement() with tbimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-segmentation-agreement/comparison.png" alt="Dice, Jaccard, VolumeGap, Surface by Step. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Dice, Jaccard, VolumeGap, Surface by Step"><thead><tr><th scope="col">Step</th><th scope="col">Dice</th><th scope="col">Jaccard</th><th scope="col">VolumeGap</th><th scope="col">Surface</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>0.952381</td><td>0.9090909</td><td>-0.055</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0.9</td><td>0.8181818</td><td>-0.11</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>0.8421053</td><td>0.7272727</td><td>-0.165</td><td>3</td></tr>
+<tr><th scope="row">4</th><td>0.7777778</td><td>0.6363636</td><td>-0.22</td><td>4</td></tr>
+<tr><th scope="row">5</th><td>0.7058824</td><td>0.5454545</td><td>-0.275</td><td>5</td></tr>
+<tr><th scope="row">6</th><td>0.625</td><td>0.4545455</td><td>-0.33</td><td>6</td></tr>
+<tr><th scope="row">7</th><td>0.5333333</td><td>0.3636364</td><td>-0.385</td><td>7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-segmentation-agreement/example.R" download="tbimagr-segmentation-agreement-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-segmentation-agreement/observations.csv" download="tbimagr-segmentation-agreement-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/tbimagr-segmentation-agreement/comparison.csv" download="tbimagr-segmentation-agreement-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-segmentation-agreement/comparison.png" download="tbimagr-segmentation-agreement-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(tbimagR)
+set.seed(2026)
+a <- array(0L, c(30, 30, 10))
+a[10:20, 10:20, 3:7] <- 1L
+dat <- data.frame(step = 0:7)
+tab <- purrr::map_dfr(dat$step, function(step) {
+  b <- a
+  if (step > 0) {
+    b[10:(9 + step), 10:20, 3:7] <- 0L
+  }
+  g <- segmentation_agreement(a, b, pixdim = c(1, 1, 1))
+  reference <- sum(a & b) / sum(a | b)
+  stopifnot(abs(reference - g$jaccard) < 1e-6)
+  data.frame(Step = step, Dice = g$dice, Jaccard = g$jaccard,
+             VolumeGap = g$volume_diff_ml, Surface = g$hd_mm)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Bland-Altman Limits of Agreement](../clinical-biostatistics/bland-altman-analysis.qmd)
+- [tbimagR package source and reference examples](https://github.com/CTTIR/tbimagR)

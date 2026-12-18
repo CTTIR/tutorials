@@ -1,0 +1,131 @@
+---
+title: "Compare two sets of object masks by instance (simulation) · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Should every object or every pixel have equal influence?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## Should every object or every pixel have equal influence?
+
+Six artificial object pairs have recorded reference size, predicted size and shared area. One prediction is empty. We compute an overlap score for each pair and compare the average of those scores with one score calculated after pooling all areas. Each method rewards a different pattern of agreement.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to segmantR::sg_predict_model against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 6 records and the result has 6 rows.
+
+A comparison of two masks depends on whether the question concerns covered area, individual objects or continuity. Choose the unit of analysis first and keep the original geometrical information available. The exercises use deliberately simple shapes and known counts. This allows a single change in geometry to be studied apart from the details of an image model.
+
+## Read the comparison
+
+The fourth reference object contains twelve pixels and has no predicted counterpart. Its score is zero. The average over six objects is approximately 0.678. Pooling areas gives about 0.798 because larger objects with good overlap contribute more to the denominator. The two values summarize exactly the same six pairs.
+
+Missed ranges from 1 to 13. Dice ranges from 0 to 0.95. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The input assumes an established pairing between instances. Matching objects is a separate step when a model splits or merges regions. Count unmatched instances explicitly and define the result for empty predictions before reducing the whole image to one score.
+
+## Try a change
+
+Double the areas of the best matched object while preserving its overlap fraction. Recompute the two summaries and decide which one changes. Then restore the original sizes and remove the missed object to see the effect of excluding difficult cases.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-predict-model/comparison.png" alt="Missed, Extra, Dice by Id. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Missed, Extra, Dice by Id"><thead><tr><th scope="col">Id</th><th scope="col">Missed</th><th scope="col">Extra</th><th scope="col">Dice</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>2</td><td>0.9268293</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>2</td><td>0.95</td></tr>
+<tr><th scope="row">3</th><td>5</td><td>3</td><td>0.7142857</td></tr>
+<tr><th scope="row">4</th><td>12</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>4</td><td>8</td><td>0.8723404</td></tr>
+<tr><th scope="row">6</th><td>13</td><td>13</td><td>0.6060606</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-predict-model/example.R" download="segmantr-sg-predict-model-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-predict-model/observations.csv" download="segmantr-sg-predict-model-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-predict-model/comparison.csv" download="segmantr-sg-predict-model-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-predict-model/comparison.png" download="segmantr-sg-predict-model-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4681)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- segmantR::sg_predict_model
+planned <- quote(segmantR::sg_predict_model(model, image, output = "mask"))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Id = 1:6, Reference = c(20,40,15,12,45,33),
+                  Predicted = c(21,40,13,0,49,33), Shared = c(19,38,10,0,41,20))
+tab <- purrr::pmap_dfr(dat, function(Id, Reference, Predicted, Shared) {
+  data.frame(Id = Id, Missed = Reference - Shared, Extra = Predicted - Shared,
+             Dice = 2 * Shared / (Reference + Predicted))
+})
+stopifnot(all(tab$Dice >= 0 & tab$Dice <= 1))
+print(2 * sum(dat$Shared) / sum(dat$Reference + dat$Predicted))
+print(mean(tab$Dice))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure mask overlap after a one-pixel displacement (simulation)](../dicom-imaging/fracimagr-nnunet-predict.qmd)
+- [Check continuity along a thin segmented structure (simulation)](../dicom-imaging/vascimagr-totalseg-vessels.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

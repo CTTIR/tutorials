@@ -1,0 +1,130 @@
+---
+title: "Test the execution order of dependent calculations · reflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a downstream calculation be declared before its input?"
+categories:
+  - Research Tools in R
+  - reflowR
+  - purrr
+---
+
+## Can a downstream calculation be declared before its input?
+
+One step takes the first nine entries of a sequence of squared integers. A second computes the cumulative sum of that subset. The script deliberately lists the cumulative operation first and supplies a named reference to the output of the subset step. The dependency is what determines the valid order of execution.
+
+## Set up the calculation
+
+The calculation uses reflowR with purrr. Start with the supplied R script in an empty working directory. Find the call to reflow_artifact_plan_run and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 9 rows, identified by the Length column.
+
+A plan gives each calculation an identifier and records how its output can be read later. The script builds a fresh plan in temporary storage and uses the value returned by the installed package. The CSV keeps the original numerical values needed to repeat the final comparison in a plain R session. The stage record and the values serve different purposes in that comparison.
+
+## Read the comparison
+
+The first cumulative sums are one, five and fourteen. At nine terms the sum is 285. Each difference between consecutive totals equals the last squared value added to the sequence. A separate closed expression for the sum of consecutive squares provides a check at every row instead of just the final value.
+
+Actual ranges from 1 to 285. LastValue ranges from 1 to 81. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check that the result bundle uses the intended node identifier before reading its value. The closed formula applies to the positive integers starting at one. Treat the original vector, the stored subset and the accumulated result as three different objects when diagnosing a discrepancy.
+
+## Try a change
+
+Change the subset to contain the first six terms. The final total should become 91 and the first six rows should agree with the original table. Then change the input sequence itself. Which part of the verification still works when the values are no longer consecutive squares?
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/reflowr-reflow-artifact-plan-run/comparison.png" alt="Actual, Formula, LastValue by Length. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Actual, Formula, LastValue by Length"><thead><tr><th scope="col">Length</th><th scope="col">Actual</th><th scope="col">Formula</th><th scope="col">LastValue</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>5</td><td>5</td><td>4</td></tr>
+<tr><th scope="row">3</th><td>14</td><td>14</td><td>9</td></tr>
+<tr><th scope="row">4</th><td>30</td><td>30</td><td>16</td></tr>
+<tr><th scope="row">5</th><td>55</td><td>55</td><td>25</td></tr>
+<tr><th scope="row">6</th><td>91</td><td>91</td><td>36</td></tr>
+<tr><th scope="row">7</th><td>140</td><td>140</td><td>49</td></tr>
+<tr><th scope="row">8</th><td>204</td><td>204</td><td>64</td></tr>
+<tr><th scope="row">9</th><td>285</td><td>285</td><td>81</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/reflowr-reflow-artifact-plan-run/example.R" download="reflowr-reflow-artifact-plan-run-example.R" class="no-external-icon">R script</a><a href="../../examples/reflowr-reflow-artifact-plan-run/observations.csv" download="reflowr-reflow-artifact-plan-run-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/reflowr-reflow-artifact-plan-run/comparison.csv" download="reflowr-reflow-artifact-plan-run-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/reflowr-reflow-artifact-plan-run/comparison.png" download="reflowr-reflow-artifact-plan-run-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4600)
+library(reflowR)
+dat <- data.frame(Value = (1:12)^2)
+dependency <- reflow_artifact_ref("subset", "value", read = TRUE)
+plan <- reflow_artifact_plan(
+  reflow_call_stage("total", "base::cumsum", list(x = dependency)),
+  reflow_call_stage("subset", "utils::head", list(x = dat$Value, n = 9)))
+output <- reflowR::reflow_artifact_plan_run(plan, tempfile())
+read <- function(id) readRDS(file.path(output$nodes[[id]]$descriptor$bundle, "value.rds"))
+totals <- read("total")
+values <- read("subset")
+tab <- purrr::map_dfr(seq_along(values), function(n) {
+  data.frame(Length = n, Actual = totals[n], Formula = n*(n+1)*(2*n+1)/6,
+             LastValue = values[n])
+})
+stopifnot(all(tab$Actual == tab$Formula), all(tab$LastValue == tab$Length^2))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Test whether a resumed calculation preserves the original result](reflowr-reflow-artifact-plan-resume.qmd)
+- [reflowR example and implementation](https://github.com/CTTIR/reflowR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

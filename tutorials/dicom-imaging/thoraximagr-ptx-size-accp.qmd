@@ -1,0 +1,120 @@
+---
+title: "Read an inclusive boundary on a measurement grid · thoraximagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What happens when a rounded reading lands exactly on an inclusive cut point?"
+categories:
+  - DICOM Imaging
+  - thoraximagR
+  - dplyr
+---
+
+## What happens when a rounded reading lands exactly on an inclusive cut point?
+
+A rule flags values at or above a fixed boundary. A reader sees one decimal place while the calculation receives two. Use a short series of synthetic distances to expose the difference between displaying a rounded number and actually applying the rule to that number. The outputs are binary indicators, with one denoting membership in the upper group.
+
+## Set up the calculation
+
+The calculation uses thoraximagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to ptx_size_accp and inspect the object passed to it before running the remaining lines. The input file contains 7 records. The results table has 7 rows, identified by the Distance column.
+
+Use the full precision column as the source for every alternative calculation. Store the decision and the displayed measurement in separate columns. The examples deliberately concentrate observations near boundaries to expose changes that could be rare in an ordinary sample. Their frequencies describe the chosen illustration and should never be interpreted as estimates from a sampled population.
+
+## Read the comparison
+
+At three the inclusive rule returns one and a strict comparison returns zero. The distances 2.96 and 2.99 are both below three, yet rounding to one decimal moves both onto the boundary. Their change in assignment is entirely explained by the order of the operations. A different display precision can hide that distinction.
+
+Original ranges from 0 to 1. Strict ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read the comparison from the unrounded input file. Subtract the strict flag from the original one. On this grid a nonzero difference identifies equality exactly. For computed decimal quantities record the measurement resolution and specify how values between instrument ticks are handled.
+
+## Try a change
+
+Repeat with a regular grid of hundredths spanning the boundary. Count the observations whose flag changes under rounding. Then give each distance a frequency and compute a weighted fraction of changes. This distinguishes sensitivity to the decision rule from sensitivity to the distribution of readings near the boundary.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/thoraximagr-ptx-size-accp/comparison.png" alt="Original, Coarse, Strict by Distance. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Original, Coarse, Strict by Distance"><thead><tr><th scope="col">Distance</th><th scope="col">Original</th><th scope="col">Coarse</th><th scope="col">Strict</th></tr></thead><tbody>
+<tr><th scope="row">2.9</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2.96</th><td>0</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">2.99</th><td>0</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">3.01</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">3.04</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">3.1</th><td>1</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/thoraximagr-ptx-size-accp/example.R" download="thoraximagr-ptx-size-accp-example.R" class="no-external-icon">R script</a><a href="../../examples/thoraximagr-ptx-size-accp/observations.csv" download="thoraximagr-ptx-size-accp-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/thoraximagr-ptx-size-accp/comparison.csv" download="thoraximagr-ptx-size-accp-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/thoraximagr-ptx-size-accp/comparison.png" download="thoraximagr-ptx-size-accp-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4769)
+dat <- data.frame(Centimetres = c(2.90, 2.96, 2.99, 3, 3.01, 3.04, 3.1))
+flag <- function(x) as.integer(thoraximagR::ptx_size_accp(x) == "large")
+tab <- dplyr::transmute(dat, Distance = Centimetres, Original = flag(Centimetres),
+                        Coarse = flag(round(Centimetres, 1)),
+                        Strict = as.integer(Centimetres > 3))
+stopifnot(all(tab$Original == (tab$Distance >= 3)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish a cut point from values just above it](fracimagr-matta-reduction.qmd)
+- [Quantify how discretisation changes a strict inequality](thoraximagr-ptx-size-bts.qmd)
+- [thoraximagR example and implementation](https://github.com/CTTIR/thoraximagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

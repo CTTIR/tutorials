@@ -1,0 +1,126 @@
+---
+title: "Read a correlation matrix back from its plotted labels · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a plotted correlation matrix contain the coefficients that were calculated?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## Does a plotted correlation matrix contain the coefficients that were calculated?
+
+Four numeric columns give six unique off-diagonal pairs. The figure uses Spearman correlation, so a strictly increasing transformation can leave the rank association unchanged even when the relationship is curved. The reference calculation uses the same rows and extracts the lower triangle once.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to figure_correlation_matrix and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 36 records. The results table has 6 rows, identified by the Rank column.
+
+A reader sees rounded strings while a statistical procedure uses numeric values. Preserve the full numerical result for every later calculation and apply formatting only at the final display step. One useful check reads labels from the completed table or plot, parses the numbers and compares them with the stored estimates under an explicit precision rule. The acceptable difference depends on how many digits were requested and on the scale of the quantity.
+
+## Read the comparison
+
+The plotted labels contain only a few significant digits. Sorting the six labels and the six exact coefficients lets us compare the two collections without assuming a drawing order. The largest coefficient reaches one because the order in the increasing example is preserved. The small gaps elsewhere are consistent with label rounding.
+
+Exact ranges from -0.11815 to 1. AbsoluteGap ranges from 0 to 0.00023938. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+There are six unique coefficients because a four-by-four symmetric matrix has four diagonal entries and twelve ordered off-diagonal positions. Matching the whole lower triangle prevents a duplicated diagonal from making the discrepancy look artificially small. The example uses complete input rows so every pair draws on the same number of observations.
+
+## Try a change
+
+Swap two variable names on a copy of the plotted matrix. A sorted comparison cannot detect this mistake. Add a check based on the row and column coordinates of every tile. State separately whether the numbers, their placement and their displayed precision are correct.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-figure-correlation-matrix/comparison.png" alt="Exact, Displayed, AbsoluteGap by Rank. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Exact, Displayed, AbsoluteGap by Rank"><thead><tr><th scope="col">Rank</th><th scope="col">Exact</th><th scope="col">Displayed</th><th scope="col">AbsoluteGap</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.1181467</td><td>-0.118</td><td>0.0001467181</td></tr>
+<tr><th scope="row">2</th><td>0.005920206</td><td>0.00592</td><td>2.059202e-07</td></tr>
+<tr><th scope="row">3</th><td>0.005920206</td><td>0.00592</td><td>2.059202e-07</td></tr>
+<tr><th scope="row">4</th><td>0.1822394</td><td>0.182</td><td>0.0002393822</td></tr>
+<tr><th scope="row">5</th><td>0.1822394</td><td>0.182</td><td>0.0002393822</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>1</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-figure-correlation-matrix/example.R" download="infereportr-figure-correlation-matrix-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-figure-correlation-matrix/observations.csv" download="infereportr-figure-correlation-matrix-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-figure-correlation-matrix/comparison.csv" download="infereportr-figure-correlation-matrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-figure-correlation-matrix/comparison.png" download="infereportr-figure-correlation-matrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4409)
+dat <- data.frame(x=1:36,y=sin((1:36)/4),z=rnorm(36))
+dat$w <- dat$x^2+dat$z
+fig <- infereportR::figure_correlation_matrix(dat,
+  method="correlation_spearman",digits=3L)
+print(fig)
+layers <- ggplot2::ggplot_build(fig)$data
+cells <- layers[[which(vapply(layers,function(x)"ir_row" %in% names(x),logical(1)))[1]]]
+shown <- sort(as.numeric(as.character(cells$label)))
+ref <- cor(dat,method="spearman")
+exact <- sort(ref[lower.tri(ref)])
+stopifnot(length(shown)==length(exact),max(abs(shown-exact))<.001)
+tab <- data.frame(Rank=seq_along(exact),Exact=exact,Displayed=shown,
+                  AbsoluteGap=abs(exact-shown))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Extract and check the estimate behind a plot annotation](infereportr-inference-results.qmd)
+- [Significant digits in a comparison of small estimates](infereportr-format-estimate.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

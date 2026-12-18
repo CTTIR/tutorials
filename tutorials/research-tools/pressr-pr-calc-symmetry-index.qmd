@@ -1,0 +1,128 @@
+---
+title: "Orientation and sign in a bilateral symmetry index · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which sign convention survives a swap of left and right?"
+categories:
+  - Research Tools in R
+  - pressR
+  - dplyr
+---
+
+## Which sign convention survives a swap of left and right?
+
+The left amplitude varies from two to twelve and the right amplitude remains seven. Each side occupies the same number of sensors. A common time profile ensures that differences between sides arise entirely from the chosen amplitudes. Dividing the difference by the mean of both sides treats their magnitudes symmetrically.
+
+## Set up the calculation
+
+The calculation uses pressR with dplyr. Start with the supplied R script in an empty working directory. Find the call to pr_calc_symmetry_index and inspect the object passed to it before running the remaining lines. The input file contains 11 records. The results table has 11 rows, identified by the Left column.
+
+A working sensor with a recorded zero is different from a location that was never sampled. Keep an availability map separate from the observed values. When a comparison is restricted to loaded positions, report how many positions remain in each region and how that count changes with time. A map with only a few active sites can produce the same scalar as a fully occupied grid even though the spatial evidence behind the result differs.
+
+## Read the comparison
+
+A left value of two and a right value of seven give a signed percentage below minus one hundred. The denominator is 4.5, which explains how this is possible. The alternative column uses seven as the reference and gives a different number. Switching the sides reverses only the sign in the symmetric calculation.
+
+Forward ranges from -111.11 to 52.632. RightReference ranges from -71.429 to 71.429. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Use twice the difference divided by the sum, then multiply by one hundred. The result is bounded between minus and plus two hundred when the values are nonnegative and their sum is positive. The script checks this expression and the sign reversal at every amplitude. Keeping an explicit left-to-right convention makes the sign reproducible.
+
+## Try a change
+
+Solve the expression for a positive left value approaching zero. Then consider the case where both sides are zero. Decide how to distinguish a balanced pair of large readings from an empty frame in a report that otherwise shows only an index.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-symmetry-index/comparison.png" alt="Forward, Reversed, RightReference by Left. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Forward, Reversed, RightReference by Left"><thead><tr><th scope="col">Left</th><th scope="col">Forward</th><th scope="col">Reversed</th><th scope="col">RightReference</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>-111.1111</td><td>111.1111</td><td>-71.42857</td></tr>
+<tr><th scope="row">3</th><td>-80</td><td>80</td><td>-57.14286</td></tr>
+<tr><th scope="row">4</th><td>-54.54545</td><td>54.54545</td><td>-42.85714</td></tr>
+<tr><th scope="row">5</th><td>-33.33333</td><td>33.33333</td><td>-28.57143</td></tr>
+<tr><th scope="row">6</th><td>-15.38462</td><td>15.38462</td><td>-14.28571</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>13.33333</td><td>-13.33333</td><td>14.28571</td></tr>
+<tr><th scope="row">9</th><td>25</td><td>-25</td><td>28.57143</td></tr>
+<tr><th scope="row">10</th><td>35.29412</td><td>-35.29412</td><td>42.85714</td></tr>
+<tr><th scope="row">11</th><td>44.44444</td><td>-44.44444</td><td>57.14286</td></tr>
+<tr><th scope="row">12</th><td>52.63158</td><td>-52.63158</td><td>71.42857</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-symmetry-index/example.R" download="pressr-pr-calc-symmetry-index-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-symmetry-index/observations.csv" download="pressr-pr-calc-symmetry-index-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-symmetry-index/comparison.csv" download="pressr-pr-calc-symmetry-index-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-symmetry-index/comparison.png" download="pressr-pr-calc-symmetry-index-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4562)
+dat <- data.frame(L=2:12,R=rep(7,11))
+lay <- pressR::pr_layout_from_index_map(matrix(1:4,2,2),sensor_area_cm2=1)
+index <- function(a,b) {
+  trial <- pressR::pr_trial(outer(c(1,2,1),c(a,a,b,b)),0:2,lay)
+  pressR::pr_calc_symmetry_index(trial,"force")
+}
+tab <- dplyr::transmute(dat,Left=L,Forward=mapply(index,L,R),
+                         Reversed=mapply(index,R,L),RightReference=100*(L-R)/R)
+stopifnot(max(abs(tab$Forward+tab$Reversed))<1e-9,
+          max(abs(tab$Forward-200*(dat$L-dat$R)/(dat$L+dat$R)))<1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Concentration indices and the size of the active grid](pressr-pr-calc-pci.qmd)
+- [When zeros change the apparent symmetry of a sensor map](pressr-pr-calc-symmetry-map.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

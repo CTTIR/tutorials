@@ -1,6 +1,7 @@
 ---
 title: Correspondence Analysis
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Low-dimensional biplot representation of contingency tables via chi-squared distance
 categories:
   - Multivariate Statistics
@@ -37,8 +38,10 @@ Count data in a rectangular contingency table with no zero marginal sums (all ro
 ```r
 library(FactoMineR); library(factoextra)
 
-data(smoke)
-ca_res <- CA(smoke, graph = FALSE)
+counts <- as.data.frame.matrix(margin.table(HairEyeColor, c(1, 2)))
+ca_res <- CA(counts, graph = FALSE)
+ca_res$eig
+
 fviz_ca_biplot(ca_res)
 summary(ca_res)
 ```
@@ -49,7 +52,87 @@ summary(ca_res)
 
 ## Interpretation
 
-A reporting sentence: "Correspondence analysis of the smoke dataset (5 rank levels × 4 smoking categories) decomposed total inertia of 0.085 into three principal axes; the first axis (88 % of inertia) placed senior employees close to the 'heavy smoker' category and junior managers near 'none', suggesting an age-rank-smoking association beyond chance ($\chi^2 = 16.4$, $p = 0.17$ — the visual association is strong but the statistical test is underpowered for this small table)." Always quote the proportion of inertia displayed and complement with the chi-squared test.
+The example sums the third dimension of the built-in table, leaving counts for hair and eye colour. Check the marginal frequencies and inspect the row profiles. The first two columns of the row coordinates summarise differences among those profiles. Report the cumulative proportion of inertia from the second row of the eigenvalue table. Distances among row points can be informative, but the distance from a row point directly to a column point depends on how the biplot is scaled. For a particular combination, compare the observed count to the independence model directly.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Changing coordinates and explained variation">
+<h3>Changing coordinates and explained variation</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/correspondence-analysis/comparison.png" alt="Variance, Share, Cumulative by Component. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Variance, Share, Cumulative by Component"><thead><tr><th scope="col">Component</th><th scope="col">Variance</th><th scope="col">Share</th><th scope="col">Cumulative</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3.6711</td><td>0.61185</td><td>0.61185</td></tr>
+<tr><th scope="row">2</th><td>0.5594316</td><td>0.09323861</td><td>0.7050886</td></tr>
+<tr><th scope="row">3</th><td>0.5394617</td><td>0.08991028</td><td>0.7949989</td></tr>
+<tr><th scope="row">4</th><td>0.4601319</td><td>0.07668865</td><td>0.8716875</td></tr>
+<tr><th scope="row">5</th><td>0.4194794</td><td>0.06991323</td><td>0.9416008</td></tr>
+<tr><th scope="row">6</th><td>0.3503954</td><td>0.05839924</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/correspondence-analysis/example.R" download="correspondence-analysis-example.R" class="no-external-icon">R script</a><a href="../../examples/correspondence-analysis/observations.csv" download="correspondence-analysis-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/correspondence-analysis/comparison.csv" download="correspondence-analysis-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/correspondence-analysis/comparison.png" download="correspondence-analysis-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(16400222)
+signal <- rnorm(90)
+dat <- as.data.frame(replicate(6, signal + rnorm(90)))
+fit <- prcomp(dat, scale. = TRUE)
+share <- fit$sdev^2 / sum(fit$sdev^2)
+tab <- data.frame(Component = seq_along(share), Variance = fit$sdev^2,
+                  Share = share, Cumulative = cumsum(share))
+stopifnot(abs(sum(share) - 1) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

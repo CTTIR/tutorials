@@ -1,0 +1,128 @@
+---
+title: "Combining effect and probability filters in a volcano plot · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many labels survive an effect threshold after multiplicity adjustment?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## How many labels survive an effect threshold after multiplicity adjustment?
+
+The synthetic table assigns an effect and a probability to each of 32 labels. The figure illustrates a reference bound of 0.005. The accompanying sensitivity calculation uses a separate 0.05 criterion before and after a Benjamini–Hochberg adjustment. Read those two conventions separately.
+
+![Combining effect and probability filters in a volcano plot](../../examples/phenoscapr-plotvolcano/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotVolcano()` to follow the example. The first minimum of Raw is 1 at MinEffect 2. The maximum is 14 at MinEffect 0.
+
+Open **Explore relationships** and select Adjusted vertically. Switch the horizontal choice between row number and Raw. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Compute the adjustment over the complete family before applying the effect filter. Repeating the adjustment within each selected subset would change the denominator along the curve. Count entries passing the magnitude rule alone first. Probabilities here were drawn on a log scale for a display exercise. Their distribution cannot be used to measure a false discovery rate.
+
+## Reconstruct a mark from the source
+
+Choose a single displayed group and recover its input rows before applying any display transformation. Check the sort order, the grouping variable and the rule used to map values to position or colour. Rebuild that group by itself and compare the axis limits with the original panel. Automatic rescaling can make the same observations look much more variable. Keep common limits whenever the intended task is comparison across panels.
+
+## Reproduce the result in R
+
+The accompanying extract contains 32 rows with the following fields in file order — `d`, `p`, `name`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotVolcano() with phenoscapR">
+<h3>Explore PlotVolcano() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotvolcano/comparison.png" alt="Selected, Raw, Adjusted by MinEffect. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Selected, Raw, Adjusted by MinEffect"><thead><tr><th scope="col">MinEffect</th><th scope="col">Selected</th><th scope="col">Raw</th><th scope="col">Adjusted</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>32</td><td>14</td><td>12</td></tr>
+<tr><th scope="row">0.25</th><td>22</td><td>10</td><td>10</td></tr>
+<tr><th scope="row">0.5</th><td>19</td><td>8</td><td>8</td></tr>
+<tr><th scope="row">0.75</th><td>11</td><td>5</td><td>5</td></tr>
+<tr><th scope="row">1</th><td>10</td><td>5</td><td>5</td></tr>
+<tr><th scope="row">1.25</th><td>8</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">1.5</th><td>5</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">1.75</th><td>3</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotvolcano/example.R" download="phenoscapr-plotvolcano-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotvolcano/observations.csv" download="phenoscapr-plotvolcano-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotvolcano/comparison.csv" download="phenoscapr-plotvolcano-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotvolcano/comparison.png" download="phenoscapr-plotvolcano-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(d = rnorm(32), p = 10^runif(32,-3,0), name = paste0("E",1:32))
+view <- PlotVolcano(dat, stats = data.frame(p_bound = .005), effect = "d", label = "name")
+tab <- purrr::map_dfr(seq(0,2,.25),function(k) {
+  selected <- abs(dat$d) >= k
+  data.frame(MinEffect = k, Selected = sum(selected), Raw = sum(selected & dat$p < .05),
+    Adjusted = sum(selected & p.adjust(dat$p,"BH") < .05))
+})
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find how many additional entries pass the raw probability criterion at the smallest magnitude cutoff compared with the adjusted criterion.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Raw[1]-x$Adjusted[1]
+```
+
+The result from the supplied file is **2**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Checking class coverage in a coloured territory map](../spatial-imaging/phenoscapr-plotterritories.qmd)
+- [Comparing distributions on offset ridgelines](../spatial-imaging/phenoscapr-ridgeplot.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

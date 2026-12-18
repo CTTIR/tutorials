@@ -1,0 +1,134 @@
+---
+title: "Combine region masks without double counting (simulation) · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What goes wrong when overlapping region sizes are added?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - purrr
+---
+
+## What goes wrong when overlapping region sizes are added?
+
+An image workflow may return several masks for the same grid. Suppose the question concerns the area covered by at least one of two masks. Their individual sizes are sufficient only if they are disjoint. The example uses two rectangular strips with identical width and moves one across the other.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to fracimagR::totalseg_bones against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 288 records and the result has 11 rows.
+
+A named list of regions describes which objects an image workflow is expected to return. A mask records positions associated with one of those names. Keep these two representations separate in the analysis. Knowing the list is useful for detecting omissions, while a question about area or overlap requires the grid itself.
+
+## Read the comparison
+
+Each strip contains 120 pixels. At zero shift the masks coincide and the union has just 120 pixels. At a shift of five they share sixty pixels and the union contains 180. After ten pixels of displacement they are disjoint and the sum of the two individual sizes finally equals the union.
+
+Sum remains at 240. Union ranges from 120 to 240. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The union count plus the intersection count must equal the sum of the two individual counts. For a real collection of masks also compare grid dimensions, spacing and origin. Matching dimensions alone cannot establish that the pixels refer to the same locations.
+
+## Try a change
+
+Add a third strip and count membership per pixel. Compare the number of pixels with at least one label, exactly one label and more than one label. Think about which of these totals answers a question about coverage and which answers a question about overlap.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-totalseg-bones/comparison.png" alt="Sum, Intersection, Union by Shift. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Sum, Intersection, Union by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Sum</th><th scope="col">Intersection</th><th scope="col">Union</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>240</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">1</th><td>240</td><td>108</td><td>132</td></tr>
+<tr><th scope="row">2</th><td>240</td><td>96</td><td>144</td></tr>
+<tr><th scope="row">3</th><td>240</td><td>84</td><td>156</td></tr>
+<tr><th scope="row">4</th><td>240</td><td>72</td><td>168</td></tr>
+<tr><th scope="row">5</th><td>240</td><td>60</td><td>180</td></tr>
+<tr><th scope="row">6</th><td>240</td><td>48</td><td>192</td></tr>
+<tr><th scope="row">7</th><td>240</td><td>36</td><td>204</td></tr>
+<tr><th scope="row">8</th><td>240</td><td>24</td><td>216</td></tr>
+<tr><th scope="row">9</th><td>240</td><td>12</td><td>228</td></tr>
+<tr><th scope="row">10</th><td>240</td><td>0</td><td>240</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-totalseg-bones/example.R" download="fracimagr-totalseg-bones-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-totalseg-bones/observations.csv" download="fracimagr-totalseg-bones-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-totalseg-bones/comparison.csv" download="fracimagr-totalseg-bones-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-totalseg-bones/comparison.png" download="fracimagr-totalseg-bones-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4172)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- fracimagR::totalseg_bones
+planned <- quote(fracimagR::totalseg_bones(input, task = "total", output_dir = output_dir))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- expand.grid(X = 1:24, Y = 1:12)
+tab <- purrr::map_dfr(0:10, function(offset) {
+  a <- dat$X <= 10
+  b <- dat$X > offset & dat$X <= offset + 10
+  data.frame(Shift = offset, Sum = sum(a) + sum(b), Intersection = sum(a & b),
+             Union = sum(a | b))
+})
+stopifnot(all(tab$Sum - tab$Intersection == tab$Union))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check a region list before joining image summaries](fracimagr-totalseg-bone-rois.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,6 +1,7 @@
 ---
 title: Metropolis-Hastings
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: The foundational MCMC algorithm with proposal distribution and accept/reject rule
 categories:
   - Bayesian Statistics
@@ -71,6 +72,92 @@ A 10,000-step chain whose post-burn-in histogram aligns with the analytic Beta(4
 ## Interpretation
 
 A reporting sentence: "A random-walk Metropolis-Hastings sampler with proposal $\mathcal N(\theta^{(t)}, 0.1^2)$ produced 9,000 post-burn-in draws; the histogram tracked the analytic Beta(4, 8) target, and the posterior mean of 0.33 matched the closed-form value to within Monte Carlo error." Quote the acceptance rate so readers can judge whether the proposal was tuned reasonably.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Posterior draws under a normal reference model">
+<h3>Posterior draws under a normal reference model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/metropolis-hastings/comparison.png" alt="Mean, Spread, Theory by N. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, Theory by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">Theory</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>1.046637</td><td>0.3882612</td><td>0.4082483</td></tr>
+<tr><th scope="row">10</th><td>1.266861</td><td>0.2939567</td><td>0.3015113</td></tr>
+<tr><th scope="row">15</th><td>1.7182</td><td>0.2411683</td><td>0.25</td></tr>
+<tr><th scope="row">20</th><td>1.657682</td><td>0.2182157</td><td>0.2182179</td></tr>
+<tr><th scope="row">25</th><td>1.730437</td><td>0.1903249</td><td>0.1961161</td></tr>
+<tr><th scope="row">30</th><td>1.709349</td><td>0.1795354</td><td>0.1796053</td></tr>
+<tr><th scope="row">35</th><td>1.789809</td><td>0.1692545</td><td>0.1666667</td></tr>
+<tr><th scope="row">40</th><td>1.874551</td><td>0.1554032</td><td>0.1561738</td></tr>
+<tr><th scope="row">45</th><td>1.927821</td><td>0.1499106</td><td>0.147442</td></tr>
+<tr><th scope="row">50</th><td>1.881388</td><td>0.1388558</td><td>0.140028</td></tr>
+<tr><th scope="row">55</th><td>1.826429</td><td>0.1336913</td><td>0.1336306</td></tr>
+<tr><th scope="row">60</th><td>1.859908</td><td>0.1291492</td><td>0.1280369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/metropolis-hastings/example.R" download="metropolis-hastings-example.R" class="no-external-icon">R script</a><a href="../../examples/metropolis-hastings/observations.csv" download="metropolis-hastings-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/metropolis-hastings/comparison.csv" download="metropolis-hastings-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/metropolis-hastings/comparison.png" download="metropolis-hastings-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(8199941)
+dat <- data.frame(observation = rnorm(60, 2, 1))
+n <- seq(5, 60, 5)
+estimate <- cumsum(dat$observation)[n] / (n+1)
+draws <- sapply(seq_along(n), function(j)
+  rnorm(1500, estimate[j], 1/sqrt(n[j]+1)))
+tab <- data.frame(N = n, Mean = colMeans(draws),
+                  Spread = apply(draws, 2, sd), Theory = 1/sqrt(n+1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

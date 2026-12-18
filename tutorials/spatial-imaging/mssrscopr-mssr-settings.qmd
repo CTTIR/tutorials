@@ -1,0 +1,121 @@
+---
+title: "Replay a numerical image transform from its recorded settings · mssrscopR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can an image calculation be repeated from the settings stored in its result?"
+categories:
+  - Spatial Image Analysis
+  - mssrscopR
+  - purrr
+---
+
+## Can an image calculation be repeated from the settings stored in its result?
+
+Start with a small rectangular grid containing a known sequence of numbers. Apply an image transform under five choices of width. For each result extract the settings recorded by the package and use them to repeat the operation on the original image. The test focuses on whether the settings are sufficient to recover the numerical result.
+
+## Set up the calculation
+
+The calculation uses mssrscopR with purrr. Start with the supplied R script in an empty working directory. Find the call to mssr_settings and inspect the object passed to it before running the remaining lines. The input file contains 35 records. The results table has 5 rows, identified by the Width column.
+
+A recorded parameter is valuable only in combination with the input on which it operated. The script constructs the numerical example locally and retains the grid or wavelength values in the download. Inspect the first and last positions as well as the overall mean. An endpoint convention or a difference in sampling can affect an edge while barely changing a summary over the full array.
+
+## Read the comparison
+
+All five trials produce 140 values and the largest discrepancy between each calculation and its replay is zero. Several adjacent width choices also give similar averages. Equal averages across settings are a weaker finding because two images can have identical averages and very different arrangements of values.
+
+Values remains at 140. Error remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Take the maximum absolute difference over corresponding positions for each pair of runs. A single changed pixel can then be detected even when positive and negative differences cancel in the mean. Retain the input values, grid convention and installed package version with the saved settings for a later replay.
+
+## Try a change
+
+Change just one recovered setting in a copy and repeat the calculation. Inspect both the output dimensions and the numerical values before calculating a difference. A setting that changes grid size requires a spatial alignment step before corresponding values can be compared.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/mssrscopr-mssr-settings/comparison.png" alt="Values, Average, Error by Width. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Values, Average, Error by Width"><thead><tr><th scope="col">Width</th><th scope="col">Values</th><th scope="col">Average</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">1.5</th><td>140</td><td>1.836222</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>140</td><td>1.836222</td><td>0</td></tr>
+<tr><th scope="row">2.5</th><td>140</td><td>1.836222</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>140</td><td>1.962892</td><td>0</td></tr>
+<tr><th scope="row">3.5</th><td>140</td><td>2.090691</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mssrscopr-mssr-settings/example.R" download="mssrscopr-mssr-settings-example.R" class="no-external-icon">R script</a><a href="../../examples/mssrscopr-mssr-settings/observations.csv" download="mssrscopr-mssr-settings-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mssrscopr-mssr-settings/comparison.csv" download="mssrscopr-mssr-settings-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mssrscopr-mssr-settings/comparison.png" download="mssrscopr-mssr-settings-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4464)
+x <- matrix(seq_len(35), 5, 7)
+dat <- data.frame(expand.grid(Y = 1:5, X = 1:7), Value = as.vector(x))
+tab <- purrr::map_dfr(c(1.5, 2, 2.5, 3, 3.5), function(width) {
+  result <- mssrscopR::mssr(x, fwhm = width, amp = 2, grid = "endpoint")
+  saved <- mssrscopR::mssr_settings(result)
+  replay <- do.call(mssrscopR::mssr, c(list(x = x, max_memory_bytes = 1024^3), saved))
+  data.frame(Width = width, Values = length(replay$values), Average = mean(replay$values),
+             Error = max(abs(result$values - replay$values)))
+})
+stopifnot(all(tab$Error == 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare two synthetic reference curves on a shared grid](../spectral-imaging/hyperspectr-hs-chromophore-data.qmd)
+- [mssrscopR example and implementation](https://github.com/CTTIR/mssrscopR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

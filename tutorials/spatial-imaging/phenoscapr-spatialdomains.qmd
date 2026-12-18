@@ -1,0 +1,128 @@
+---
+title: "Neighbourhood size and the balance of spatial domains · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does smoothing over more neighbours produce four similarly sized groups?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## Does smoothing over more neighbours produce four similarly sized groups?
+
+Standardise two features and request four domains for a series of neighbourhood sizes. Hold the random seed fixed. The sum of squared membership proportions is the probability that two independent draws with replacement have the same domain. It is invariant to a permutation of domain names.
+
+## Inspect the comparison
+
+Use `phenoscapR::SpatialDomains()` to follow the example. Concentration ranges from 0.2750781 to 0.3070312. The first rows attaining those limits have Neighbours values 8 and 3, respectively. The first minimum of MinSize is 13 at Neighbours 3. The maximum is 23 at Neighbours 16.
+
+Follow Concentration and MinSize together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Neighbours before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Four equally sized groups give one quarter. Concentration increases as membership becomes less balanced. Identical values can still describe quite different maps. Retain the assignment vectors and cross-tabulate two solutions before claiming stability. Comparing coordinates of boundaries adds another check when a small, contiguous group matters more than a global balance measure.
+
+## Separate the field from its partition
+
+Plot the complete field on equal horizontal and vertical scales before inspecting the chosen subsets. Keep the viewport fixed when changing a tuning parameter. If the partition changes, record both the objects that changed assignment and the area affected. A large region can contain only a few points. A small shift in a dense area can reassign many of them. The preferred stability measure depends on whether the scientific unit is a point or a location.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`, `first`, `second`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore SpatialDomains() with phenoscapR">
+<h3>Explore SpatialDomains() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-spatialdomains/comparison.png" alt="MinSize, MaxSize, Concentration by Neighbours. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="MinSize, MaxSize, Concentration by Neighbours"><thead><tr><th scope="col">Neighbours</th><th scope="col">MinSize</th><th scope="col">MaxSize</th><th scope="col">Concentration</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>13</td><td>59</td><td>0.3070312</td></tr>
+<tr><th scope="row">5</th><td>18</td><td>57</td><td>0.2949219</td></tr>
+<tr><th scope="row">8</th><td>21</td><td>52</td><td>0.2750781</td></tr>
+<tr><th scope="row">12</th><td>19</td><td>52</td><td>0.2788281</td></tr>
+<tr><th scope="row">16</th><td>23</td><td>56</td><td>0.2769531</td></tr>
+<tr><th scope="row">24</th><td>19</td><td>55</td><td>0.2786719</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-spatialdomains/example.R" download="phenoscapr-spatialdomains-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-spatialdomains/observations.csv" download="phenoscapr-spatialdomains-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-spatialdomains/comparison.csv" download="phenoscapr-spatialdomains-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-spatialdomains/comparison.png" download="phenoscapr-spatialdomains-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+dat$first <- rnorm(160) + dat$x / 30
+dat$second <- rnorm(160) + dat$y / 35
+meta <- data.frame(cell_id = 1:160, sample_id = "one", phenotype = dat$class)
+obj <- CreateSpatialObject(as.matrix(dat[c("first","second")]), dat[c("x","y")], meta)
+obj <- NormaliseData(obj, "zscore")
+tab <- purrr::map_dfr(c(3,5,8,12,16,24), function(k) {
+  labels <- SpatialDomains(obj, n_domains = 4, k = k, seed = 12)$domain
+  counts <- as.integer(table(labels))
+  data.frame(Neighbours = k, MinSize = min(counts), MaxSize = max(counts),
+             Concentration = sum((counts / sum(counts))^2))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Invert the smallest concentration to obtain an effective number of equally sized domains. A value close to four indicates a fairly even split.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+1/min(x$Concentration)
+```
+
+The result from the supplied file is **3.635331**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Moving the origin of a density grid](../spatial-imaging/phenoscapr-densestgridwindow.qmd)
+- [How a territory cap changes polygon complexity](../spatial-imaging/phenoscapr-territorytiles.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

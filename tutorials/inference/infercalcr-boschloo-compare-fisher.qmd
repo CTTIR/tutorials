@@ -1,0 +1,123 @@
+---
+title: "Comparing Boschloo and Fisher rejection probabilities"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When does an extra rejected table materially change power?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+When does an extra rejected table materially change power?
+
+For groups of five and seven, the full experiment has forty-eight count pairs. Mark each pair with the decision from two exact procedures at the same nominal level. The Fisher comparison conditions on the combined number of successes. The Boschloo procedure evaluates the resulting ordering across the full experiment with fixed group sizes.
+
+## Setting up the calculation
+
+The infercalcR function `boschloo_compare_fisher()` supplies the starting point. In this one-sided example six tables are accepted as evidence by both procedures and one additional table enters the Boschloo region alone. The extra probability of rejection equals the probability assigned to that single table. It depends on both generating probabilities, so a count of the extra outcomes cannot quantify the advantage.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+Across the 9 displayed settings, Fisher ranges from 6.0477e-05 to 0.7655. Inspect the row for Second 0.9 in the results table. Its values are Fisher 0.7655, Boschloo 0.77303. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+Keep the first success probability at 0.2 and change the other. Compare the difference in rejection rates at the null and at the proposed alternative. The dominance check in the code applies to this matched choice of tail and ordering. Two-sided conventions need a fresh comparison of their actual regions.
+
+## A check to try
+
+For a second illustration, set both probabilities to one half. Each count pair then has weight proportional to the product of two binomial coefficients. Counting each pair once would give the extreme corners the same influence as much more frequent central outcomes. This mistake is especially easy to make when aggregating a table by category.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_compare_fisher with infercalcR">
+<h3>Explore boschloo_compare_fisher with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-compare-fisher/comparison.png" alt="Fisher, Boschloo by Second. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Fisher, Boschloo by Second"><thead><tr><th scope="col">Second</th><th scope="col">Fisher</th><th scope="col">Boschloo</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>6.047744e-05</td><td>0.000896553</td></tr>
+<tr><th scope="row">0.2</th><td>0.001685586</td><td>0.01108083</td></tr>
+<tr><th scope="row">0.3</th><td>0.01103321</td><td>0.04289698</td></tr>
+<tr><th scope="row">0.4</th><td>0.03959423</td><td>0.1030121</td></tr>
+<tr><th scope="row">0.5</th><td>0.10144</td><td>0.19104</td></tr>
+<tr><th scope="row">0.6</th><td>0.2083022</td><td>0.3034291</td></tr>
+<tr><th scope="row">0.7</th><td>0.3638272</td><td>0.438176</td></tr>
+<tr><th scope="row">0.8</th><td>0.5583457</td><td>0.5959267</td></tr>
+<tr><th scope="row">0.9</th><td>0.7655018</td><td>0.7730265</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-compare-fisher/example.R" download="infercalcr-boschloo-compare-fisher-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-compare-fisher/observations.csv" download="infercalcr-boschloo-compare-fisher-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-boschloo-compare-fisher/comparison.csv" download="infercalcr-boschloo-compare-fisher-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-compare-fisher/comparison.png" download="infercalcr-boschloo-compare-fisher-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- boschloo_compare_fisher(5, 7, variant = "less", p1 = .2, p2 = .6)$tables
+tab <- purrr::map_dfr(seq(.1,.9,.1), function(p) {
+  mass <- dbinom(dat$x1,5,.2)*dbinom(dat$x2,7,p)
+  data.frame(Second = p, Fisher = sum(mass[dat$fisher_reject]),
+             Boschloo = sum(mass[dat$boschloo_reject]))
+})
+stopifnot(all(tab$Boschloo + 1e-8 >= tab$Fisher))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Matching the direction of two Boschloo implementations](infercalcr-boschloo-test.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

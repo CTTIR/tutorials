@@ -1,0 +1,127 @@
+---
+title: "Locate boundary changes in an ordered decision rule · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which boundary changes the outcome of an ordered rule?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - purrr
+---
+
+## Which boundary changes the outcome of an ordered rule?
+
+A sequence of comparisons may give the first satisfied condition priority. Moving a later boundary will only affect observations that reach it. This exercise examines the default numerical constants in a package using an artificial grid of pairs near each boundary. The entries are chosen to illustrate the order of operations and carry no interpretation for an individual image.
+
+## Set up the calculation
+
+The calculation uses vascimagR with purrr. Start with the supplied R script in an empty working directory. Find the call to ct_phase_thresholds and inspect the object passed to it before running the remaining lines. The input file contains 18 records. The results table has 9 rows, identified by the Delta column.
+
+Use the supplied values as abstract numerical inputs. The first column identifies a displacement from the starting rule. The remaining columns use a count over the same set of pairs. For each displacement return to the original grid, apply the rule once and store both the new result and its difference from the reference. This keeps changes in the rule separate from changes in the distribution of values.
+
+## Read the comparison
+
+Each column counts changes from the original output after moving one constant while holding the other two fixed. At displacement zero every count must be zero. At minus four the first two changes each affect three pairs and the final one affects two. Those equal counts need not refer to the same pairs. Inspect the changed row indices before drawing a conclusion.
+
+FirstGate ranges from 0 to 6. LastGate ranges from 0 to 7. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Always start each perturbation with a fresh copy of the defaults. Accumulating displacements would mix several different experiments in one table. Counts depend on the chosen grid density. This is a software behaviour exercise and provides no basis for choosing values for real observations.
+
+## Try a change
+
+Use a grid with smaller steps close to the equality cases. Compare one positive and one negative displacement. A strict comparison and an inclusive comparison differ exactly at equality. These rows are therefore especially useful when checking a second implementation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-ct-phase-thresholds/comparison.png" alt="FirstGate, GapGate, LastGate by Delta. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="FirstGate, GapGate, LastGate by Delta"><thead><tr><th scope="col">Delta</th><th scope="col">FirstGate</th><th scope="col">GapGate</th><th scope="col">LastGate</th></tr></thead><tbody>
+<tr><th scope="row">-4</th><td>3</td><td>3</td><td>2</td></tr>
+<tr><th scope="row">-3</th><td>3</td><td>3</td><td>2</td></tr>
+<tr><th scope="row">-2</th><td>3</td><td>3</td><td>2</td></tr>
+<tr><th scope="row">-1</th><td>3</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">0</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>3</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">2</th><td>6</td><td>5</td><td>7</td></tr>
+<tr><th scope="row">3</th><td>6</td><td>6</td><td>7</td></tr>
+<tr><th scope="row">4</th><td>6</td><td>6</td><td>7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-ct-phase-thresholds/example.R" download="vascimagr-ct-phase-thresholds-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-ct-phase-thresholds/observations.csv" download="vascimagr-ct-phase-thresholds-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/vascimagr-ct-phase-thresholds/comparison.csv" download="vascimagr-ct-phase-thresholds-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-ct-phase-thresholds/comparison.png" download="vascimagr-ct-phase-thresholds-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4783)
+rules <- vascimagR::ct_phase_thresholds()
+dat <- expand.grid(First = c(84, 85, 86, 229, 230, 231), Second = c(139, 140, 141))
+codes <- function(r) vascimagR::ct_phase(dat$First, dat$Second, r)$phase
+ref <- codes(rules)
+tab <- purrr::map_dfr(-4:4, function(offset) {
+  count <- function(j) {
+    alt <- rules
+    alt[j] <- alt[j] + offset
+    sum(codes(alt) != ref)
+  }
+  data.frame(Delta = offset, FirstGate = count(1), GapGate = count(2), LastGate = count(3))
+})
+stopifnot(all(tab[tab$Delta == 0, -1] == 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [vascimagR example and implementation](https://github.com/CTTIR/vascimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

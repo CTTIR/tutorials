@@ -1,0 +1,120 @@
+---
+title: "Place group labels with coordinate medians · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Where should a label sit when a group has a distant point?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - dplyr
+---
+
+## Where should a label sit when a group has a distant point?
+
+Generate four clouds of coordinates and move one horizontal value far to the right in each of the first two groups. A label placed at the arithmetic centre follows those extreme values. Taking a median separately on each axis gives a location that is less sensitive to a small number of displaced observations.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to ClusterLabelPositions and inspect the object passed to it before running the remaining lines. The input file contains 60 records. The results table has 4 rows, identified by the cluster column.
+
+The location of a label, the outline of a dense group and the limits of the plotting region are three choices made after computing coordinates. Change one at a time and inspect the same points under both settings. A group can look more compact because an outer point was cropped, because the density was smoothed or because a different label moved the eye towards the centre.
+
+## Read the comparison
+
+For group A the horizontal mean is about 4.93, whereas the label remains near 2.87. The Nearest column measures distance from the median position to an observed point. A positive value means that the two median coordinates need not have occurred together in one record.
+
+Mid ranges from 2.8668 to 11.825. LabelX ranges from 2.8668 to 11.825. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The direct calculation uses the same group labels to recompute the horizontal medians and joins by label. The minimum size filter is set to ten. Raise it above the number of points in one group and check which label disappears before comparing the two tables.
+
+## Try a change
+
+Make a ring of points around an empty centre. Compare the coordinate median with the position of the nearest actual observation. Decide whether the purpose of the label is to show a group centre or to point to a representative member. Pick the placement rule accordingly.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-clusterlabelpositions/comparison.png" alt="Mid, Centroid, Nearest, LabelX by cluster. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mid, Centroid, Nearest, LabelX by cluster"><thead><tr><th scope="col">cluster</th><th scope="col">Mid</th><th scope="col">Centroid</th><th scope="col">Nearest</th><th scope="col">LabelX</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>2.866793</td><td>4.925541</td><td>0.2426975</td><td>2.866793</td></tr>
+<tr><th scope="row">B</th><td>5.849648</td><td>7.667988</td><td>0.07689414</td><td>5.849648</td></tr>
+<tr><th scope="row">C</th><td>9.041516</td><td>9.135769</td><td>0.1735986</td><td>9.041516</td></tr>
+<tr><th scope="row">D</th><td>11.82493</td><td>11.80123</td><td>0</td><td>11.82493</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-clusterlabelpositions/example.R" download="phenoscapr-clusterlabelpositions-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-clusterlabelpositions/observations.csv" download="phenoscapr-clusterlabelpositions-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-clusterlabelpositions/comparison.csv" download="phenoscapr-clusterlabelpositions-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-clusterlabelpositions/comparison.png" download="phenoscapr-clusterlabelpositions-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4474)
+dat <- data.frame(cluster = rep(LETTERS[1:4], each = 15),
+                  x = rep(1:4 * 3, each = 15) + rnorm(60), y = rnorm(60))
+dat$x[c(15, 30)] <- 35
+lab <- phenoscapR::ClusterLabelPositions(dat, min_points = 10)
+z <- dplyr::summarise(dplyr::group_by(dat, cluster),
+                       Mid = median(x), Centroid = mean(x),
+                       Nearest = min(sqrt((x - median(x))^2 + (y - median(y))^2)))
+tab <- data.frame(z, LabelX = lab$x[match(z$cluster, lab$label)])
+stopifnot(all(tab$Mid == tab$LabelX))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Track the span of a density contour across resolutions](phenoscapr-densitylevelcontour.qmd)
+- [Quantify what a cropped embedding hides](phenoscapr-embeddinglimits.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,131 @@
+---
+title: "Evaluating image masks across a collection"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "An image collection contains a small square, a large square and one empty frame."
+categories:
+  - Machine Learning
+  - jaccard
+  - segmentation
+  - overlap
+---
+
+## Introduction
+
+An image collection contains a small square, a large square and one empty frame. A drawing tool outlines both squares slightly too tightly. Does it usually reproduce a shape well? Two familiar averages give very different answers because they give different importance to the small square.
+
+## Prerequisites
+
+Use base R to create three pairs of twelve by twelve logical grids. An entry is true if the pixel belongs to the shape. Predicted and reference masks must share a coordinate system, orientation and extent. A one-pixel shift can affect a small object even when both masks contain the correct number of pixels.
+
+## Theory
+
+The Jaccard overlap divides the number of pixels in both masks by the number in either mask. Background pixels shared by both are irrelevant. If both masks are empty the ratio is zero divided by zero. An empty prediction for a nonempty reference instead gives a well-defined score of zero.
+
+## Assumptions and design
+
+Average the defined ratios to give every evaluable image the same weight. Alternatively sum the intersections and divide by the sum of the unions. The second calculation is exactly a weighted average of the defined image ratios with union sizes as weights. The code checks this identity.
+
+## Output and results
+
+The small image has one shared pixel out of four. The large image has 81 out of 100. Their unweighted average is 0.530. Pooling gives 82 out of 104, or 0.788. Counting agreement on the empty image as one would raise the three-image average to 0.687 without changing the predictions.
+
+## Interpretation
+
+If the task is to outline a typical object, the small image deserves attention. A measure of total covered area naturally gives the large object greater weight. When empty frames are common, report how often they acquire an erroneous foreground separately so that successes on empty frames cannot obscure weak outlines.
+
+## Comparing approaches
+
+For paired masks, compare at_mask_agreement in hyperannotatR with the evaluation tools in segmantR. A boundary-distance measure can add information when a thin misplaced edge matters. Verify how each tool treats empty inputs and whether it compares binary foregrounds or individual labelled objects.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/mask-aggregation/comparison.png" alt="Overlap by Policy. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Overlap by Policy"><thead><tr><th scope="col">Policy</th><th scope="col">Overlap</th></tr></thead><tbody>
+<tr><th scope="row">Macro</th><td>0.53</td></tr>
+<tr><th scope="row">Pooled</th><td>0.7884615</td></tr>
+<tr><th scope="row">Empty = 1</th><td>0.6866667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mask-aggregation/example.R" download="mask-aggregation-example.R" class="no-external-icon">R script</a><a href="../../examples/mask-aggregation/observations.csv" download="mask-aggregation-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mask-aggregation/comparison.csv" download="mask-aggregation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mask-aggregation/comparison.png" download="mask-aggregation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+rect <- function(n) outer(1:12, 1:12, function(i,j) i <= n & j <= n)
+reference <- list(rect(2), rect(10), rect(0))
+predicted <- list(rect(1), rect(9), rect(0))
+counts <- function(a, b) c(intersection = sum(a & b), union = sum(a | b))
+out <- t(mapply(counts, reference, predicted))
+j <- ifelse(out[, 2] == 0, NA, out[, 1] / out[, 2])
+pooled <- sum(out[, 1]) / sum(out[, 2])
+stopifnot(is.na(j[3]), pooled == weighted.mean(j[1:2], out[1:2, 2]))
+c(macro = mean(j, na.rm = TRUE), pooled = pooled,
+  empty_as_one = mean(replace(j, is.na(j), 1)))
+
+dat <- data.frame(frame = rep(1:3, each = 144),
+                  truth = unlist(reference), mask = unlist(predicted))
+tab <- data.frame(Policy = c("Macro","Pooled","Empty = 1"),
+                  Overlap = c(mean(j, na.rm = TRUE), pooled, mean(replace(j, is.na(j), 1))))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report image counts, the empty-pair policy, both aggregation rules and the individual intersections and unions. If several frames come from the same scene, resample entire scenes for uncertainty. Pixels along one continuous edge provide little independent information about performance in a new scene.
+
+## Further reading
+
+- [Jaccard and Dice Dissimilarity](../multivariate/jaccard-dissimilarity.qmd)
+- [Binary distance in R](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/dist.html)

@@ -1,0 +1,124 @@
+---
+title: "Comparing distributions on offset ridgelines · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When does a peak on a ridgeline deserve attention?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## When does a peak on a ridgeline deserve attention?
+
+Separate a simulated feature by class and draw each density on its own baseline. Horizontal position records the measurement. The vertical offset organises the groups. Compare the estimated peaks with the median and interquartile range calculated directly from the observations.
+
+![Comparing distributions on offset ridgelines](../../examples/phenoscapr-ridgeplot/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `phenoscapR::RidgePlot()` to follow the example. N ranges from 46 to 65. The first rows attaining those limits have class values C and B, respectively. The first minimum of Centre is 1.38944 at class B. The maximum is 1.756353 at class A.
+
+Follow N and Centre together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected class before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+A median can fall in a valley of a bimodal distribution. Draw the same samples with a smaller and a larger bandwidth, and inspect how many local maxima persist. Group size in the table provides context that the height of a normalised curve cannot supply. A strip of raw observations underneath each density helps distinguish sparsely supported tails from stable structure.
+
+## Reconstruct a mark from the source
+
+Choose a single displayed group and recover its input rows before applying any display transformation. Check the sort order, the grouping variable and the rule used to map values to position or colour. Rebuild that group by itself and compare the axis limits with the original panel. Automatic rescaling can make the same observations look much more variable. Keep common limits whenever the intended task is comparison across panels.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`, `first`, `second`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore RidgePlot() with phenoscapR">
+<h3>Explore RidgePlot() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-ridgeplot/comparison.png" alt="Centre, Spread, N by class. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Centre, Spread, N by class"><thead><tr><th scope="col">class</th><th scope="col">Centre</th><th scope="col">Spread</th><th scope="col">N</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1.756353</td><td>1.586149</td><td>49</td></tr>
+<tr><th scope="row">B</th><td>1.38944</td><td>2.335032</td><td>65</td></tr>
+<tr><th scope="row">C</th><td>1.476081</td><td>1.713206</td><td>46</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-ridgeplot/example.R" download="phenoscapr-ridgeplot-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-ridgeplot/observations.csv" download="phenoscapr-ridgeplot-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-ridgeplot/comparison.csv" download="phenoscapr-ridgeplot-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-ridgeplot/comparison.png" download="phenoscapr-ridgeplot-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+dat$first <- rnorm(160) + dat$x / 30
+dat$second <- rnorm(160) + dat$y / 35
+meta <- data.frame(cell_id = 1:160, sample_id = "one", phenotype = dat$class)
+obj <- CreateSpatialObject(as.matrix(dat[c("first","second")]), dat[c("x","y")], meta)
+view <- RidgePlot(obj, features = "first")
+tab <- as.data.frame(dplyr::summarise(dplyr::group_by(dat, class),
+   Centre = median(first), Spread = IQR(first), N = dplyr::n()))
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the range of group medians on the measurement axis. The offsets between ridges do not enter this distance.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Centre))
+```
+
+The result from the supplied file is **0.3669133**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Combining effect and probability filters in a volcano plot](../spatial-imaging/phenoscapr-plotvolcano.qmd)
+- [Reading a violin against its underlying sample](../spatial-imaging/phenoscapr-violinplot.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

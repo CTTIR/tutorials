@@ -1,0 +1,125 @@
+---
+title: "Pool measured areas across collection strata · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should a pooled fraction handle zero area and a missing measurement?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - dplyr
+---
+
+## How should a pooled fraction handle zero area and a missing measurement?
+
+Open the package's artificial collection of fields. Retain the grouping factor as a numeric code and keep the original areas in the downloadable table. One field has zero eligible area. Another has positive area and an unknown marked area. These cases have different consequences for aggregation and deserve separate checks.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with dplyr. Start with the supplied R script in an empty working directory. Find the call to bs_summarize and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 8 records. The results table has 2 rows, identified by the Group column.
+
+Leave the original table intact and construct summaries from a fresh copy. A rule applied to fields changes the number of fields contributing to a comparison. A rule applied within a field changes the distribution of its measurements. Keep a count at both levels and check whether an empty field represents no eligible area or an unavailable value before constructing a ratio.
+
+## Read the comparison
+
+The first group has three fields with positive area and a pooled fraction of about 1.44 percent. In the second group one positive-area field lacks a numerator. Its full fraction is unavailable. The value 8.91 percent refers only to the three complete positive-area fields in that group.
+
+PositiveArea ranges from 3 to 4. FullDefined ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Calculate the complete-case ratio by filtering the numerator and denominator with exactly the same indicator. Removing a missing numerator while leaving its area in the denominator would act like assigning zero marked area to the unmeasured field. Check the original package result before applying the alternative definition.
+
+## Try a change
+
+Choose a plausible lower and upper marked area for the missing field. Recalculate both pooled fractions using the original total eligible area. Compare the resulting interval with the available-field estimate. Explain why the complete fields alone cannot determine the missing contribution.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-bs-summarize/comparison.png" alt="PositiveArea, Complete, AvailablePct, FullDefined by Group. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="PositiveArea, Complete, AvailablePct, FullDefined by Group"><thead><tr><th scope="col">Group</th><th scope="col">PositiveArea</th><th scope="col">Complete</th><th scope="col">AvailablePct</th><th scope="col">FullDefined</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>3</td><td>1.444444</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>4</td><td>3</td><td>8.909091</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-bs-summarize/example.R" download="bloodspottr-bs-summarize-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-bs-summarize/observations.csv" download="bloodspottr-bs-summarize-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-bs-summarize/comparison.csv" download="bloodspottr-bs-summarize-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-bs-summarize/comparison.png" download="bloodspottr-bs-summarize-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4067)
+x <- bloodspottR::bs_example()
+d <- x$slides
+g <- match(d$organ, sort(unique(d$organ)))
+dat <- data.frame(Group = g, Area = d$tissue_area_mm2, Marked = d$red_area_mm2,
+                  Count = d$candidate_spots)
+s <- bloodspottR::bs_summarize(x, strata = "organ")
+z <- dplyr::summarise(dplyr::group_by(dat, Group),
+                      Pooled = 100 * sum(Marked) / sum(Area),
+                      PositiveArea = sum(Area > 0),
+                      Complete = sum(is.finite(Marked) & Area > 0),
+                      AvailablePct = 100 * sum(Marked[is.finite(Marked) & Area > 0]) /
+                        sum(Area[is.finite(Marked) & Area > 0]))
+i <- match(sort(unique(d$organ)), s$organ)
+stopifnot(isTRUE(all.equal(z$Pooled, s$red_percent[i])))
+tab <- dplyr::transmute(z, Group, PositiveArea, Complete, AvailablePct,
+                        FullDefined = as.integer(is.finite(s$red_percent[i])))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Trace how exclusion changes a group comparison](cellreportr-cr-qc-gate-impact.qmd)
+- [Reconcile filter counts over a range of cutoffs](cellreportr-cr-qc-summary.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,124 @@
+---
+title: "Reconstruct the physical extent of a binary volume · scimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a reconstructed surface convert a binary block to physical lengths?"
+categories:
+  - DICOM Imaging
+  - scimagR
+  - RNifti
+---
+
+## How does a reconstructed surface convert a binary block to physical lengths?
+
+Build a rectangular block inside a three-dimensional binary array and assign three different pixel spacings. Save a temporary NIfTI image with a physical transform in millimetres. Extract the surface at the midpoint between foreground and background. The outer vertices should bracket the full width of the selected voxel cells.
+
+## Set up the calculation
+
+The calculation uses scimagR with RNifti. Start with the supplied R script in an empty working directory. Find the call to sci_reconstruct_surface and inspect the object passed to it before running the remaining lines. The input file contains 960 records. The results table has 3 rows, identified by the Axis column.
+
+Record the dimensions, voxel spacings and spatial transform of both source and output grids. A surface lives in continuous coordinates, while a label array stores a category at each grid position. Transforming the continuous geometry and assigning discrete labels back to the grid are separate operations. Match units before comparing any physical sizes.
+
+## Read the comparison
+
+The block contains six samples along the first axis, five along the second and four along the third. Their physical widths are six, 7.5 and eight millimetres. The third direction has the fewest samples but the greatest physical extent. Counting samples without their spacing would reverse that comparison.
+
+Samples ranges from 4 to 6. Expected ranges from 6 to 8. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Measure the coordinate range of every vertex column and compare with the number of selected voxels times the physical pitch. The half-level surface extends half a cell beyond the outermost centres on either side. The operation requires the optional misc3d package as well as RNifti.
+
+## Try a change
+
+Translate the image by changing the translation column of the physical transform, then rebuild the surface. The coordinate minima and maxima should shift by the translation while their differences stay fixed. A rotation can change an axis-aligned bounding box even when intrinsic lengths remain the same.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimagr-sci-reconstruct-surface/comparison.png" alt="Samples, Pitch, Extent, Expected by Axis. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Samples, Pitch, Extent, Expected by Axis"><thead><tr><th scope="col">Axis</th><th scope="col">Samples</th><th scope="col">Pitch</th><th scope="col">Extent</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">X</th><td>6</td><td>1</td><td>6</td><td>6</td></tr>
+<tr><th scope="row">Y</th><td>5</td><td>1.5</td><td>7.5</td><td>7.5</td></tr>
+<tr><th scope="row">Z</th><td>4</td><td>2</td><td>8</td><td>8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimagr-sci-reconstruct-surface/example.R" download="scimagr-sci-reconstruct-surface-example.R" class="no-external-icon">R script</a><a href="../../examples/scimagr-sci-reconstruct-surface/observations.csv" download="scimagr-sci-reconstruct-surface-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimagr-sci-reconstruct-surface/comparison.csv" download="scimagr-sci-reconstruct-surface-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimagr-sci-reconstruct-surface/comparison.png" download="scimagr-sci-reconstruct-surface-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4620)
+dat <- expand.grid(x = 1:12, y = 1:10, z = 1:8)
+dat$Inside <- with(dat, x >= 3 & x <= 8 & y >= 4 & y <= 8 & z >= 2 & z <= 5)
+mask <- array(as.integer(dat$Inside), c(12, 10, 8))
+image <- RNifti::asNifti(mask)
+affine <- diag(c(1, 1.5, 2, 1))
+attr(affine, "code") <- 2L
+RNifti::sform(image) <- affine
+RNifti::pixunits(image) <- "mm"
+path <- tempfile(fileext = ".nii.gz")
+RNifti::writeNifti(image, path)
+surface <- scimagR::sci_reconstruct_surface(path)
+width <- apply(surface$vertices, 2, function(v) diff(range(v)))
+tab <- data.frame(Axis = c("X", "Y", "Z"), Samples = c(6, 5, 4),
+                  Pitch = diag(affine)[1:3], Extent = width, Expected = c(6, 7.5, 8))
+stopifnot(max(abs(width - tab$Expected)) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check label preservation after a rigid alignment](tbimagr-apply-transform.qmd)
+- [scimagR example and implementation](https://github.com/CTTIR/scimagR)
+- [RNifti documentation and references](https://cran.r-project.org/package=RNifti)

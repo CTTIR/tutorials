@@ -1,0 +1,127 @@
+---
+title: "Neighbourhood composition across a spatial boundary · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does the number of neighbours change the apparent width of a transition zone?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - mclust
+  - FNN
+---
+
+## The question
+
+How does the number of neighbours change the apparent width of a transition zone?
+
+Draw 180 locations in a unit square and assign a label according to which side of a vertical boundary each falls on. The labels are perfectly separable if the horizontal coordinate is available. The analysis instead summarises the labels around each location. This difference is useful because a spatial average can create a broad transition even when the generating boundary is sharp.
+
+CellularNeighbourhoods represents each object by its surrounding composition and groups those profiles into two neighbourhood types. The number of groups is held fixed. Vary k from four to twenty-eight to change the number of nearby locations entering each summary. The returned cluster names may be exchanged between fits. A direct equality test on their numeric labels would depend on that arbitrary naming.
+
+The mclust adjusted Rand index compares pairs of observations and corrects for agreement expected under its reference partition model. A value of one indicates identical partitions up to renaming. In parallel FNN obtains the nearest other locations from their coordinates. The Mixed column counts the fraction of neighbourhoods that contain both left and right labels. This separate calculation describes exposure to the opposite side, regardless of the labels assigned by clustering.
+
+## Reading the comparison
+
+At four neighbours about thirteen percent of the locations have mixed surroundings. At twenty-eight the fraction exceeds forty percent. Agreement with the generating regions remains fairly high at both settings. A mixed neighbourhood can still have a clear majority, which explains how these trends coexist. Plot the local share against horizontal position to see whether ambiguity is concentrated near the boundary.
+
+Repeat with fewer points on one side, then compare a fixed radius with a fixed number of neighbours. The latter reaches farther into low-density regions. For comparisons between fields, specify the coordinate units and keep independent fields separate during neighbour search. Otherwise proximity at a shared numerical origin can create links between unrelated images.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore phenoscapR with mclust and FNN">
+<h3>Explore phenoscapR with mclust and FNN</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-cellularneighbourhoods/comparison.png" alt="Agreement, Mixed, Left by K. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Agreement, Mixed, Left by K"><thead><tr><th scope="col">K</th><th scope="col">Agreement</th><th scope="col">Mixed</th><th scope="col">Left</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>0.8496605</td><td>0.1333333</td><td>0.5069444</td></tr>
+<tr><th scope="row">8</th><td>0.8703914</td><td>0.2111111</td><td>0.5020833</td></tr>
+<tr><th scope="row">12</th><td>0.8291749</td><td>0.2611111</td><td>0.5041667</td></tr>
+<tr><th scope="row">16</th><td>0.8913688</td><td>0.3277778</td><td>0.5038194</td></tr>
+<tr><th scope="row">20</th><td>0.8913688</td><td>0.3666667</td><td>0.5063889</td></tr>
+<tr><th scope="row">24</th><td>0.9340762</td><td>0.4111111</td><td>0.5101852</td></tr>
+<tr><th scope="row">28</th><td>0.8913697</td><td>0.4444444</td><td>0.5113095</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-cellularneighbourhoods/example.R" download="phenoscapr-cellularneighbourhoods-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-cellularneighbourhoods/observations.csv" download="phenoscapr-cellularneighbourhoods-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/phenoscapr-cellularneighbourhoods/comparison.csv" download="phenoscapr-cellularneighbourhoods-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-cellularneighbourhoods/comparison.png" download="phenoscapr-cellularneighbourhoods-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+n <- 180L
+coords <- data.frame(x = runif(n), y = runif(n))
+group <- factor(ifelse(coords$x < .45, "left", "right"))
+features <- matrix(rnorm(n * 8), ncol = 8)
+features[,1] <- features[,1] + 2 * (group == "right")
+features[,2] <- features[,2] + 3 * coords$y
+colnames(features) <- paste0("feature", 1:8)
+obj <- CreateSpatialObject(features, coords)
+obj@meta_data$phenotype <- as.character(group)
+dat <- data.frame(coords, group)
+tab <- purrr::map_dfr(seq(4L, 28L, 4L), function(k) {
+  fit <- CellularNeighbourhoods(obj, n_neighbourhoods = 2L, k = k, seed = 2026L)
+  labels <- fit@meta_data$neighbourhood
+  near <- FNN::get.knn(as.matrix(coords), k = k)$nn.index
+  share <- rowMeans(matrix(group[near] == "left", nrow = n))
+  data.frame(K = k, Agreement = mclust::adjustedRandIndex(group, labels),
+             Mixed = mean(share > 0 & share < 1), Left = mean(share))
+})
+stopifnot(all(tab$Mixed >= 0 & tab$Mixed <= 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Testing local fidelity of a spatial UMAP view](phenoscapr-runumap.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [mclust package and references](https://cran.r-project.org/package=mclust)
+- [FNN package and references](https://cran.r-project.org/package=FNN)

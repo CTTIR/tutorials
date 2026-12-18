@@ -1,0 +1,123 @@
+---
+title: "Preserve ordinal categories when counting image artefacts · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why should an unused grade remain in an ordinal summary?"
+categories:
+  - DICOM Imaging
+  - tbimagR
+  - forcats
+---
+
+## Why should an unused grade remain in an ordinal summary?
+
+Construct a set of ratings with five permitted grades, one unused grade and one missing observation. Give the ordered factor its full set of levels before counting. A rating indicating that an image cannot be evaluated is itself a recorded decision. An empty field leaves the decision unknown.
+
+## Set up the calculation
+
+The calculation uses tbimagR with forcats. Start with the supplied R script in an empty working directory. Find the call to classify_artifact and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 5 rows, identified by the Grade column.
+
+Follow the records from the original list through each step of the decision. A measurement can be present or missing, a reviewed item can receive an unfavourable rating and an item can still await review. Keep those states in separate fields. A report that collapses them all into one negative category can change when additional reviews arrive even if every observed measurement stays fixed.
+
+## Read the comparison
+
+The fourth category has frequency zero. The fifth category contains two recorded decisions. Removing empty levels before assigning positions could place those two cases under the wrong label. The proportions here use nine recorded ratings as the denominator, so the final cumulative share reaches one.
+
+Recorded ranges from 0 to 3. Cumulative ranges from 0.22222 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The raw grades start at zero while tabulate expects bin numbers starting at one. Add one before using the independent counter. Sum the resulting frequencies and the missing count to recover the input size. A cumulative ordering is only descriptive for the final non-evaluable category.
+
+## Try a change
+
+Add a rating in the unused category and repeat the count. The category labels should remain in their original positions. Recalculate the shares using every planned rating in the denominator and add a separate row for missing decisions. Explain why the two tables answer different questions.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-classify-artifact/comparison.png" alt="Recorded, Direct, Share, Cumulative by Grade. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recorded, Direct, Share, Cumulative by Grade"><thead><tr><th scope="col">Grade</th><th scope="col">Recorded</th><th scope="col">Direct</th><th scope="col">Share</th><th scope="col">Cumulative</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2</td><td>2</td><td>0.2222222</td><td>0.2222222</td></tr>
+<tr><th scope="row">1</th><td>3</td><td>3</td><td>0.3333333</td><td>0.5555556</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>2</td><td>0.2222222</td><td>0.7777778</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>0</td><td>0</td><td>0.7777778</td></tr>
+<tr><th scope="row">4</th><td>2</td><td>2</td><td>0.2222222</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-classify-artifact/example.R" download="tbimagr-classify-artifact-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-classify-artifact/observations.csv" download="tbimagr-classify-artifact-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tbimagr-classify-artifact/comparison.csv" download="tbimagr-classify-artifact-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-classify-artifact/comparison.png" download="tbimagr-classify-artifact-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4753)
+dat <- data.frame(Grade = c(0, 0, 1, 1, 1, 2, 2, 4, 4, NA))
+y <- tbimagR::classify_artifact(dat$Grade)
+f <- factor(y, levels = c("none", "mild", "moderate", "severe", "non-evaluable"),
+            ordered = TRUE)
+z <- forcats::fct_count(f)
+counts <- z$n[!is.na(z$f)]
+reference <- tabulate(dat$Grade + 1L, nbins = 5)
+tab <- data.frame(Grade = 0:4, Recorded = counts, Direct = reference,
+                  Share = counts / sum(counts), Cumulative = cumsum(counts) / sum(counts))
+stopifnot(all(tab$Recorded == tab$Direct), sum(counts) + sum(is.na(dat$Grade)) == nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep pending image reviews visible in a quality summary](tbimagr-apply-qc.qmd)
+- [Keep unknown measurements distinct from negative calls](../spatial-imaging/gatekeepr-gk-fixed-state-diagnostics.qmd)
+- [Explore minimum support and missingness together](../spatial-imaging/gatekeepr-gk-min-support.qmd)
+- [tbimagR example and implementation](https://github.com/CTTIR/tbimagR)
+- [forcats documentation and references](https://cran.r-project.org/package=forcats)

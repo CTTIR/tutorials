@@ -1,0 +1,124 @@
+---
+title: "Calibration ranks from simulated parameters"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How would posterior draws look if the procedure consistently underestimated uncertainty?"
+categories:
+  - Bayesian Statistics
+  - stats
+  - ggplot2
+---
+
+## How would posterior draws look if the procedure consistently underestimated uncertainty?
+
+Generate a latent value from a standard normal prior and a noisy observation with unit conditional variance. With these choices the posterior has mean equal to half the observation and variance equal to one half. This small model gives a reference procedure whose distribution is known without numerical fitting.
+
+## Building the comparison
+
+For each simulated observation save the value that generated it. Draw ninety-nine values from its posterior and count how many lie below the saved value. Conditional on the observation, a correctly simulated generating value and independent posterior draws are exchangeable. With continuous distributions there are one hundred equally likely positions from zero through ninety-nine.
+
+Group adjacent positions into ten bins before examining the counts. With two thousand simulated datasets the expected count per bin is two hundred. Repeat after deliberately multiplying the posterior standard deviation by 0.55 while leaving the centre alone. The saved value now falls beyond most of the simulated draws far more often than it should.
+
+## Reading the results
+
+The first and last bins of the narrowed calculation contain 478 and 473 observations. The corresponding counts under the reference calculation are 221 and 214. A concentration at both ends is consistent with insufficient spread. An asymmetric pile-up might instead indicate a displaced centre. Inspect rank plots for individual parameters and useful transformations.
+
+With independent datasets the count in one bin has a binomial standard deviation of about thirteen. Counts in different bins are dependent because their sum is fixed. Interpret the shape as a whole.
+
+## A further experiment
+
+Repeat with a shifted posterior mean and compare the pattern. For discrete parameters, break ties using a recorded randomisation rule. Correlated draws can spoil the simple rank argument even when their marginal distributions are correct. A uniform histogram is also compatible with procedures that ignore some information. Check posterior location and predictive behaviour alongside this diagnostic.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Calibration ranks from simulated parameters">
+<h3>Calibration ranks from simulated parameters</h3>
+<img class="example-static" loading="lazy" src="../../examples/simulation-calibration-ranks/comparison.png" alt="Correct, Narrow by Decile. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Correct, Narrow by Decile"><thead><tr><th scope="col">Decile</th><th scope="col">Correct</th><th scope="col">Narrow</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>221</td><td>478</td></tr>
+<tr><th scope="row">2</th><td>177</td><td>166</td></tr>
+<tr><th scope="row">3</th><td>200</td><td>119</td></tr>
+<tr><th scope="row">4</th><td>193</td><td>121</td></tr>
+<tr><th scope="row">5</th><td>204</td><td>127</td></tr>
+<tr><th scope="row">6</th><td>201</td><td>113</td></tr>
+<tr><th scope="row">7</th><td>219</td><td>111</td></tr>
+<tr><th scope="row">8</th><td>181</td><td>125</td></tr>
+<tr><th scope="row">9</th><td>190</td><td>167</td></tr>
+<tr><th scope="row">10</th><td>214</td><td>473</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/simulation-calibration-ranks/example.R" download="simulation-calibration-ranks-example.R" class="no-external-icon">R script</a><a href="../../examples/simulation-calibration-ranks/observations.csv" download="simulation-calibration-ranks-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/simulation-calibration-ranks/comparison.csv" download="simulation-calibration-ranks-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/simulation-calibration-ranks/comparison.png" download="simulation-calibration-ranks-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(833)
+dat <- data.frame(theta=rnorm(2000))
+dat$y <- rnorm(nrow(dat),dat$theta,1)
+rank_at <- function(scale) {
+  vapply(seq_len(nrow(dat)),function(i)
+    sum(rnorm(99,dat$y[i]/2,scale/sqrt(2))<dat$theta[i]),integer(1))
+}
+bins <- function(z) tabulate(z%/%10+1,nbins=10)
+tab <- data.frame(Decile=1:10,Correct=bins(rank_at(1)),Narrow=bins(rank_at(.55)))
+print(ggplot2::ggplot(tab,ggplot2::aes(Decile,Narrow))+
+ ggplot2::geom_col()+ggplot2::geom_hline(yintercept=200))
+stopifnot(sum(tab$Correct)==2000,sum(tab$Narrow)==2000)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Posterior Predictive Checks](posterior-predictive-checks.qmd)
+- [Prior predictive conflict and effective sample size](prior-data-conflict.qmd)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [ggplot2 package documentation](https://cran.r-project.org/package=ggplot2)

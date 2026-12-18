@@ -1,0 +1,123 @@
+---
+title: "Combining dependent effects from one source"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What happens when each source reports two estimates obtained from the same observations?"
+categories:
+  - Meta-Analysis
+  - metafor
+  - Matrix
+---
+
+## What happens when each source reports two estimates obtained from the same observations?
+
+Construct ten independent sources with two related estimates per source. Their standard errors are 0.12 and 0.20. Both reflect a shared underlying value for the source, so treating twenty rows as twenty independent sources could distort the precision of the overall estimate.
+
+## Building the comparison
+
+Separate two mechanisms of dependence. A source-level random intercept represents variation in underlying effects between sources. A sampling covariance represents overlap in the observations used to compute two estimates. Both can contribute to the observed correlation. Estimating one does not automatically account for the other.
+
+For each assumed sampling correlation build a two-by-two matrix. Put the squared standard errors on the diagonal and their product times the assumed correlation off the diagonal. Join ten such blocks with zeros between sources. The order of rows in this matrix must match the order of estimates. A sort applied to the data alone would silently assign the wrong dependence.
+
+## Reading the results
+
+Use a multivariate random-effects model to estimate the common mean and the variance between sources. This simulation draws independent errors around the shared source value, making zero the reference sampling correlation. Moving the assumed correlation to 0.8 raises the reported standard error of the fitted mean from about 0.036 to about 0.051 in this run.
+
+The two estimates deliberately have different precisions. Repeat with equal standard errors to see how this affects the fitted weights. A change in the common mean need not track the change in its standard error.
+
+## A further experiment
+
+Before combining outcomes, check that they measure a quantity for which a shared mean is meaningful. Add an outcome indicator if a systematic difference is expected. When an overlap correlation cannot be recovered, report a justified range of assumptions and show the effect on both the estimate and its uncertainty. A source-level summary offers a useful comparison when both outcomes are on a common scale.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Combining dependent effects from one source">
+<h3>Combining dependent effects from one source</h3>
+<img class="example-static" loading="lazy" src="../../examples/dependent-effects/comparison.png" alt="Estimate, SE, Variance by Rho. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, SE, Variance by Rho"><thead><tr><th scope="col">Rho</th><th scope="col">Estimate</th><th scope="col">SE</th><th scope="col">Variance</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.2410347</td><td>0.03691281</td><td>0.00303732</td></tr>
+<tr><th scope="row">0.1</th><td>0.2417297</td><td>0.0370953</td><td>0.002263838</td></tr>
+<tr><th scope="row">0.2</th><td>0.2425735</td><td>0.03737016</td><td>0.001622433</td></tr>
+<tr><th scope="row">0.3</th><td>0.2436199</td><td>0.03779028</td><td>0.001177053</td></tr>
+<tr><th scope="row">0.4</th><td>0.2449517</td><td>0.03844755</td><td>0.001036689</td></tr>
+<tr><th scope="row">0.5</th><td>0.2467041</td><td>0.03951047</td><td>0.00140025</td></tr>
+<tr><th scope="row">0.6</th><td>0.2491136</td><td>0.04130893</td><td>0.002664275</td></tr>
+<tr><th scope="row">0.7</th><td>0.2526352</td><td>0.04454537</td><td>0.005719821</td></tr>
+<tr><th scope="row">0.8</th><td>0.2582697</td><td>0.05089673</td><td>0.01294477</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/dependent-effects/example.R" download="dependent-effects-example.R" class="no-external-icon">R script</a><a href="../../examples/dependent-effects/observations.csv" download="dependent-effects-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/dependent-effects/comparison.csv" download="dependent-effects-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/dependent-effects/comparison.png" download="dependent-effects-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(847)
+dat <- data.frame(source=rep(1:10,each=2),outcome=rep(1:2,10),
+                  se=rep(c(.12,.2),10))
+dat$yi <- rep(rnorm(10,.2,.1),each=2)+rnorm(20,sd=dat$se)
+check <- function(rho) {
+ M <- outer(c(.12,.2),c(.12,.2))*matrix(c(1,rho,rho,1),2)
+ V <- as.matrix(Matrix::bdiag(rep(list(M),10)))
+ fit <- metafor::rma.mv(yi,V,random=~1|source,data=dat)
+ data.frame(Rho=rho,Estimate=as.numeric(coef(fit)),SE=fit$se,
+            Variance=fit$sigma2)
+}
+tab <- do.call(rbind,lapply(seq(0,.8,.1),check))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Quantifying Heterogeneity: Q and I^2](heterogeneity-q-i2.qmd)
+- [Baujat diagnostics for evidence synthesis](influence-baujat.qmd)
+- [metafor package documentation](https://cran.r-project.org/package=metafor)
+- [Matrix package documentation](https://cran.r-project.org/package=Matrix)

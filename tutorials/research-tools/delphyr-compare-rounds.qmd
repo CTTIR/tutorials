@@ -1,0 +1,121 @@
+---
+title: "Follow paired rating changes between rounds · delphyr"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can an unchanged mean hide large movements between rounds?"
+categories:
+  - Research Tools in R
+  - delphyr
+  - purrr
+---
+
+## Can an unchanged mean hide large movements between rounds?
+
+Take four anonymous respondents who rate one item twice. Preserve respondent order so that the example snapshots refer to the same people. Construct a second round with small changes, another with two larger opposing changes and a final round with a common upward tendency. These examples separate a change of centre from individual movement.
+
+## Set up the calculation
+
+The calculation uses delphyr with purrr. Start with the supplied R script in an empty working directory. Find the call to compare_rounds and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Round column.
+
+A group decision and an analysis of changes between rounds serve different purposes. A rule compresses a distribution into a category for a particular round. The paired analysis retains information about participants who changed their views, including movements that cancel in the aggregate. Keep the protocol and the individual rating table so that either question can be revisited.
+
+## Read the comparison
+
+The Small and Large scenarios have the same mean as the original round. In the Large scenario, two respondents change their ratings by three points in opposite directions. The mean absolute change is therefore 1.5. The share remaining within one point reveals a loss of stability even though the group mean is unchanged.
+
+Mean ranges from 7.25 to 8. Close ranges from 0.5 to 1. Select a row in the chart to read the values together. Compare the two values for the same row before comparing different rows. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compute each respondent's absolute difference before taking the mean. Taking the absolute difference of the two means allows positive and negative changes to cancel. Compare the number of complete pairs with the original panel size and report any departures before interpreting round-to-round stability.
+
+## Try a change
+
+Permute the second-round ratings before building the snapshot. Its distribution will stay exactly the same. Recalculate the paired movements and identify which conclusions depend on retaining respondent identity. For real data, join on stable identifiers before constructing either round.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/delphyr-compare-rounds/comparison.png" alt="Mean, Movement, Stable, Close by Round. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Movement, Stable, Close by Round"><thead><tr><th scope="col">Round</th><th scope="col">Mean</th><th scope="col">Movement</th><th scope="col">Stable</th><th scope="col">Close</th></tr></thead><tbody>
+<tr><th scope="row">First</th><td>7.25</td><td>0</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">Small</th><td>7.25</td><td>0.5</td><td>0.5</td><td>1</td></tr>
+<tr><th scope="row">Large</th><td>7.25</td><td>1.5</td><td>0.5</td><td>0.5</td></tr>
+<tr><th scope="row">Shift</th><td>8</td><td>0.75</td><td>0.25</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/delphyr-compare-rounds/example.R" download="delphyr-compare-rounds-example.R" class="no-external-icon">R script</a><a href="../../examples/delphyr-compare-rounds/observations.csv" download="delphyr-compare-rounds-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/delphyr-compare-rounds/comparison.csv" download="delphyr-compare-rounds-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/delphyr-compare-rounds/comparison.png" download="delphyr-compare-rounds-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4142)
+dat <- data.frame(First = c(5, 7, 8, 9), Small = c(6, 7, 7, 9),
+                  Large = c(8, 7, 5, 9), Shift = c(6, 8, 9, 9))
+base <- delphyr::demo_snapshot(dat$First)
+tab <- purrr::map_dfr(names(dat), function(nm) {
+  y <- dat[[nm]]
+  z <- delphyr::compare_rounds(base, delphyr::demo_snapshot(y))
+  delta <- abs(y - dat$First)
+  stopifnot(z$mean_absolute_change == mean(delta), z$n_paired == length(y))
+  data.frame(Round = nm, Mean = z$current_mean, Movement = z$mean_absolute_change,
+             Stable = z$proportion_unchanged, Close = z$proportion_within_one)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check both boundaries of a consensus rule](delphyr-classify-consensus.qmd)
+- [delphyr example and implementation](https://github.com/CTTIR/delphyR/tree/main/packages/delphyr)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

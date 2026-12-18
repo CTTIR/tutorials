@@ -1,0 +1,128 @@
+---
+title: "Comparing pixel quantiles before and after preprocessing · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What can a quantile shift tell us about contrast and smoothing?"
+categories:
+  - "Spatial Image Analysis"
+  - segmantR
+  - purrr
+---
+
+## What can a quantile shift tell us about contrast and smoothing?
+
+Generate a matrix with intensities confined to a narrow range. Pass it through contrast stretching and denoising together. Compare empirical quantiles with the starting matrix using identical probability levels. The endpoints track extreme values and the central quantiles describe how the bulk of the distribution moves.
+
+## Inspect the comparison
+
+Use `segmantR::sg_preprocess()` to follow the example. The first minimum of Changed is 0 at Percent 0. The maximum is 1 at Percent 100. Original ranges from 0.2506587 to 0.7977114. The first rows attaining those limits have Percent values 0 and 100, respectively.
+
+Follow Changed and Original together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Percent before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+A change at a percentile need not come from the same pixel in both images. Recover the coordinate-wise difference matrix before drawing conclusions about local changes. Repeat once with stretching alone and once with denoising alone. Their effects may depend on order. For an image with isolated features, examine whether an improvement in apparent contrast has removed small structures.
+
+## A test for coordinate conventions
+
+A square centred on the diagonal can conceal an exchange of horizontal and vertical axes. Try a rectangular frame with a marked upper corner and an irregular region well away from its centre. Trace that corner through the operation. For a second implementation, distinguish a matrix row from a horizontal image coordinate and specify whether the origin refers to the first centre or the outside edge. Agreement on a symmetric example is a weak test of orientation.
+
+## Reproduce the result in R
+
+The extract has 30 rows and 30 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_preprocess() with segmantR">
+<h3>Explore sg_preprocess() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-preprocess/comparison.png" alt="Original, Changed by Percent. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Original, Changed by Percent"><thead><tr><th scope="col">Percent</th><th scope="col">Original</th><th scope="col">Changed</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.2506587</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>0.3009089</td><td>0.3429467</td></tr>
+<tr><th scope="row">20</th><td>0.3563842</td><td>0.4036686</td></tr>
+<tr><th scope="row">30</th><td>0.4120491</td><td>0.4405693</td></tr>
+<tr><th scope="row">40</th><td>0.4695191</td><td>0.4728444</td></tr>
+<tr><th scope="row">50</th><td>0.5274701</td><td>0.504127</td></tr>
+<tr><th scope="row">60</th><td>0.581138</td><td>0.5309289</td></tr>
+<tr><th scope="row">70</th><td>0.6333283</td><td>0.5582504</td></tr>
+<tr><th scope="row">80</th><td>0.6786055</td><td>0.5941197</td></tr>
+<tr><th scope="row">90</th><td>0.7378514</td><td>0.6487578</td></tr>
+<tr><th scope="row">100</th><td>0.7977114</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-preprocess/example.R" download="segmantr-sg-preprocess-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-preprocess/observations.csv" download="segmantr-sg-preprocess-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/segmantr-sg-preprocess/comparison.csv" download="segmantr-sg-preprocess-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-preprocess/comparison.png" download="segmantr-sg-preprocess-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+pixels <- matrix(runif(900,.25,.8),30,30)
+dat <- as.data.frame(pixels)
+image <- new_sg_image(pixels)
+changed <- sg_preprocess(image, contrast = "stretch", denoise = TRUE)
+tab <- purrr::map_dfr(seq(0,1,.1),function(p) {
+  data.frame(Percent = 100*p, Original = unname(quantile(pixels,p)),
+             Changed = unname(quantile(changed$pixels,p)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare the range of displayed quantiles after preprocessing with the original range. This ratio responds to both denoising and contrast stretching.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Changed))/diff(range(x$Original))
+```
+
+The result from the supplied file is **1.827978**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Measuring area lost at an image boundary](../spatial-imaging/segmantr-sg-roi-clamp.qmd)
+- [Flipping vertical coordinates without losing a row](../spatial-imaging/segmantr-sg-roi-flip-y.qmd)
+- [segmantR in the package guide](../../methods.qmd#segmantr) · [source for the example version](https://github.com/CTTIR/segmantR/tree/ff58eaa5cd82db73db9e3c03aa354a833a2e8138) · [R package versions](../../examples/packages.csv)

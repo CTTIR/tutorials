@@ -1,0 +1,121 @@
+---
+title: "Bootstrap a median in a skewed citation sample · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How stable are bootstrap endpoints for a discrete median?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - boot
+---
+
+## How stable are bootstrap endpoints for a discrete median?
+
+The central citation count in a skewed list can fall between two integers. Resampling the list with replacement generates a distribution of possible medians. A percentile interval reads off two quantiles of that distribution. With a small number of resamples those quantiles can move perceptibly between random draws.
+
+## Set up the calculation
+
+The calculation uses scimapR with boot. Start with the supplied R script in an empty working directory. Find the call to sm_metric_summary and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 100 records. The results table has 3 rows, identified by the Draws column.
+
+A collection summary can change when a source corrects a record, a new observation is added or an analyst draws a new sample. Save the original table with a stable identifier and change only one of these mechanisms at a time. This makes it possible to trace a difference in a headline statistic to a particular update, or to quantify the variation expected from resampling the same set of records.
+
+## Read the comparison
+
+The two implementations agree on the observed median of 12.5. At one hundred resamples their lower endpoints differ. By nine hundred draws both give a lower endpoint of ten in this run. Agreement after rounding can occur even when the underlying bootstrap distributions differ.
+
+Lower ranges from 10 to 10.213. BootHigh ranges from 16 to 16.262. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Inspect the object returned by boot before looking at quantiles. Its original statistic must equal the median of the input vector. Check that the statistic uses the supplied resample indices on every call. Ignoring those indices would produce the same median for every resample.
+
+## Try a change
+
+Repeat the comparison with five independent seeds at each resampling budget. Plot the minimum and maximum endpoint over seeds. That range describes simulation variability. The interval within one run describes the sampling variation under the resampling scheme.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-metric-summary/comparison.png" alt="Lower, Upper, BootLow, BootHigh by Draws. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lower, Upper, BootLow, BootHigh by Draws"><thead><tr><th scope="col">Draws</th><th scope="col">Lower</th><th scope="col">Upper</th><th scope="col">BootLow</th><th scope="col">BootHigh</th></tr></thead><tbody>
+<tr><th scope="row">100</th><td>10.2125</td><td>16</td><td>9.975</td><td>16</td></tr>
+<tr><th scope="row">300</th><td>10</td><td>16</td><td>10</td><td>16.2625</td></tr>
+<tr><th scope="row">900</th><td>10</td><td>16</td><td>10</td><td>16</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-metric-summary/example.R" download="scimapr-sm-metric-summary-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-metric-summary/observations.csv" download="scimapr-sm-metric-summary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-metric-summary/comparison.csv" download="scimapr-sm-metric-summary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-metric-summary/comparison.png" download="scimapr-sm-metric-summary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4653)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$works[c("work_id", "cited_by_count")]
+tab <- do.call(rbind, lapply(c(100L, 300L, 900L), function(b) {
+  m <- scimapR::sm_metric_summary(s, n_boot = b, seed = 8L)
+  z <- boot::boot(dat$cited_by_count, function(x, i) median(x[i]), R = b)
+  q <- quantile(z$t, c(0.025, 0.975), names = FALSE)
+  stopifnot(m$median == z$t0)
+  data.frame(Draws = b, Lower = m$median_ci_low, Upper = m$median_ci_high,
+             BootLow = q[1], BootHigh = q[2])
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Trace the influence of a citation outlier](scimapr-sm-summary-works.qmd)
+- [Distinguish changed fields from changed works](scimapr-sm-diff-corpora.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [boot documentation and references](https://cran.r-project.org/package=boot)

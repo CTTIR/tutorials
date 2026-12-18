@@ -1,6 +1,7 @@
 ---
 title: Crossover RCT Design
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Within-subject comparison across treatment periods with washout
 categories:
   - Clinical Biostatistics
@@ -23,7 +24,7 @@ The standard $2 \times 2$ crossover randomises participants to sequence AB (trea
 
 $$y_{ijk} = \mu + \pi_j + \tau_k + s_i + \varepsilon_{ijk},$$
 
-with period $\pi_j$, treatment $\tau_k$, subject random intercept $s_i$, and residual error $\varepsilon_{ijk}$. **Carryover** — a residual treatment effect from period 1 lingering into period 2 — biases the within-subject estimate; it is formally tested by the sequence × period interaction but the test is under-powered, and adequate washout is the primary defence.
+with period $\pi_j$, treatment $\tau_k$, subject random intercept $s_i$, and residual error $\varepsilon_{ijk}$. **Carryover** — a residual treatment effect from period 1 lingering into period 2 — biases the within-subject estimate; in a two-period, two-sequence design the sequence by period interaction is confounded with treatment. Choose the washout period prospectively.
 
 ## Assumptions
 
@@ -63,9 +64,101 @@ The mixed-effects fit returns the treatment effect with within-subject standard 
 
 A reporting sentence: "The two-period crossover analysis with mixed-effects modelling estimated the B–A treatment difference as 0.48 (95 % CI 0.22 to 0.74, $p = 0.002$), achieving over three-fold more precision than an equivalent parallel-group design with the same number of subjects. The period effect was small and non-significant ($p = 0.51$), and the sequence × period interaction (carryover diagnostic) was non-significant ($p = 0.78$), supporting the no-carryover assumption. Reporting follows the CONSORT extension for crossover trials." Always report period and carryover.
 
+## Which difference belongs to each sequence?
+
+Suppose the mean outcome in the sequence A then B is twelve in the first period and seventeen in the second. In the sequence B then A it is sixteen in the first period and fifteen in the second. Express both comparisons as B minus A. They are five units in the first sequence and one in the second. Averaging the two sequence contrasts with equal weight gives three units.
+
+A common increase of two units in the second period would add two to the first contrast and subtract two from the second. In the balanced average these contributions cancel. If you simply pool the differences from participants and the sequence sizes differ, that cancellation can be incomplete. A model including period gives a clearer account of the comparison and its uncertainty.
+
+Draw the paired observations separately for each sequence. Check which participants lack a second measurement and whether the reasons differ by sequence. A complete-pair calculation can change the population being compared. Document the assumptions needed to use partial observations. A persistent effect of the first condition on the second period poses a separate problem that cannot be resolved just by adding more participants to the same design.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/rct-design-crossover/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.2994746</td><td>1.374867</td><td>1.075392</td></tr>
+<tr><th scope="row">2</th><td>0.6233664</td><td>1.661518</td><td>1.038151</td></tr>
+<tr><th scope="row">3</th><td>-0.8595752</td><td>-0.3132716</td><td>0.5463036</td></tr>
+<tr><th scope="row">4</th><td>0.2922034</td><td>1.034101</td><td>0.7418976</td></tr>
+<tr><th scope="row">5</th><td>1.62573</td><td>2.305769</td><td>0.6800394</td></tr>
+<tr><th scope="row">6</th><td>0.8383494</td><td>1.574674</td><td>0.7363241</td></tr>
+<tr><th scope="row">7</th><td>0.8327366</td><td>1.394894</td><td>0.5621573</td></tr>
+<tr><th scope="row">8</th><td>0.02480528</td><td>-0.04279582</td><td>-0.06760109</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/rct-design-crossover/example.R" download="rct-design-crossover-example.R" class="no-external-icon">R script</a><a href="../../examples/rct-design-crossover/observations.csv" download="rct-design-crossover-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/rct-design-crossover/comparison.csv" download="rct-design-crossover-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/rct-design-crossover/comparison.png" download="rct-design-crossover-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(15897378)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
 ## Practical Tips
 
-- Test the carryover hypothesis formally via the sequence × period interaction, but rely on design — an adequately long washout, conventionally at least five half-lives of the active compound — as the primary defence rather than the underpowered post-hoc test.
+- Justify the time between periods from the expected persistence of the effect. Do not select a primary analysis using a preliminary carryover test.
+
+
 - Unbalanced sequences (very different counts of AB and BA participants) reduce design efficiency and complicate analysis; aim for sequence balance via stratified randomisation on sequence.
 - More than two periods (Latin-square or Williams designs) improve power and allow comparison of more than two treatments, at the cost of complexity, longer trial duration, and more potential for dropout — which crossover designs handle poorly because dropouts lose paired information.
 - If the underlying condition evolves substantially within the trial timeframe (progressive disease, recovery, growth), the crossover design is inappropriate; the stability assumption is hard to defend and biases the estimate.

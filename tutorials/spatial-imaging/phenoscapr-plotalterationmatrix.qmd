@@ -1,0 +1,129 @@
+---
+title: "Keep empty combinations visible in a categorical matrix · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What should a blank tile mean in a categorical matrix?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - ggplot2
+---
+
+## What should a blank tile mean in a categorical matrix?
+
+A matrix of five rows and nine columns has forty five defined positions. Some contain a category and others have no assigned category. Keep those blank positions in the input table so the row percentage has a consistent denominator. The example uses an artificial design where every combination was considered once.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to PlotAlterationMatrix and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 45 records. The results table has 5 rows, identified by the Row column.
+
+An explicit display specification makes a figure easier to review after a change of input or a move to a different publication format. Record the role of each colour, the ordering of categories and the treatment of empty cells. Keep the numeric table with the chart. The script saves the illustrated result separately from the numerical comparison so that both can be inspected at their original sizes.
+
+## Read the comparison
+
+![](../../examples/phenoscapr-plotalterationmatrix/detail.png){fig-alt="The second row contains four teal tiles, two orange tiles and three pale tiles." width="100%"}
+
+The second row contains four teal tiles, two orange tiles and three pale tiles. Six of its nine positions are assigned, which rounds to 67 percent. The first and third rows each have only three assigned positions. Removing blank rows before computing shares would make every remaining position appear assigned.
+
+First ranges from 1 to 4. Percent ranges from 33 to 67. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count the two named categories and blanks separately within each row. Their sum should equal the planned number of columns. Also count distinct pairs of row and column identifiers, since a duplicated entry and an omitted position can cancel when only totals are compared.
+
+## Try a change
+
+Add a third state for positions that were never observed. Choose a separate visual mark for that state and decide whether such positions belong in the denominator. Recompute the shares and include the observed counts in the side labels so readers can see which convention was chosen.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotalterationmatrix/comparison.png" alt="First, Second, Blank, Percent by Row. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Blank, Percent by Row"><thead><tr><th scope="col">Row</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Blank</th><th scope="col">Percent</th></tr></thead><tbody>
+<tr><th scope="row">R1</th><td>3</td><td>0</td><td>6</td><td>33</td></tr>
+<tr><th scope="row">R2</th><td>4</td><td>2</td><td>3</td><td>67</td></tr>
+<tr><th scope="row">R3</th><td>3</td><td>0</td><td>6</td><td>33</td></tr>
+<tr><th scope="row">R4</th><td>1</td><td>3</td><td>5</td><td>44</td></tr>
+<tr><th scope="row">R5</th><td>1</td><td>3</td><td>5</td><td>44</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotalterationmatrix/example.R" download="phenoscapr-plotalterationmatrix-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotalterationmatrix/observations.csv" download="phenoscapr-plotalterationmatrix-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-plotalterationmatrix/comparison.csv" download="phenoscapr-plotalterationmatrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotalterationmatrix/comparison.png" download="phenoscapr-plotalterationmatrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4498)
+dat <- expand.grid(row = paste0("R", 1:5), column = paste0("S", 1:9),
+                   stringsAsFactors = FALSE)
+dat$value <- sample(c("A", "B", NA_character_), nrow(dat), TRUE, c(.3, .2, .5))
+dat$share <- ave(as.integer(!is.na(dat$value)), dat$row, FUN = function(x) round(100 * mean(x)))
+g <- phenoscapR::PlotAlterationMatrix(dat, colours = c(A = "#067C80", B = "#C7592D"),
+                                      right_text = "share", show_columns = TRUE, row_size = 12,
+                                      column_size = 12, right_size = 12) +
+  ggplot2::theme(plot.margin = ggplot2::margin(12, 45, 28, 28))
+tab <- do.call(rbind, lapply(split(dat, dat$row), function(d) {
+  data.frame(Row = d$row[1], First = sum(d$value %in% "A"), Second = sum(d$value %in% "B"),
+             Blank = sum(is.na(d$value)), Percent = d$share[1])
+}))
+stopifnot(all(tab$First + tab$Second + tab$Blank == 9))
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Make heatmap order independent of the input file](../visualisation/reflowr-reflow-figure-recipe.qmd)
+- [Inspect a page palette in both reading modes](../visualisation/reflowr-reflow-preview.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

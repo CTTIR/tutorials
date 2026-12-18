@@ -1,0 +1,136 @@
+---
+title: "Resampling clusters with unequal sizes"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which number describes a typical harvest?"
+categories:
+  - Inferential Statistics
+  - bootstrap
+  - clusters
+  - confidence-interval
+---
+
+## Introduction
+
+Which number describes a typical harvest? Eight orchards supply a mean yield in kilograms per tree and the number of trees measured. A visitor choosing one orchard at random sees a different average from a buyer choosing one tree at random. The difference matters even with perfectly recorded yields.
+
+## Prerequisites
+
+Use base R. Assume the orchards were sampled independently with equal probability and that the recorded tree counts describe the population of interest within each orchard. Treat the observed orchards as the units that could have turned out differently in another sample.
+
+## Theory
+
+For a typical orchard, add the eight orchard means and divide by eight. For a typical tree, first multiply each mean by its tree count. Divide the total harvest by the total number of trees. This ratio lets a large orchard contribute more to both the numerator and the denominator.
+
+## Assumptions and design
+
+Draw eight orchard identifiers with replacement. A second draw of the same identifier must reproduce both its yield and its size. Keep the repeated draws in the index vector. Selecting rows by membership alone would silently lose the multiplicities. Recalculate both estimates for exactly the same draws.
+
+## Output and results
+
+The unweighted estimate is 4.50 kilograms per tree and the weighted estimate is 3.72. Expanding each orchard mean by its tree count verifies the second point estimate. That expansion is an arithmetic check only. The expanded rows would be poor substitutes for individual measurements in an uncertainty calculation.
+
+## Interpretation
+
+With the stated seed, the central 95 percent of the bootstrap estimates span 3.50 to 5.50 for orchards and about 2.86 to 5.04 for trees. The largest orchard has a low yield. Its repeated inclusion lowers the weighted average, explaining why the two distributions differ in shape as well as centre.
+
+## Comparing approaches
+
+The boot package can resample one summary row per orchard with a custom statistic. A multilevel model can address differences within orchards when individual measurements are available. If trees were also sampled in a separate stage, decide whether that stage contributes appreciable uncertainty and use its actual sampling design.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/cluster-bootstrap/comparison.png" alt="orchard, tree by Quantile. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="orchard, tree by Quantile"><thead><tr><th scope="col">Quantile</th><th scope="col">orchard</th><th scope="col">tree</th></tr></thead><tbody>
+<tr><th scope="row">0.025</th><td>3.5</td><td>2.858929</td></tr>
+<tr><th scope="row">0.1</th><td>3.75</td><td>3.133333</td></tr>
+<tr><th scope="row">0.25</th><td>4.125</td><td>3.413793</td></tr>
+<tr><th scope="row">0.5</th><td>4.5</td><td>3.758621</td></tr>
+<tr><th scope="row">0.75</th><td>4.875</td><td>4.137825</td></tr>
+<tr><th scope="row">0.9</th><td>5.125</td><td>4.529662</td></tr>
+<tr><th scope="row">0.975</th><td>5.5</td><td>5.043478</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cluster-bootstrap/example.R" download="cluster-bootstrap-example.R" class="no-external-icon">R script</a><a href="../../examples/cluster-bootstrap/observations.csv" download="cluster-bootstrap-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cluster-bootstrap/comparison.csv" download="cluster-bootstrap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cluster-bootstrap/comparison.png" download="cluster-bootstrap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+trees <- c(2, 3, 4, 5, 8, 11, 12, 15)
+yield <- c(6, 5, 7, 5, 4, 3, 4, 2)
+summarise <- function(i) {
+  c(orchard = mean(yield[i]),
+    tree = weighted.mean(yield[i], trees[i]))
+}
+set.seed(7)
+id <- seq_along(trees)
+reps <- replicate(4000, summarise(sample(id, replace = TRUE)))
+stopifnot(summarise(id)[2] == mean(rep(yield, trees)))
+summarise(id)
+apply(reps, 1, quantile, c(.025, .975))
+
+dat <- data.frame(trees, yield)
+q <- c(.025, .1, .25, .5, .75, .9, .975)
+tab <- data.frame(Quantile = q, apply(reps, 1, quantile, probs = q))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report both target populations, the eight independent units, the weighting rule and the 4,000 percentile replicates. Eight orchards give limited information about unusual harvests. Dropping each orchard in turn is a useful check on how dependent the conclusion is on the largest one.
+
+## Further reading
+
+- [Bootstrap Confidence Intervals](bootstrap-confidence-intervals.qmd)
+- [The boot package manual](https://cran.r-project.org/web/packages/boot/boot.pdf)

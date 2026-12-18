@@ -1,0 +1,128 @@
+---
+title: "Count competing matches around a spectral peak · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many candidate lines can fall within one matching window?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - withr
+---
+
+## How many candidate lines can fall within one matching window?
+
+Build a tiny fictional reference catalogue with two nearby wavelengths and one isolated line. Supply four artificial peak positions. For each peak count every catalogue entry within a symmetric wavelength tolerance. Expand the window in four steps and compare the number of unique, ambiguous and empty matches.
+
+## Set up the calculation
+
+The calculation uses libscanR with withr. Start with the supplied R script in an empty working directory. Find the call to ls_identify_peaks and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Window column.
+
+An apparent peak is described by its position, intensity and surrounding noise. A tolerance in wavelength units controls which references are considered plausible matches. A response calibration converts a measured signal to an input quantity. Record the two units separately and avoid treating agreement in wavelength as evidence that an intensity estimate is reliable.
+
+## Read the comparison
+
+At 0.02 nanometres no peak has a candidate. At 0.06 three have a unique candidate. The widest window gives every peak a possible match, but two peaks now have multiple candidates. Increasing tolerance can improve the number of matched observations while reducing the specificity of a match.
+
+Single ranges from 0 to 3. Candidates ranges from 0 to 6. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent calculation forms every absolute distance between the observed and reference positions. Count distances within the tolerance for each peak and compare with the package column. The temporary catalogue uses invented line identities and numerical values. It is suitable only for testing matching behaviour.
+
+## Try a change
+
+Move the first two catalogue lines closer together without moving any peaks. Recalculate the number of ambiguous windows. Then consider a peak exactly on the tolerance boundary. Write down the intended inclusion rule and check how floating-point representation affects the comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-identify-peaks/comparison.png" alt="Single, Multiple, Empty, Candidates by Window. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Single, Multiple, Empty, Candidates by Window"><thead><tr><th scope="col">Window</th><th scope="col">Single</th><th scope="col">Multiple</th><th scope="col">Empty</th><th scope="col">Candidates</th></tr></thead><tbody>
+<tr><th scope="row">0.02</th><td>0</td><td>0</td><td>4</td><td>0</td></tr>
+<tr><th scope="row">0.06</th><td>3</td><td>0</td><td>1</td><td>3</td></tr>
+<tr><th scope="row">0.12</th><td>1</td><td>2</td><td>1</td><td>5</td></tr>
+<tr><th scope="row">0.2</th><td>2</td><td>2</td><td>0</td><td>6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-identify-peaks/example.R" download="libscanr-ls-identify-peaks-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-identify-peaks/observations.csv" download="libscanr-ls-identify-peaks-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-identify-peaks/comparison.csv" download="libscanr-ls-identify-peaks-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-identify-peaks/comparison.png" download="libscanr-ls-identify-peaks-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4442)
+catalogue <- data.frame(element = c("X", "Y", "Z"), ionization = 1L,
+                        wavelength_nm = c(500, 500.15, 501), aki = c(1, 2, 1),
+                        ei_ev = 0, ek_ev = 3, persistent = TRUE,
+                        wavelength_medium = "vacuum", source = "Fictional practice lines")
+path <- tempfile(fileext = ".csv")
+write.csv(catalogue, path, row.names = FALSE)
+dat <- data.frame(wavelength_nm = c(500.04, 500.11, 500.95, 501.16),
+                  intensity = c(10, 8, 6, 4))
+tab <- withr::with_options(list(libscanR.element_db = path), {
+  do.call(rbind, lapply(c(.02, .06, .12, .2), function(w) {
+    z <- libscanR::ls_identify_peaks(dat, tolerance_nm = w)
+    distances <- abs(outer(dat$wavelength_nm, catalogue$wavelength_nm, "-"))
+    n <- rowSums(distances <= w)
+    stopifnot(all(n == z$n_candidates))
+    data.frame(Window = w, Single = sum(n == 1), Multiple = sum(n > 1),
+               Empty = sum(n == 0), Candidates = sum(n))
+  }))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Derive a detection limit from residual variation](libscanr-ls-lod.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [withr documentation and references](https://cran.r-project.org/package=withr)

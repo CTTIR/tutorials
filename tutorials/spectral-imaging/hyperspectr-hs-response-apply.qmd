@@ -1,0 +1,157 @@
+---
+title: "Combine two calibrated bands with known response weights · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a target band be reconstructed from two calibrated responses?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - matrixStats
+---
+
+## Can a target band be reconstructed from two calibrated responses?
+
+Construct a small raw image with six positions and two native bands. Calibrate it against artificial dark and white references. Define the first target as a positive mixture containing one quarter of the first band and three quarters of the second. The second target reproduces the second native response.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to hs_response_apply and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 6 records. The results table has 6 rows, identified by the Site column.
+
+The paired design and the response calculation use synthetic references. The demonstration identifiers keep the constructed objects consistent within an exercise. They provide no information about an instrument outside the example. Separate the response weights that define a band from the repeated observations that determine its variability. Keep the chosen margins with the design.
+
+## Read the comparison
+
+At the first position the mixture gives 0.35 and the unchanged band gives 0.36. The reconstructed values increase across the field because the synthetic signal increases. UpperSD reports the uncertainty quantity returned for the first mixture. It is not the standard deviation of the six reconstructed values.
+
+Combined ranges from 0.35 to 0.56875. UpperSD ranges from 0.023247 to 0.028218. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Use the row-wise weighted mean of the two calibrated bands as an independent numerical check. Confirm that the second target equals the original second band. The identifiers and reference values are fictional teaching inputs. The exercise demonstrates the algebra of a response plan and supplies no evidence about an actual instrument.
+
+## Try a change
+
+Replace the mixture by equal weights and update the target response and centre consistently. Rebuild the plan before applying it again. Predict the new values directly from the two input columns and compare the propagated uncertainty with the earlier result. Keep the response and target metadata together.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-response-apply/comparison.png" alt="Combined, Direct, Second, UpperSD by Site. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Combined, Direct, Second, UpperSD by Site"><thead><tr><th scope="col">Site</th><th scope="col">Combined</th><th scope="col">Direct</th><th scope="col">Second</th><th scope="col">UpperSD</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.35</td><td>0.35</td><td>0.36</td><td>0.02324743</td></tr>
+<tr><th scope="row">2</th><td>0.39375</td><td>0.39375</td><td>0.405</td><td>0.02409355</td></tr>
+<tr><th scope="row">3</th><td>0.4375</td><td>0.4375</td><td>0.45</td><td>0.02502249</td></tr>
+<tr><th scope="row">4</th><td>0.48125</td><td>0.48125</td><td>0.495</td><td>0.026025</td></tr>
+<tr><th scope="row">5</th><td>0.525</td><td>0.525</td><td>0.54</td><td>0.0270926</td></tr>
+<tr><th scope="row">6</th><td>0.56875</td><td>0.56875</td><td>0.585</td><td>0.02821765</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-response-apply/example.R" download="hyperspectr-hs-response-apply-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-response-apply/observations.csv" download="hyperspectr-hs-response-apply-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-response-apply/comparison.csv" download="hyperspectr-hs-response-apply-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-response-apply/comparison.png" download="hyperspectr-hs-response-apply-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4319)
+reference_fixture <- function() {
+  d <- c(2L, 3L, 2L)
+  wl <- c(550, 690)
+  make <- function(value, role, key) {
+    ref <- list(role = role, source_sha256 = strrep(key, 64L), sensor_id = "sensor1",
+      grid_id = "grid1", response_id = "response1", setup_id = "bench1",
+      integration_time_ms = 25, gain = 1, temperature_c = 22,
+      linear = TRUE, verified = TRUE)
+    hyperspectR::hsi_cube(array(value, d), wl, fwhm = 5, mask = matrix(TRUE, 2, 3),
+      metadata = list(processing_mode = "raw", encoding = "linear",
+        frame_flags = 0L, sample_valid = array(TRUE, d), reference = ref))
+  }
+  list(signal = make(60L, "signal", "a"), dark = make(10L, "dark", "b"),
+    white = make(110L, "white", "c"),
+    panel = data.frame(wavelength = wl, reflectance = c(.8, .9)),
+    uncertainty = list(signal = array(2, d), dark = array(1, d),
+      white = array(3, d), panel = c(.01, .02)),
+    protocol = list(id = "synthetic-1", evidence = "test design",
+      panel_id = "panel-1", panel_evidence = "test certificate",
+      independent = TRUE, min_span = 10, min_snr = 5, saturation = 255,
+      max_uncertainty = .05, max_temperature_delta = 1))
+}
+response_fixture <- function() {
+  basis <- cbind(c(0, 1, 0, 0, 0), c(0, 0, 0, 1, 0))
+  weights <- cbind(c(.25, .75), c(0, 1))
+  list(response_nm = seq(480, 760, 70), native_nm = c(550, 690), native = basis,
+    target_nm = c(655, 690), target = basis %*% weights, weights = weights,
+    sensor_id = "sensor1", response_id = "response1", setup_id = "bench1",
+    target_id = "test", native_sha256 = strrep("d", 64), target_sha256 = strrep("e", 64),
+    max_tv = c(.01, .01), response_std = c(.001, .002))
+}
+input <- reference_fixture()
+input$signal$data[] <- rep(seq(50, 75, 5), 2)
+z <- do.call(hyperspectR::hs_reference_calibrate, input)
+spec <- response_fixture()
+p <- do.call(hyperspectR::hs_response_plan, spec)
+m <- hyperspectR::hs_response_apply(z, p, z$digest, p$digest)
+dat <- data.frame(Site = 1:6, A = as.vector(z$cube$data[, , 1]),
+                  B = as.vector(z$cube$data[, , 2]))
+check <- matrixStats::rowWeightedMeans(as.matrix(dat[2:3]), w = spec$weights[, 1])
+tab <- data.frame(Site = 1:6, Combined = as.vector(m$cube$data[, , 1]),
+                  Direct = check, Second = as.vector(m$cube$data[, , 2]),
+                  UpperSD = as.vector(m$std_upper[, , 1]))
+stopifnot(max(abs(tab$Combined - tab$Direct)) < 1e-8, max(abs(tab$Second - dat$B)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Plan paired spectral observations by day](hyperspectr-hs-paired-protocol.qmd)
+- [Assess paired band differences with daily replication](hyperspectr-hs-paired-assess.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

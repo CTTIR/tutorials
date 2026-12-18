@@ -1,6 +1,7 @@
 ---
 title: Poisson Regression
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Log-linear count regression with rates and offsets
 categories:
   - "Regression & Modelling"
@@ -64,6 +65,97 @@ dispersion
 ## Interpretation
 
 A reporting sentence: "After adjusting for age (rate ratio 1.02 per year, 95 % CI 1.01 to 1.03), smokers had an event rate 1.81 times that of non-smokers (95 % CI 1.40 to 2.34, $p < 0.001$); the dispersion ratio of 1.05 is consistent with the Poisson assumption." Always report rate ratios on the multiplicative scale and check dispersion.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/poisson-regression/comparison.png" alt="Estimate by ResultRow. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate by ResultRow"><thead><tr><th scope="col">ResultRow</th><th scope="col">Estimate</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>0.6243442</td></tr>
+<tr><th scope="row">3</th><td>0.3503019</td></tr>
+<tr><th scope="row">4</th><td>1.419496</td></tr>
+<tr><th scope="row">5</th><td>0.3794896</td></tr>
+<tr><th scope="row">6</th><td>1.461538</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/poisson-regression/example.R" download="poisson-regression-example.R" class="no-external-icon">R script</a><a href="../../examples/poisson-regression/observations.csv" download="poisson-regression-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/poisson-regression/comparison.csv" download="poisson-regression-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/poisson-regression/comparison.png" download="poisson-regression-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "regression_poisson"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(id = 1:18, x1 = c(-1, 0, 1, -1, 0, 1, -1, 0, 1,
+-1, 0, 1, -1, 0, 1, -1, 0, 1), x2 = c(0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+1, 1, 1, 1, 1, 1), exposure = c(1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2,
+3, 1, 2, 3), y = c(1, 3, 8, 2, 4, 7, 0, 5, 9, 2, 6, 11, 1, 4, 13, 3, 7, 10
+)), class = "data.frame", row.names = c(NA, -18L)), predictors = c("x1",
+"x2"), independent_units = TRUE)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+ok <- which(is.finite(result$estimate))
+tab <- data.frame(ResultRow = ok, Estimate = result$estimate[ok])
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+print(broom::tidy(glm(y ~ x1 + x2 + offset(log(exposure)), data = dat, family = poisson)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

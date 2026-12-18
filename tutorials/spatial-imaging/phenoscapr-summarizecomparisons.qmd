@@ -1,0 +1,122 @@
+---
+title: "Locate disagreements between two result tables · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does a single maximum difference miss in a table comparison?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - purrr
+---
+
+## What does a single maximum difference miss in a table comparison?
+
+Store twelve scores under stable letter identifiers. Copy the result and change a controlled number of rows by exactly one eighth. A comparison can count the rows that agree, measure the largest discrepancy or combine several criteria into one status. Each summary has a distinct role in checking a reproducible result.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with purrr. Start with the supplied R script in an empty working directory. Find the call to SummarizeComparisons and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 4 rows, identified by the Edits column.
+
+Use a stable identifier for each experimental unit and a separate identifier for each reported comparison. A contrast expresses the direction and size of a difference. A decision threshold maps a probability to a reporting category. A replication check asks whether two calculations agree. Preserving all three outputs lets the reader locate the source of a discrepancy between reports.
+
+## Read the comparison
+
+One changed row is sufficient to move the status from pass to fail. The maximum difference remains 0.125 whether one, three or six values change. The matching row count falls with each additional change. A report containing only the maximum would hide how widely the discrepancy is distributed.
+
+Checks remains at 12. Passed ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The edits use binary fractions to avoid ambiguities from decimal rounding. The independent test subtracts matched rows from all compared rows and checks the result against the number deliberately changed. Reordering the copy should leave a key-based comparison unchanged.
+
+## Try a change
+
+Make one large edit and several very small ones. Compare the outcome under an exact comparison and a prespecified numerical tolerance. Choose that tolerance from the expected rounding or measurement precision. Then remove a whole row and inspect the effect of the expected row count.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-summarizecomparisons/comparison.png" alt="Checks, Matched, Gap, Passed by Edits. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Checks, Matched, Gap, Passed by Edits"><thead><tr><th scope="col">Edits</th><th scope="col">Checks</th><th scope="col">Matched</th><th scope="col">Gap</th><th scope="col">Passed</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>12</td><td>12</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>12</td><td>11</td><td>0.125</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>12</td><td>9</td><td>0.125</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>12</td><td>6</td><td>0.125</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-summarizecomparisons/example.R" download="phenoscapr-summarizecomparisons-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-summarizecomparisons/observations.csv" download="phenoscapr-summarizecomparisons-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-summarizecomparisons/comparison.csv" download="phenoscapr-summarizecomparisons-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-summarizecomparisons/comparison.png" download="phenoscapr-summarizecomparisons-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4522)
+dat <- data.frame(id = letters[1:12], score = (1:12) / 16)
+tab <- purrr::map_dfr(c(0, 1, 3, 6), function(n) {
+  next_table <- dat
+  i <- seq_len(n)
+  next_table$score[i] <- next_table$score[i] + .125
+  cmp <- phenoscapR::CompareTables(dat, next_table, "id", "score", check = "trial")
+  z <- phenoscapR::SummarizeComparisons(cmp, expected_rows = c(trial = 12))
+  data.frame(Edits = n, Checks = z$rows, Matched = z$matching_rows,
+             Gap = z$max_difference, Passed = as.integer(z$status == "PASS"))
+})
+stopifnot(all(tab$Checks - tab$Matched == tab$Edits))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconstruct a rank contrast from pairwise differences](phenoscapr-contrastgroupedranks.qmd)
+- [Compare nominal and adjusted discovery counts](phenoscapr-plotdatacontrastsummary.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

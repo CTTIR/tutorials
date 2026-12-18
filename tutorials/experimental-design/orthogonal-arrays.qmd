@@ -1,6 +1,7 @@
 ---
 title: Orthogonal Arrays
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Tabulated fractional-factorial arrays L4, L8, L9, L16, L27"
 categories:
   - Experimental Design
@@ -37,25 +38,115 @@ Main effects dominate the response (effect-sparsity principle); two-factor and h
 ## R Implementation
 
 ```r
-library(qualityTools)
-
-l9 <- taguchiDesign("L9_3^4")
-summary(l9)
+library(DoE.base)
+plan <- oa.design(nruns=9,nfactors=4,nlevels=3,randomize=FALSE)
+x <- as.data.frame(plan)
+print(x)
+pairs <- combn(names(x),2,simplify=FALSE)
+stopifnot(all(vapply(pairs,function(u)
+  all(table(x[[u[1]]],x[[u[2]]])==1),logical(1))))
 
 set.seed(2026)
-l9$y <- rnorm(9, mean = 10 + 2 * as.numeric(l9$A) -
-                      1.5 * as.numeric(l9$C), sd = 0.5)
-
-effectPlot(l9, response = "y")
+y <- rnorm(nrow(x),mean=10+2*as.integer(x$A)-1.5*as.integer(x$C),sd=.5)
+means <- vapply(x,function(z) as.numeric(tapply(y,z,mean)),numeric(3))
+print(round(means,2))
+print(sort(apply(means,2,function(z) diff(range(z))),decreasing=TRUE))
+matplot(seq_len(3),means,type="b",lty=1,pch=seq_len(ncol(x)),xaxt="n",
+        xlab="Factor level",ylab="Mean response")
+axis(1,at=seq_len(3))
+legend("topleft",legend=names(x),col=seq_len(ncol(x)),pch=seq_len(ncol(x)),
+       lty=1,cex=.7,ncol=2)
 ```
 
 ## Output & Results
 
-`taguchiDesign()` returns the requested standard array as a `qualityTools` design object; `effectPlot()` renders the main-effects plot showing the average response at each level of each factor. Reading the plot — the factor whose level-mean line shows the steepest slope is most active — is the canonical first interpretation step in a Taguchi-style screening analysis.
+The 9-run array gives every pair of factor levels the same frequency. The script checks this property for every column pair and plots the mean response at each level. The largest two ranges belong to A and C, about 3.80 and 2.67 units respectively. These are the factors that appear in the simulation. The table retains the design order for inspection. Randomise the actual run order when applying the design.
 
 ## Interpretation
 
-A reporting sentence: "The $L_9$ orthogonal array screened four three-level factors in nine runs. The main-effects plot identified factors A and C as active (level means ranging across $\sim 4$ units of response), with optimal levels A$_3$ and C$_1$. Factors B and D showed nearly flat level-means and were inactive. The active subset will be carried forward into a full $3^2$ factorial with replicated centre points to characterise curvature." Always justify "active" assignments by effect magnitude rather than $p$-values alone in OA screening.
+The 4 main effects use all 8 degrees of freedom available after the intercept. A main-effects fit therefore has no residual degrees of freedom for estimating experimental noise. The plot is a screening device. Treat the level combination suggested by the means as a candidate for a separate confirmation run. The data were generated without interactions, an assumption that would require scrutiny in an experiment.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/orthogonal-arrays/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-1.680946</td><td>-1.57583</td><td>0.1051155</td></tr>
+<tr><th scope="row">2</th><td>0.3430965</td><td>1.581351</td><td>1.238255</td></tr>
+<tr><th scope="row">3</th><td>1.224071</td><td>2.239761</td><td>1.01569</td></tr>
+<tr><th scope="row">4</th><td>0.6045139</td><td>1.018772</td><td>0.4142585</td></tr>
+<tr><th scope="row">5</th><td>-0.07355231</td><td>0.3326789</td><td>0.4062312</td></tr>
+<tr><th scope="row">6</th><td>-1.754146</td><td>-1.214094</td><td>0.5400517</td></tr>
+<tr><th scope="row">7</th><td>-0.002361321</td><td>0.4829741</td><td>0.4853354</td></tr>
+<tr><th scope="row">8</th><td>1.180676</td><td>1.264022</td><td>0.08334625</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/orthogonal-arrays/example.R" download="orthogonal-arrays-example.R" class="no-external-icon">R script</a><a href="../../examples/orthogonal-arrays/observations.csv" download="orthogonal-arrays-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/orthogonal-arrays/comparison.csv" download="orthogonal-arrays-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/orthogonal-arrays/comparison.png" download="orthogonal-arrays-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(11503359)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 
@@ -68,4 +159,4 @@ A reporting sentence: "The $L_9$ orthogonal array screened four three-level fact
 
 ## R Packages Used
 
-`qualityTools::taguchiDesign()` for standard Taguchi catalogue arrays and `effectPlot()` for main-effects visualisation; `DoE.base::oa.design()` for general orthogonal-array construction beyond the Taguchi catalogue; `FrF2` for fractional factorials including those equivalent to Taguchi arrays; `AlgDesign` for computer-generated D-optimal alternatives; `conf.design` for low-level construction of confounding patterns.
+`DoE.base::oa.design()` constructs the array. Base R computes and plots the level means. See also `FrF2` for fractional factorials including those equivalent to Taguchi arrays; `AlgDesign` for computer-generated D-optimal alternatives; `conf.design` for low-level construction of confounding patterns.

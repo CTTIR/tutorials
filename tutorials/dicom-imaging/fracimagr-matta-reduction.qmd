@@ -1,0 +1,122 @@
+---
+title: "Distinguish a cut point from values just above it · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which interval contains a measurement exactly on a boundary?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - dplyr
+---
+
+## Which interval contains a measurement exactly on a boundary?
+
+A category can change when a tiny displacement crosses an endpoint. This exercise chooses two endpoints and samples values on each side as well as exactly on them. The third column reconstructs the assignment with explicit intervals in R. The final column shows what someone would see if the original measurement were printed with only two decimals.
+
+## Set up the calculation
+
+The calculation uses fracimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to matta_reduction and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 8 rows, identified by the Position column.
+
+Use the full precision column as the source for every alternative calculation. Store the decision and the displayed measurement in separate columns. The examples deliberately concentrate observations near boundaries to expose changes that could be rare in an ordinary sample. Their frequencies describe the chosen illustration and should never be interpreted as estimates from a sampled population.
+
+## Read the comparison
+
+At one, the value is still in the first interval. At three, it remains in the second. Both 0.999 and 1.001 print as one after rounding but receive different codes. A table containing only the rounded measurements would leave a reader unable to reconstruct the decisions. Keep the unrounded observations with the published categories.
+
+Category ranges from 1 to 3. Rounded ranges from 0.9 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For this ascending set the first occurrence of each distinct label supplies its numeric code. Shuffle the observations and repeat the mapping with a fixed list of labels. A coding scheme that relies on order of appearance can change its numbers after a sort even when the underlying labels stay fixed.
+
+## Try a change
+
+Change the interval convention in the independent calculation by setting right to FALSE. Identify the two rows that move, then run the original rule on rounded inputs. The first experiment changes how equality is defined. The second changes which records reach an endpoint.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-matta-reduction/comparison.png" alt="Category, Interval, Rounded by Position. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Category, Interval, Rounded by Position"><thead><tr><th scope="col">Position</th><th scope="col">Category</th><th scope="col">Interval</th><th scope="col">Rounded</th></tr></thead><tbody>
+<tr><th scope="row">0.9</th><td>1</td><td>1</td><td>0.9</td></tr>
+<tr><th scope="row">0.999</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1.001</th><td>2</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">1.1</th><td>2</td><td>2</td><td>1.1</td></tr>
+<tr><th scope="row">2.999</th><td>2</td><td>2</td><td>3</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>2</td><td>3</td></tr>
+<tr><th scope="row">3.001</th><td>3</td><td>3</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-matta-reduction/example.R" download="fracimagr-matta-reduction-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-matta-reduction/observations.csv" download="fracimagr-matta-reduction-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-matta-reduction/comparison.csv" download="fracimagr-matta-reduction-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-matta-reduction/comparison.png" download="fracimagr-matta-reduction-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4162)
+dat <- data.frame(Offset = c(.9, .999, 1, 1.001, 1.1, 2.999, 3, 3.001))
+y <- fracimagR::matta_reduction(dat$Offset)
+tab <- dplyr::transmute(dat, Position = Offset,
+                        Category = match(y, unique(y)),
+                        Interval = as.integer(cut(Offset, c(-Inf, 1, 3, Inf), right = TRUE)),
+                        Rounded = round(Offset, 2))
+stopifnot(all(tab$Category == tab$Interval))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read an inclusive boundary on a measurement grid](thoraximagr-ptx-size-accp.qmd)
+- [Quantify how discretisation changes a strict inequality](thoraximagr-ptx-size-bts.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

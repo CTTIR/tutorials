@@ -1,0 +1,126 @@
+---
+title: "Breaking a coverage audit down by publication year · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Where can an acceptable overall match hide a weak cohort?"
+categories:
+  - "Research Tools in R"
+  - scimapR
+  - dplyr
+---
+
+## Where can an acceptable overall match hide a weak cohort?
+
+Compare a two-hundred-work synthetic corpus against a reference subset of one hundred and fifty. Retain the publication year as a matching breakdown and examine reference, matched and retrieved counts side by side. They identify whether a small ratio reflects many unmatched records or a small denominator.
+
+## Inspect the comparison
+
+Use `scimapR::sm_coverage_breakdowns()` to follow the example. Reference ranges from 4 to 22. The first rows attaining those limits have Year values 2022 and 2020, respectively. The top value occurs 2 times.
+
+Choose **Explore relationships** and put Reference on the horizontal axis and Matched on the vertical axis. Follow the row slider from 2015 to 2024. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Reconstruct the pooled precision by summing matched records and dividing by all retrieved records under this one-to-one setup. Compare it with the unweighted average of yearly precision. The latter gives a sparse year as much influence as a busy one. Verify that every retrieved work has one year before treating the yearly totals as a partition.
+
+## Keep the observation window reproducible
+
+Save a snapshot of the records, the date to which counts apply and the rule for combining duplicates. Two extracts with the same query can differ after indexing delays or record merges. Reconcile identifiers before interpreting changes in overall totals. A small table of new, removed and unchanged identifiers is often more informative than a net change, because large opposing changes can cancel.
+
+## Reproduce the result in R
+
+The accompanying extract contains 200 rows with the following fields in file order — `index`, `year`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_coverage_breakdowns() with scimapR">
+<h3>Explore sm_coverage_breakdowns() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-coverage-breakdowns/comparison.png" alt="Reference, Matched, Retrieved, Precision by Year. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Reference, Matched, Retrieved, Precision by Year"><thead><tr><th scope="col">Year</th><th scope="col">Reference</th><th scope="col">Matched</th><th scope="col">Retrieved</th><th scope="col">Precision</th></tr></thead><tbody>
+<tr><th scope="row">2015</th><td>13</td><td>13</td><td>17</td><td>0.7647</td></tr>
+<tr><th scope="row">2016</th><td>15</td><td>15</td><td>18</td><td>0.8333</td></tr>
+<tr><th scope="row">2017</th><td>15</td><td>15</td><td>17</td><td>0.8824</td></tr>
+<tr><th scope="row">2018</th><td>14</td><td>14</td><td>21</td><td>0.6667</td></tr>
+<tr><th scope="row">2019</th><td>14</td><td>14</td><td>17</td><td>0.8235</td></tr>
+<tr><th scope="row">2020</th><td>22</td><td>22</td><td>27</td><td>0.8148</td></tr>
+<tr><th scope="row">2021</th><td>13</td><td>13</td><td>18</td><td>0.7222</td></tr>
+<tr><th scope="row">2022</th><td>4</td><td>4</td><td>9</td><td>0.4444</td></tr>
+<tr><th scope="row">2023</th><td>18</td><td>18</td><td>25</td><td>0.72</td></tr>
+<tr><th scope="row">2024</th><td>22</td><td>22</td><td>31</td><td>0.7097</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-coverage-breakdowns/example.R" download="scimapr-sm-coverage-breakdowns-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-coverage-breakdowns/observations.csv" download="scimapr-sm-coverage-breakdowns-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-coverage-breakdowns/comparison.csv" download="scimapr-sm-coverage-breakdowns-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-coverage-breakdowns/comparison.png" download="scimapr-sm-coverage-breakdowns-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+corpus <- sm_example_corpus(n_works = 200, seed = 42)
+dat <- data.frame(index = seq_len(200), year = corpus$works$year)
+ref <- corpus$works[1:150,c("work_id","doi","title","year")]
+fit <- sm_coverage_audit(corpus, ref, by = "year")
+years <- sm_coverage_breakdowns(fit, dimension = "year")
+tab <- dplyr::transmute(years, Year = level, Reference = n_reference,
+                        Matched = n_matched, Retrieved = n_corpus, Precision = precision)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Weight each yearly precision by the retrieved count. Compare the result with the precision for the full nested reference list.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+weighted.mean(x$Precision,x$Retrieved)
+```
+
+The result from the supplied file is **0.749999**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Auditing coverage against a nested reference set](../research-tools/scimapr-sm-coverage-audit.qmd)
+- [Counting returning and departing collaborators](../research-tools/scimapr-sm-plot-collab-turnover.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)

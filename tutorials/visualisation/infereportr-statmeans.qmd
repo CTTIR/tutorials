@@ -1,0 +1,126 @@
+---
+title: "Recalculate group means and their displayed intervals · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does the vertical segment around a plotted mean represent?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## What does the vertical segment around a plotted mean represent?
+
+The PlantGrowth example has three groups with individual observations and a separate layer of point estimates and intervals. To check the intervals, extract the numerical drawing coordinates from the trained figure. Split the raw observations by the same grouping variable and calculate an independent mean and Student interval within each group.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to StatMeans and inspect the object passed to it before running the remaining lines. The input file contains 30 records. The results table has 3 rows, identified by the Group column.
+
+The capitalised name identifies a ggplot2 statistical object. Use the lower case plotting function in the script to add it to the chart. The first figure comes from the resulting plot. The numerical comparison below it inspects the data retained by the trained layer or the associated result object. Keep these full values when checking a short annotation because the label has already been rounded.
+
+## Read the comparison
+
+![](../../examples/infereportr-statmeans/detail.png){fig-alt="Three black intervals sit over the original observations." width="100%"}
+
+Three black intervals sit over the original observations. The first treatment has a span near 1.14, while the second treatment has a span near 0.63. Their sample sizes are equal. The different widths reflect different group dispersions. These are intervals for the means and need not cover every individual measurement in a group.
+
+Displayed ranges from 4.661 to 5.526. Direct ranges from 0.6332 to 1.1355. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script verifies the layer class and compares its central positions and full vertical spans with the direct calculations. This example relies on the factor order shared by the split and the plot. If the axis is reordered, match by the displayed group names before comparing numbers.
+
+## Try a change
+
+Change the confidence level in the plotting call and in the reference calculation together. Compare the old and new widths while checking that the estimates stay fixed. Then change only one call deliberately to see whether the automated comparison detects the mismatch.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-statmeans/comparison.png" alt="Displayed, Rebuilt, Span, Direct by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Displayed, Rebuilt, Span, Direct by Group"><thead><tr><th scope="col">Group</th><th scope="col">Displayed</th><th scope="col">Rebuilt</th><th scope="col">Span</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">ctrl</th><td>5.032</td><td>5.032</td><td>0.8342369</td><td>0.8342369</td></tr>
+<tr><th scope="row">trt1</th><td>4.661</td><td>4.661</td><td>1.135523</td><td>1.135523</td></tr>
+<tr><th scope="row">trt2</th><td>5.526</td><td>5.526</td><td>0.6331957</td><td>0.6331957</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-statmeans/example.R" download="infereportr-statmeans-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-statmeans/observations.csv" download="infereportr-statmeans-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-statmeans/comparison.csv" download="infereportr-statmeans-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-statmeans/comparison.png" download="infereportr-statmeans-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4405)
+dat <- datasets::PlantGrowth
+g <- ggplot2::ggplot(dat, ggplot2::aes(group, weight)) +
+  ggplot2::geom_point(shape = 1, colour = "#177574", size = 3) +
+  infereportR::stat_means() + ggplot2::theme_minimal(base_size = 14)
+stopifnot(inherits(infereportR::StatMeans, "ggproto"), inherits(g$layers[[2]]$stat, "StatMeans"))
+z <- ggplot2::ggplot_build(g)$data[[2]]
+parts <- split(dat$weight, dat$group)
+tab <- data.frame(Group = names(parts), Displayed = z$y, Rebuilt = vapply(parts, mean, numeric(1)),
+                  Span = z$ymax - z$ymin,
+                  Direct = vapply(parts, function(x) diff(t.test(x)$conf.int), numeric(1)))
+stopifnot(max(abs(tab$Displayed - tab$Rebuilt)) < 1e-8, max(abs(tab$Span - tab$Direct)) < 1e-8)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify adjusted comparisons behind a chart annotation](infereportr-statcompare.qmd)
+- [Find out which observations contribute to a correlation label](infereportr-statcorrelation.qmd)
+- [Check the fitted line separately from the reported correlation](infereportr-statcorrelationfit.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

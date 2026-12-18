@@ -1,6 +1,7 @@
 ---
 title: A Complete mlr3 Workflow
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "End-to-end modelling with mlr3: tasks, learners, resamplings, and tuning"
 categories:
   - Machine Learning
@@ -50,8 +51,9 @@ task <- as_task_classif(df, target = "y")
 # Tunable random forest
 lrn_rf <- lrn("classif.ranger",
               mtry = to_tune(1, 4),
-              min.node.size = to_tune(5, 20),
-              num.trees = 300)
+              min.node.size = to_tune(p_int(5, 20)),
+              num.threads = 1L,
+              num.trees = 300L)
 
 at <- AutoTuner$new(
   learner    = lrn_rf,
@@ -65,15 +67,99 @@ at <- AutoTuner$new(
 outer <- rsmp("cv", folds = 3)
 rr <- resample(task, at, outer, store_models = TRUE)
 rr$aggregate(msr("classif.ce"))
+rr$score(msr("classif.ce"))[, .(iteration, classif.ce)]
 ```
 
 ## Output & Results
 
-`AutoTuner` performs hyperparameter tuning on inner resampling folds and selects the best configuration. `resample()` evaluates the AutoTuner on outer folds, producing nested-CV estimates of generalisation performance. `rr$aggregate()` returns the chosen metric (classification error here) averaged across outer folds with bootstrap-based standard errors.
+Each outer fold keeps a group of rows apart while the inner three-fold search compares ten configurations. The learner declares minimum node size as a flexible parameter, so the search supplies an explicit integer domain with `p_int(5, 20)`. The score table contains one error proportion for each outer fold. The aggregate returns their mean. Estimating a standard error would require an additional calculation.
 
 ## Interpretation
 
-A reporting sentence: "Nested 3 × 3 cross-validation with mlr3 AutoTuner (10-evaluation random-search inner tuning of random forest hyperparameters) estimated classification error of 0.25 ± 0.02 for the tuned random forest; the nested wrapping prevents the optimistic bias of tuning and evaluating on the same folds." Always state the outer/inner CV scheme and the search budget.
+With the seed shown here the mean classification error was about 0.496 in the tested environment. The response was drawn independently of all four predictors. An error near one half is plausible for this balanced random mechanism. Compare the three outer results with a baseline that always predicts the more frequent class in its training fold. Record the learner versions and the search budget, since changing either can change which configuration is selected.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Assess fitted curves on an independent sample">
+<h3>Assess fitted curves on an independent sample</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/mlr3-workflow/comparison.png" alt="Training, Test by Degree. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Training, Test by Degree"><thead><tr><th scope="col">Degree</th><th scope="col">Training</th><th scope="col">Test</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.386223</td><td>1.634882</td></tr>
+<tr><th scope="row">2</th><td>0.9676736</td><td>1.076915</td></tr>
+<tr><th scope="row">3</th><td>0.9664987</td><td>1.073005</td></tr>
+<tr><th scope="row">4</th><td>0.9661208</td><td>1.078471</td></tr>
+<tr><th scope="row">5</th><td>0.9658296</td><td>1.080393</td></tr>
+<tr><th scope="row">6</th><td>0.9580674</td><td>1.101253</td></tr>
+<tr><th scope="row">7</th><td>0.9293004</td><td>1.136697</td></tr>
+<tr><th scope="row">8</th><td>0.9210421</td><td>1.127136</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mlr3-workflow/example.R" download="mlr3-workflow-example.R" class="no-external-icon">R script</a><a href="../../examples/mlr3-workflow/observations.csv" download="mlr3-workflow-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mlr3-workflow/comparison.csv" download="mlr3-workflow-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mlr3-workflow/comparison.png" download="mlr3-workflow-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(14047986)
+x <- runif(140, -2, 2)
+dat <- data.frame(x, y = 2 + x - x^2 + rnorm(140), train = rep(c(TRUE,FALSE), each = 70))
+fit_curve <- function(k) {
+  model <- lm(y ~ poly(x, k), data = dat[dat$train, ])
+  err <- (predict(model, dat) - dat$y)^2
+  c(Training = sqrt(mean(err[dat$train])), Test = sqrt(mean(err[!dat$train])))
+}
+tab <- data.frame(Degree = 1:8, t(sapply(1:8, fit_curve)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

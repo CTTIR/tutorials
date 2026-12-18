@@ -1,0 +1,130 @@
+---
+title: "Goodness-of-fit test with Monte Carlo p-value"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Ten items are assigned to three categories with expected counts two, three and five."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - chi2
+  - chi-squared-goodness-of-fit
+---
+
+## The question
+
+Ten items are assigned to three categories with expected counts two, three and five. The observed counts are one, three and six. Small expected counts make it useful to generate the reference distribution directly. Hold the total fixed and draw complete count vectors from the specified multinomial probabilities.
+
+## Design and assumptions
+
+Count each independent observation in one mutually exclusive category. A structural zero is an impossible outcome and changes the set of allowable tables. A sampling zero is a possible category with no observations this time. Keep that distinction when calculating a reference probability.
+
+The example passes observed, probabilities, seed, B to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies category and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+The first category contributes one half and the last contributes one fifth to the Pearson discrepancy. Count simulated discrepancies at least as large and use the finite simulation correction. A different random seed can change the last digits. Compare that change with the Monte Carlo standard error before increasing the repetition count.
+
+For an independent check, consult `stats::chisq.test`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives a statistic of 0.7, a p-value of 0.7795. At a five percent level this comparison leaves the null hypothesis compatible with the example. Establishing practical equivalence would require an explicit margin and an appropriate interval or test.
+
+Observed ranges from 1 for 1 to 6 for 3. Expected ranges from 2 for 1 to 5 for 3. Contribution ranges from 0 for 2 to 0.5 for 1.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/multinomial-monte-carlo/comparison.png" alt="Observed, Expected, Contribution by Category. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, Expected, Contribution by Category"><thead><tr><th scope="col">Category</th><th scope="col">Observed</th><th scope="col">Expected</th><th scope="col">Contribution</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>2</td><td>0.5</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>6</td><td>5</td><td>0.2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/multinomial-monte-carlo/example.R" download="multinomial-monte-carlo-example.R" class="no-external-icon">R script</a><a href="../../examples/multinomial-monte-carlo/observations.csv" download="multinomial-monte-carlo-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/multinomial-monte-carlo/comparison.csv" download="multinomial-monte-carlo-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/multinomial-monte-carlo/comparison.png" download="multinomial-monte-carlo-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "chisq_goodness_of_fit_mc"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(observed = c(A = 1, B = 3, C = 6), probabilities = c(A = 0.2, B = 0.3,
+C = 0.5), seed = 104729L, B = 19999L)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(count = inputs[[1]], probability = inputs[[2]])
+expected <- sum(dat$count) * dat$probability
+tab <- data.frame(Category = seq_along(expected), Observed = dat$count,
+                  Expected = expected, Contribution = (dat$count - expected)^2 / expected)
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+set.seed(inputs$seed)
+print(broom::tidy(chisq.test(inputs$observed, p = inputs$probabilities,
+                            simulate.p.value = TRUE, B = inputs$B)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [Chi-Squared Goodness-of-Fit Test](chi-squared-goodness-of-fit.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

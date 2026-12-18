@@ -1,0 +1,117 @@
+---
+title: "Compare section heights against a common reference · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can three heights describe the shape of one labelled block?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - dplyr
+---
+
+## How can three heights describe the shape of one labelled block?
+
+Imagine slicing a solid at three positions along its length. Compare the first two heights with the height at the last position. These ratios remove a common scale and retain information about the shape. The package example contains three labelled blocks and a deliberately asymmetric middle block, allowing a check against neighbouring shapes.
+
+## Set up the calculation
+
+The calculation uses fracimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to genant_from_mask and inspect the object passed to it before running the remaining lines. The input file contains 3 records. The results table has 3 rows, identified by the Block column.
+
+The download records the derived quantities used for the comparison. The script also loads the complete synthetic volume from the installed package. Keep its voxel spacing and label values when repeating the exercise. A change in spacing alters the physical size of a grid step, while a change in labels changes which parts of the phantom enter the calculation. Check these two settings independently.
+
+## Read the comparison
+
+Both outside blocks have ratios close to one. For the middle block the first ratio is about 0.68 and the middle ratio is about 0.84. Their common reference means an error in the last height can move both observations together. The absolute heights in the input table help distinguish that situation from separate changes at the two sampled positions.
+
+First ranges from 0.68 to 1. CheckMiddle ranges from 0.84 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Divide the first and middle heights by the last using the same block identifier. The check columns should recover the original readings. Inspect the denominator for missing values or very small positive lengths before forming any ratios. The labels here identify objects and carry no numerical scale.
+
+## Try a change
+
+Multiply all three heights in one row by two and recompute the ratios in the CSV. Next increase only the last height by ten percent. Predict the common factor by which both results will fall. Repeating these calculations on the extracted heights leaves the original image measurement intact.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-genant-from-mask/comparison.png" alt="First, Middle, CheckFirst, CheckMiddle by Block. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Middle, CheckFirst, CheckMiddle by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Middle</th><th scope="col">CheckFirst</th><th scope="col">CheckMiddle</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>1</td><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">21</th><td>0.6800022</td><td>0.8400011</td><td>0.6800022</td><td>0.8400011</td></tr>
+<tr><th scope="row">22</th><td>1</td><td>1</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-genant-from-mask/example.R" download="fracimagr-genant-from-mask-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-genant-from-mask/observations.csv" download="fracimagr-genant-from-mask-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-genant-from-mask/comparison.csv" download="fracimagr-genant-from-mask-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-genant-from-mask/comparison.png" download="fracimagr-genant-from-mask-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4158)
+file <- fracimagR::frx_example("spine_wedge", "mask")
+z <- fracimagR::genant_from_mask(file)
+dat <- z[c("label", "ha_mm", "hm_mm", "hp_mm", "n_voxels")]
+tab <- dplyr::transmute(z, Block = label, First = ha_hp, Middle = hm_hp,
+                        CheckFirst = ha_mm / hp_mm, CheckMiddle = hm_mm / hp_mm)
+stopifnot(max(abs(tab$First - tab$CheckFirst)) < 1e-7,
+          max(abs(tab$Middle - tab$CheckMiddle)) < 1e-7)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Explore a projected surface at several grid widths](fracimagr-articular-map.qmd)
+- [Check the effect of a shell width on volume](fracimagr-callus-volume.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

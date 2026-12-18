@@ -1,0 +1,130 @@
+---
+title: "Checking a planning recommendation against its inputs"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which assumptions are encoded when a questionnaire selects a two-group design?"
+categories:
+  - Sample Size & Power
+  - inferguidR
+  - purrr
+---
+
+## The question
+
+Which assumptions are encoded when a questionnaire selects a two-group design?
+
+The replay records a binary outcome measured once per independent unit, two groups with fixed sizes and a two-sided question. These answers lead to a prospective method specification. Preserve the answers alongside the numerical inputs because changing the sampling structure can change the appropriate design even with identical event probabilities.
+
+## Setting up the calculation
+
+The inferguidR function `advisor_power_spec()` supplies the starting point. For a transparent check the probabilities are fixed at 0.2 and 0.7. The code requests the power calculation mode for known group sizes and repeats it for five through sixteen observations per group. These are hypothetical designs. No observed effect estimate enters the calculation.
+
+Separate the probabilities used for planning from proportions calculated after sampling. A planned probability of 0.7 can be used with any integer group size even when exactly seventy percent of that group cannot be observed. Rounding the planning probabilities to feasible counts would change the assumed alternative at each sample size. Keep the assumed rates fixed when comparing allocations and record the convention for constructing a two-sided rule.
+
+## What the table shows
+
+Across the 12 displayed settings, Power ranges from 0.24195 to 0.82281. Inspect the row for PerGroup 16 in the results table. Its values are Power 0.82281, Size 0.041399. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+The direction and allocation should agree with a directly specified central Boschloo design. At five per group the calculated power is about 0.242 and the attained size about 0.0215. The small attained size reflects discrete outcomes. A questionnaire can organise the assumptions but cannot verify that observations collected later will be independent.
+
+## A check to try
+
+Try changing the design to paired observations in the questionnaire while leaving the two marginal probabilities unchanged. Those marginals cannot determine how often the two outcomes disagree within a pair. The analysis would require a new set of assumptions about the joint distribution before power could be calculated.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore advisor_power_spec with inferguidR">
+<h3>Explore advisor_power_spec with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-advisor-power-spec/comparison.png" alt="Power, Size by PerGroup. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Size by PerGroup"><thead><tr><th scope="col">PerGroup</th><th scope="col">Power</th><th scope="col">Size</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>0.241954</td><td>0.02148438</td></tr>
+<tr><th scope="row">6</th><td>0.3892819</td><td>0.03857422</td></tr>
+<tr><th scope="row">7</th><td>0.3363035</td><td>0.02365848</td></tr>
+<tr><th scope="row">8</th><td>0.4292612</td><td>0.02789383</td></tr>
+<tr><th scope="row">9</th><td>0.5288077</td><td>0.0328064</td></tr>
+<tr><th scope="row">10</th><td>0.621632</td><td>0.04219055</td></tr>
+<tr><th scope="row">11</th><td>0.643429</td><td>0.03966429</td></tr>
+<tr><th scope="row">12</th><td>0.6816118</td><td>0.04490661</td></tr>
+<tr><th scope="row">13</th><td>0.7260052</td><td>0.04851412</td></tr>
+<tr><th scope="row">14</th><td>0.7553948</td><td>0.04161256</td></tr>
+<tr><th scope="row">15</th><td>0.8065562</td><td>0.04327922</td></tr>
+<tr><th scope="row">16</th><td>0.8228124</td><td>0.04139898</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-advisor-power-spec/example.R" download="inferguidr-advisor-power-spec-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-advisor-power-spec/observations.csv" download="inferguidr-advisor-power-spec-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/inferguidr-advisor-power-spec/comparison.csv" download="inferguidr-advisor-power-spec-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-advisor-power-spec/comparison.png" download="inferguidr-advisor-power-spec-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+s <- advisor_replay(c(q.aim = "compare", q.stage = "planning",
+  q.outcome_type = "binary", q.unit = "individuals",
+  q.structure = "independent", q.independence_check = "no",
+  q.n_factors = "one", q.n_groups = "two", q.covariates = "no",
+  q.binary_margins = "group_sizes_fixed", q.direction = "two_sided",
+  q.missingness = "none"))
+dat <- data.frame(n = seq(5,16))
+tab <- purrr::map_dfr(dat$n, function(n) {
+  spec <- advisor_power_spec(s,list(p1=.2,p2=.7,alpha=.05,n1=n,n2=n),mode="post_hoc")
+  result <- calculate_power(spec)
+  stopifnot(result$status$code == "ok")
+  data.frame(PerGroup=n,Power=result$achieved$power,Size=result$achieved$alpha_attained)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reading the steps of an exact power curve](inferguidr-boschloo-plotdata-power-n.qmd)
+- [inferguidR source and examples](https://github.com/CTTIR/inferguidR)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

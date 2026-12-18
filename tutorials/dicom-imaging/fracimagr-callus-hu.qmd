@@ -1,0 +1,127 @@
+---
+title: "Intensity summaries under a growing three-dimensional mask · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What happens when a mask reaches beyond a bright central region?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - matrixStats
+---
+
+## What happens when a mask reaches beyond a bright central region?
+
+In a synthetic volume the centre has an intensity near 200 and the surrounding material has an intensity near 40. The mask grows by one index unit at a time. Every step admits a shell of new voxels. Those voxels can change both the centre and the spread of the measured intensity distribution.
+
+## Set up the calculation
+
+The calculation uses fracimagR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to callus_hu and inspect the object passed to it before running the remaining lines. The input file contains 2,197 records. The results table has 6 rows, identified by the Radius column.
+
+There are three scales to keep separate when interpreting a mask. The source stores a label at each index, the image grid gives a shape in pixels or voxels, and the calibration assigns physical dimensions to a grid element. An outline can look identical after rescaling a display while representing a different physical region. Save both the array dimensions and the spacing vector next to the exported table so the conversion can be reconstructed without the original viewer.
+
+## Read the comparison
+
+The median remains near the higher level while most included voxels come from the centre. It then moves sharply as the outer material becomes the majority. The mean begins changing as soon as the first low values enter. The selected volume grows monotonically even though neither intensity summary behaves in that way.
+
+Volume ranges from 0.00896 to 1.184. SD ranges from 3.8017 to 79.937. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Each voxel contributes 1.28 cubic millimetres. Multiplying the selected count by that number and dividing by one thousand gives the volume in millilitres. The independent median uses only selected values. A discrepancy in volume suggests a spacing or inclusion problem, whereas a discrepancy confined to intensity points towards the extraction or handling of missing values.
+
+## Try a change
+
+The voxel spacings are 0.8, 0.8 and 2 millimetres. Replace the index distance by the Euclidean distance after applying those spacings. Compare masks at equal physical volume. Describe the distortion produced by calling a sphere in index space a sphere in physical space.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-callus-hu/comparison.png" alt="Volume, Mean, Median, SD by Radius. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Volume, Mean, Median, SD by Radius"><thead><tr><th scope="col">Radius</th><th scope="col">Volume</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.00896</td><td>201.1506</td><td>199.7216</td><td>4.70838</td></tr>
+<tr><th scope="row">2</th><td>0.04224</td><td>200.9607</td><td>200.3475</td><td>3.801692</td></tr>
+<tr><th scope="row">3</th><td>0.15744</td><td>200.3395</td><td>200.0156</td><td>3.81979</td></tr>
+<tr><th scope="row">4</th><td>0.32896</td><td>117.1621</td><td>46.74555</td><td>79.93697</td></tr>
+<tr><th scope="row">5</th><td>0.6592</td><td>78.66446</td><td>42.11583</td><td>68.33983</td></tr>
+<tr><th scope="row">6</th><td>1.184</td><td>61.63025</td><td>41.16352</td><td>54.49689</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-callus-hu/example.R" download="fracimagr-callus-hu-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-callus-hu/observations.csv" download="fracimagr-callus-hu-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-callus-hu/comparison.csv" download="fracimagr-callus-hu-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-callus-hu/comparison.png" download="fracimagr-callus-hu-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4152)
+dat <- expand.grid(x=-6:6,y=-6:6,z=-6:6)
+dat$r <- with(dat,sqrt(x*x+y*y+z*z))
+dat$value <- ifelse(dat$r<=3,200,40)+rnorm(nrow(dat),sd=4)
+img <- array(dat$value,c(13,13,13))
+tab <- purrr::map_dfr(1:6,function(radius) {
+  mask <- array(as.integer(dat$r<=radius),dim(img))
+  result <- fracimagR::callus_hu(img,mask,c(.8,.8,2))
+  vals <- dat$value[dat$r<=radius]
+  check <- matrixStats::colMedians(matrix(vals,ncol=1))[1]
+  stopifnot(abs(check-result$median_hu)<1e-6,
+    abs(length(vals)*.8*.8*2/1000-result$volume_ml)<1e-7)
+  data.frame(Radius=radius,Volume=result$volume_ml,
+             Mean=result$mean_hu,Median=check,SD=result$sd_hu)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A labelled mask in square micrometres](../spatial-imaging/segmantr-sg-roi-mask-stats.qmd)
+- [The boundary fraction of a small object](../spatial-imaging/segmantr-sg-roi-mask-boundary.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

@@ -1,0 +1,137 @@
+---
+title: "Measuring a colour fraction inside a fixed region · sonographR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does tightening a saturation rule always reduce the number of selected pixels?"
+categories:
+  - "DICOM Imaging"
+  - sonographR
+  - purrr
+---
+
+## Does tightening a saturation rule always reduce the number of selected pixels?
+
+The bundled RGB example comes with a fixed region. Saturation is the difference between the largest and smallest channel divided by the largest, with black handled separately. Vary only the saturation threshold. Keep the brightness condition and the requirement for a nonzero colour difference intact.
+
+## Inspect the comparison
+
+Use `sonographR::colour_signal()` to follow the example. Percent ranges from 0 to 13.24278. The first rows attaining those limits have Saturation values 0.95 and 0, respectively. The top value occurs 19 times. Look for Saturation 0.95 and 0 in the table. These give the low and high values of Pixels, respectively 0 and 234. The top value occurs 19 times. Select Saturation 0.45 to see how the values line up in a single case. Its readings are Pixels 234, Percent 13.24278.
+
+Use **Show changes** to subtract the values for Saturation 0 from every row. At 0.95 the change in Percent is -13.24278, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The accepted sets are nested, so their counts cannot rise. A threshold of zero still excludes neutral grey. Divide the selected count by the valid region count and multiply by one hundred to recover the reported percentage. Check how a coloured annotation inside the region would affect that percentage. This is a measurement of displayed RGB values and cannot recover an underlying physical velocity.
+
+## Changing the region changes the statistic
+
+Treat the region definition as part of the measurement. Save the source array and selection rule separately so that a second calculation can reuse one while varying the other. Compare the selected count with the full available count. To isolate the effect of selection, compute both summaries on the intersection of the retained regions and examine the locations that belong to only one selection.
+
+## Reproduce the result in R
+
+The accompanying extract contains 20 rows with the following fields in file order — `cut`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore colour_signal() with sonographR">
+<h3>Explore colour_signal() with sonographR</h3>
+<img class="example-static" loading="lazy" src="../../examples/sonographr-colour-signal/comparison.png" alt="Pixels, Percent by Saturation. Values are listed in the following table.">
+<details><summary>Results table · 20 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pixels, Percent by Saturation"><thead><tr><th scope="col">Saturation</th><th scope="col">Pixels</th><th scope="col">Percent</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.05</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.1</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.15</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.2</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.25</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.3</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.35</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.4</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.45</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.5</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.55</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.6</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.65</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.7</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.75</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.8</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.85</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.9</th><td>234</td><td>13.24278</td></tr>
+<tr><th scope="row">0.95</th><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sonographr-colour-signal/example.R" download="sonographr-colour-signal-example.R" class="no-external-icon">R script</a><a href="../../examples/sonographr-colour-signal/observations.csv" download="sonographr-colour-signal-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/sonographr-colour-signal/comparison.csv" download="sonographr-colour-signal-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sonographr-colour-signal/comparison.png" download="sonographr-colour-signal-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(sonographR)
+set.seed(2026)
+e <- sono_example("doppler")
+dat <- data.frame(cut = seq(0, .95, .05))
+tab <- purrr::map_dfr(dat$cut, function(k) {
+  mask <- colour_signal(e$image, e$roi, saturation = k)
+  data.frame(Saturation = k, Pixels = sum(mask & e$roi),
+             Percent = signal_fraction(mask, e$roi)$percent)
+})
+stopifnot(all(diff(tab$Pixels) <= 0))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the first sampled saturation threshold at which the selected count drops below half of its initial value. The exact transition may fall between rows.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+min(x$Saturation[x$Pixels < x$Pixels[1]/2])
+```
+
+The result from the supplied file is **0.95**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Counting pixel centres inside a closed polygon](../dicom-imaging/sonographr-roi-polygon.qmd)
+- [Reading three orthogonal cuts through a volume](../dicom-imaging/sonographr-plot-volume.qmd)
+- [sonographR in the package guide](../../methods.qmd#sonographr) · [source for the example version](https://github.com/CTTIR/sonographR/tree/b26a45cb12643900dbcc450e86f9ea17e0ff1a54) · [R package versions](../../examples/packages.csv)

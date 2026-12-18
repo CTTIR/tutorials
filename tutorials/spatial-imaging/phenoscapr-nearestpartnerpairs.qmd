@@ -1,0 +1,129 @@
+---
+title: "Checking nearest partners with a second search engine · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can we reproduce a nearest-partner distance without the original search routine?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - FNN
+---
+
+## Can we reproduce a nearest-partner distance without the original search routine?
+
+Make a separate matrix of candidate coordinates for class B and pass the queries in their original order to FNN. The two routines return distances on the same Cartesian scale. The horizontal midpoint adds information about the chosen partner that a distance alone cannot supply.
+
+## Inspect the comparison
+
+Use `phenoscapR::NearestPartnerPairs()` to follow the example. MidX ranges from 7.275769 to 88.60104. The first rows attaining those limits have ID values 29 and 8, respectively.
+
+Choose **Explore relationships** and put MidX on the horizontal axis and Distance on the vertical axis. Follow the row slider from 1 to 29. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Create two candidates equidistant from one query on opposite sides. The minimum distances can agree while the midpoints differ. Record a deterministic rule if partner identity is part of the analysis. Repeat the search after rescaling one axis to reflect unequal pixel spacing. A nearest partner can change even when no object has moved in the source image.
+
+## A neighbourhood needs a frame
+
+Specify the spatial unit, the observed boundary and whether a query can find itself. Two points from separate fields can share coordinates without ever having been neighbours. Carry a frame key through the search and compare the largest requested radius with the width of that frame. Near a boundary the available part of a neighbourhood is smaller. A count per full disc can therefore vary with position even under constant density.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`, `row`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore NearestPartnerPairs() with phenoscapR">
+<h3>Explore NearestPartnerPairs() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-nearestpartnerpairs/comparison.png" alt="Distance, Independent, MidX by ID. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Distance, Independent, MidX by ID"><thead><tr><th scope="col">ID</th><th scope="col">Distance</th><th scope="col">Independent</th><th scope="col">MidX</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>5.542912</td><td>5.542912</td><td>71.49304</td></tr>
+<tr><th scope="row">2</th><td>9.182027</td><td>9.182027</td><td>51.68653</td></tr>
+<tr><th scope="row">7</th><td>7.651788</td><td>7.651788</td><td>50.40186</td></tr>
+<tr><th scope="row">8</th><td>7.155301</td><td>7.155301</td><td>88.60104</td></tr>
+<tr><th scope="row">12</th><td>10.3853</td><td>10.3853</td><td>64.11144</td></tr>
+<tr><th scope="row">15</th><td>7.869723</td><td>7.869723</td><td>11.79333</td></tr>
+<tr><th scope="row">19</th><td>9.794499</td><td>9.794499</td><td>34.11622</td></tr>
+<tr><th scope="row">25</th><td>12.75799</td><td>12.75799</td><td>36.71331</td></tr>
+<tr><th scope="row">26</th><td>10.3681</td><td>10.3681</td><td>13.37718</td></tr>
+<tr><th scope="row">29</th><td>17.32566</td><td>17.32566</td><td>7.275769</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-nearestpartnerpairs/example.R" download="phenoscapr-nearestpartnerpairs-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-nearestpartnerpairs/observations.csv" download="phenoscapr-nearestpartnerpairs-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-nearestpartnerpairs/comparison.csv" download="phenoscapr-nearestpartnerpairs-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-nearestpartnerpairs/comparison.png" download="phenoscapr-nearestpartnerpairs-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+dat$row <- seq_len(nrow(dat))
+targets <- head(dat$row[dat$class == "A"], 10)
+z <- NearestPartnerPairs(dat, targets, "B", label = "class")
+ref <- FNN::get.knnx(as.matrix(dat[dat$class=="B",1:2]),
+                     as.matrix(dat[targets,1:2]), k = 1)
+tab <- data.frame(ID = z$id, Distance = z$distance,
+                  Independent = ref$nn.dist[,1], MidX = z$mid_x)
+stopifnot(max(abs(tab$Distance-tab$Independent)) < 1e-7)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the largest difference between the two nearest-distance implementations before comparing the identities of the selected partners.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Distance-x$Independent))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Counting overlapping sets inside a radius](../spatial-imaging/phenoscapr-countradiussets.qmd)
+- [Searching for a dense subwindow at several step sizes](../spatial-imaging/phenoscapr-bestsubwindow.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

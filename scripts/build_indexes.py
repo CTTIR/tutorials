@@ -39,6 +39,13 @@ CATEGORIES_ORDER = [
      "Effect-size pooling, heterogeneity, bias, network meta-analysis."),
     ("experimental-design", "Experimental Design",
      "Factorials, response surfaces, mixture designs, robust design."),
+    ("classification-metrics", "Classification Metrics", "Explore the four cells of a decision table, the trade-offs between classification measures and the calibration of predicted probabilities."),
+    ("statistical-computing", "Statistical Computing", "Reconstruct numerical results with base R and infercalcR. Explore rounding, transformations, probability functions and numerical agreement."),
+    ("dicom-imaging", "DICOM Imaging", "Work through image geometry, orientation, labelled volumes and agreement using synthetic images."),
+    ("spectral-imaging", "Spectral Imaging", "Follow the hyperloom packages from a wavelength grid through preprocessing, annotation, visualisation and evaluation."),
+    ("spatial-imaging", "Spatial Image Analysis", "Use the phenoloom packages to study objects, recorded features, label rules and neighbourhoods in simulated images."),
+    ("research-workflows", "Research Workflows", "Connect individual methods through reproducible calculations, tables, figures and checks across twelve learning paths."),
+    ("research-tools", "Research Tools in R", "Explore R packages for data handling, measurement, evidence synthesis, reporting and teaching."),
 ]
 
 
@@ -78,80 +85,23 @@ def list_tutorials_by_category():
 
 
 def emit_home():
-    lines = [
-        '---',
-        'title: "Statistics & Bioinformatics Tutorials"',
-        'description: "Comprehensive tutorials in statistics and bioinformatics with R"',
-        'toc: false',
-        '---',
-        '',
-        '::: {.hero}',
-        '::: {.kicker}',
-        'TUTORIALS · 569 PAGES · SIXTEEN TOPIC AREAS',
-        ':::',
-        '# Statistics &amp; Bioinformatics Tutorials',
-        '::: {.lead}',
-        'Comprehensive tutorials covering probability, inference, regression, '
-        'Bayesian statistics, survival analysis, bioinformatics, and machine '
-        'learning, with runnable R examples throughout.',
-        ':::',
-        ':::',
-        '',
-        '## Explore by topic',
-        '',
-        '::: {.card-grid}',
-        '',
-    ]
-    for slug, name, tagline in CATEGORIES_ORDER:
-        d = Path('tutorials') / slug
-        if not d.is_dir():
-            continue
-        count = len([p for p in d.glob('*.qmd') if p.stem != 'index'])
-        lines.extend([
-            '::: {.card}',
-            '::: {.kicker}',
-            f'{count} TUTORIALS',
-            ':::',
-            f'### [{name}](tutorials/{slug}/index.qmd)',
-            tagline,
-            ':::',
-            '',
-        ])
-    lines.extend([
-        ':::',
-        '',
-        '## Other sections',
-        '',
-        '::: {.card-grid}',
-        '',
-        '::: {.card}',
-        '::: {.kicker}',
-        'INTERACTIVE',
-        ':::',
-        '### [Decision Tree](decision-tree/index.qmd)',
-        'Interactive wizard and static chart guiding the choice of statistical test.',
-        ':::',
-        '',
-        '::: {.card}',
-        '::: {.kicker}',
-        'APPS',
-        ':::',
-        '### [Shiny Apps](shiny/index.qmd)',
-        'Sixteen interactive Shiny applications, one per topic area.',
-        ':::',
-        '',
-        ':::',
-        '',
-        '[Browse all tutorials &rarr;](tutorials.qmd)',
-        '',
-    ])
-    Path('index.qmd').write_text('\n'.join(lines), encoding='utf-8')
+    # Keep the authored hero, linked mark and application cards intact.
+    p = Path("index.qmd")
+    text = p.read_text(encoding="utf-8")
+    categories = list_tutorials_by_category()
+    total = sum(len(items) for items in categories.values())
+    text = re.sub(r"\d+ PAGES ·", f"{total} PAGES ·", text)
+    for topic, items in categories.items():
+        pattern = rf"\d+ TUTORIALS(?=\n:::\n### [^\n]+\(tutorials/{re.escape(topic)}/index.qmd\))"
+        text = re.sub(pattern, f"{len(items)} TUTORIALS", text)
+    p.write_text(text, encoding="utf-8")
 
 
 def emit_tutorials_index(cats):
     lines = [
         '---',
         'title: "All Tutorials"',
+        'title-block-style: none',
         'description: "Complete index of every tutorial, grouped by topic area."',
         '---',
         '',
@@ -194,8 +144,7 @@ def emit_category_indexes(cats):
         items = cats.get(slug, [])
         # Append a card grid after existing content
         body = idx.read_text(encoding='utf-8')
-        if '<!-- card-grid-injected -->' in body:
-            continue  # idempotent
+        body = body.split('<!-- card-grid-injected -->', 1)[0]
         grid = ['', '<!-- card-grid-injected -->', '', '## Tutorials', '',
                 '::: {.card-grid}', '']
         for it in items:
@@ -216,62 +165,12 @@ def emit_category_indexes(cats):
         idx.write_text(body.rstrip() + '\n' + '\n'.join(grid), encoding='utf-8')
 
 
-def emit_decision_tree_index():
-    p = Path('decision-tree/index.qmd')
-    if not p.exists():
-        return
-    body = p.read_text(encoding='utf-8')
-    if '<!-- card-grid-injected -->' in body:
-        return
-    grid_items = []
-    for sub in ['foundations', 'differences', 'associations', 'interdependence']:
-        d = Path('decision-tree') / sub
-        if not d.is_dir():
-            continue
-        idx = d / 'index.qmd'
-        sub_title = sub.capitalize()
-        if idx.exists():
-            fm = parse_qmd(idx)
-            sub_title = fm.get('title', sub_title)
-        grid_items.append((sub_title, f'{sub}/index.qmd',
-                           f'{len([p for p in d.glob("*.qmd") if p.stem != "index"])} pages'))
-    extras = [
-        ('Interactive Wizard', 'decision-assistant.qmd',
-         'Answer a few questions and be routed to the appropriate test.'),
-        ('Static Decision Tree', 'decision-tree.qmd',
-         'Visual Mermaid chart of the same routing logic.'),
-    ]
-    grid = ['', '<!-- card-grid-injected -->', '', '## Sections', '',
-            '::: {.card-grid}', '']
-    for t, href, meta in grid_items:
-        grid.extend([
-            '::: {.card}',
-            '::: {.kicker}', meta, ':::',
-            f'### [{t}]({href})',
-            ':::',
-            '',
-        ])
-    for t, href, desc in extras:
-        grid.extend([
-            '::: {.card}',
-            '::: {.kicker}', 'TOOL', ':::',
-            f'### [{t}]({href})',
-            desc,
-            ':::',
-            '',
-        ])
-    grid.append(':::')
-    grid.append('')
-    p.write_text(body.rstrip() + '\n' + '\n'.join(grid), encoding='utf-8')
-
-
 def emit_shiny_index():
     p = Path('shiny/index.qmd')
     if not p.exists():
         return
     body = p.read_text(encoding='utf-8')
-    if '<!-- card-grid-injected -->' in body:
-        return
+    body = body.split('<!-- card-grid-injected -->', 1)[0]
     items = sorted([f for f in Path('shiny').glob('*.qmd')
                      if f.stem != 'index'])
     grid = ['', '<!-- card-grid-injected -->', '', '## Apps', '',
@@ -298,11 +197,10 @@ def main():
     emit_home()
     emit_tutorials_index(cats)
     emit_category_indexes(cats)
-    emit_decision_tree_index()
     emit_shiny_index()
     total = sum(len(v) for v in cats.values())
     print(f'wrote index.qmd, tutorials.qmd, {len(cats)} category indexes, '
-          f'decision-tree index, shiny index ({total} tutorials cataloged)')
+          f'shiny index ({total} tutorials cataloged)')
 
 
 if __name__ == '__main__':

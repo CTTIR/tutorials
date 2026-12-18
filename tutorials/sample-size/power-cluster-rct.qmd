@@ -1,6 +1,7 @@
 ---
 title: Power for Cluster-RCT
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Sample size for cluster-randomised trials: design effect from ICC and cluster size"
 categories:
   - "Sample Size & Power"
@@ -26,7 +27,7 @@ $$\mathrm{DE} = 1 + (\bar{m} - 1) \rho_{ICC},$$
 
 where $\bar{m}$ is the average cluster size and $\rho_{ICC}$ is the intraclass correlation.
 
-Required individual-level $n$ for an individually-randomised design, multiplied by DE, gives the cluster-RCT total. Required clusters = total / $\bar{m}$.
+First decide whether the individual calculation returns a total sample size or a requirement for each arm. The expression below returns a **per-arm** value. Multiply by the design effect and divide by the number of people per cluster to obtain a first approximation to the clusters needed in each arm. Round up before multiplying by the number of arms. When only a few independent clusters are available, compare that approximation with a calculation that uses the cluster-level degrees of freedom.
 
 ## Assumptions
 
@@ -37,39 +38,135 @@ Required individual-level $n$ for an individually-randomised design, multiplied 
 ## R Implementation
 
 ```r
-library(clusterPower)
+alpha <- .05
+power <- .8
+delta <- 5
+sd_total <- 15
+rho <- .02
+m <- 30
+n_arm <- 2 * sd_total^2 * (qnorm(1-alpha/2)+qnorm(power))^2 / delta^2
+de <- 1 + (m-1)*rho
+normal_arm <- ceiling(n_arm * de / m)
+print(c(independent_per_arm=n_arm, design_effect=de,
+        adjusted_per_arm=n_arm*de, clusters_per_arm=normal_arm))
 
-# Continuous outcome: detect a 5-unit mean difference, sigma = 15
-# ICC = 0.02, 30 subjects per cluster
-# Individual n for same power:
-n_ind <- 2 * 15^2 * (qnorm(0.975) + qnorm(0.80))^2 / 5^2
-n_ind
+# Check integer choices with a finite number of clusters.
+k <- 3:16
+df <- 2 * (k-1)
+ncp <- sqrt(k*m/(2*de)) * delta/sd_total
+critical <- qt(1-alpha/2,df)
+upper <- pt(critical,df,ncp=ncp,lower.tail=FALSE)
+achieved <- upper + pt(-critical,df,ncp=ncp)
+i <- which(achieved>=power)[1]
+results <- data.frame(clusters_per_arm=k,total=2*k*m,power=achieved)
+print(results[c(i-1,i),])
+stopifnot(k[i]==9L,achieved[i-1]<power)
 
-rho <- 0.02
-m_bar <- 30
-DE <- 1 + (m_bar - 1) * rho
-c(design_effect = DE,
-  cluster_total_n = n_ind * DE,
-  clusters_per_arm = ceiling(n_ind * DE / m_bar / 2))
-
-# Direct calculation via clusterPower
-cpa.normal(alpha = 0.05, power = 0.80, nclusters = NA,
-           nsubjects = 30, d = 5 / 15,   # d = delta / sigma
-           ICC = 0.02)
+# Optional comparison using the archived clusterPower 0.7.0.
+if (requireNamespace("clusterPower",quietly=TRUE)) {
+  reported <- vapply(k,function(j)
+    unname(clusterPower::cpa.normal(alpha=alpha,nclusters=j,nsubjects=m,
+                                    d=delta,vart=sd_total^2,ICC=rho)),numeric(1))
+  stopifnot(max(abs(reported-upper))<1e-6)
+}
 ```
 
 ## Output & Results
 
-Individual $n \approx 143$ per arm; DE = 1.58 at ICC 0.02 and cluster size 30, giving 226 per arm (about 8 clusters of 30 per arm).
+The normal approximation starts with 141.28 observations per arm. The design effect is 1.58. That gives 223.22 observations per arm before rounding to whole clusters, or eight clusters per arm. The finite-cluster calculation gives about 77.1 per cent power at eight clusters and 82.4 per cent at nine. The optional comparison checks the upper tail used by clusterPower against the corresponding term of the two-sided calculation.
 
 ## Interpretation
 
-"With an assumed ICC of 0.02 and 30 subjects per cluster, the design effect is 1.58. To detect a standardised difference of 0.33 (5 units / 15 SD) at 80 % power and two-sided $\alpha = 0.05$, 8 clusters per arm are required (total 480 subjects)."
+For an equal-allocation comparison with 30 observations per cluster and a common marginal standard deviation of 15, the finite-cluster calculation selects nine clusters per arm, 18 clusters and 540 observations in total. The difference of five is expressed in the original outcome units. The variance supplied to the package is 225. Dividing the per-arm requirement by two again would understate recruitment. Allow separately for incomplete follow-up and loss of whole clusters.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Precision and power under a normal mean model">
+<h3>Precision and power under a normal mean model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/power-cluster-rct/comparison.png" alt="Power, Width, Detectable by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Width, Detectable by N"><thead><tr><th scope="col">N</th><th scope="col">Power</th><th scope="col">Width</th><th scope="col">Detectable</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0.2009556</td><td>0.8765225</td><td>0.6264535</td></tr>
+<tr><th scope="row">40</th><td>0.3526081</td><td>0.619795</td><td>0.4429695</td></tr>
+<tr><th scope="row">60</th><td>0.4906856</td><td>0.5060605</td><td>0.3616831</td></tr>
+<tr><th scope="row">80</th><td>0.6087795</td><td>0.4382613</td><td>0.3132267</td></tr>
+<tr><th scope="row">100</th><td>0.705418</td><td>0.3919928</td><td>0.2801585</td></tr>
+<tr><th scope="row">120</th><td>0.781908</td><td>0.3578388</td><td>0.2557486</td></tr>
+<tr><th scope="row">140</th><td>0.8408792</td><td>0.3312944</td><td>0.2367772</td></tr>
+<tr><th scope="row">160</th><td>0.8853791</td><td>0.3098975</td><td>0.2214848</td></tr>
+<tr><th scope="row">180</th><td>0.9183621</td><td>0.2921742</td><td>0.2088178</td></tr>
+<tr><th scope="row">200</th><td>0.9424375</td><td>0.2771808</td><td>0.198102</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/power-cluster-rct/example.R" download="power-cluster-rct-example.R" class="no-external-icon">R script</a><a href="../../examples/power-cluster-rct/observations.csv" download="power-cluster-rct-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/power-cluster-rct/comparison.csv" download="power-cluster-rct-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/power-cluster-rct/comparison.png" download="power-cluster-rct-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(2716840)
+dat <- data.frame(n = seq(20, 200, 20), sd = 1, difference = .25)
+se <- dat$sd/sqrt(dat$n)
+cut <- qnorm(.975)
+shift <- dat$difference/se
+power <- pnorm(-cut-shift) + pnorm(cut-shift, lower.tail = FALSE)
+tab <- data.frame(N = dat$n, Power = power, Width = 2*cut*se,
+                  Detectable = (cut + qnorm(.8))*se)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 
 - ICC estimates vary widely; use pilot data, literature, or sensitivity ranges (0.001 to 0.1).
-- Unequal cluster sizes reduce power; inflate $n$ by 10-20 % as buffer.
+- For unequal cluster sizes, examine the observed or planned size distribution and repeat the calculation with a plausible coefficient of variation.
 - Large $m$ increases DE linearly in ICC; adding clusters is more efficient than more per-cluster recruitment.
-- Stratified or matched CRTs (pairs of clusters) reduce DE.
+- Matching can improve precision when the matching variables predict the outcome. Include the matched or stratified design in the analysis and the power calculation.
 - Analysis model: linear mixed model with random cluster effects; GEE with exchangeable correlation; cluster-level summary.

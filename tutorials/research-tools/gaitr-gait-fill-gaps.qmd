@@ -1,0 +1,130 @@
+---
+title: "Testing gap filling against a hidden trajectory · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much heel height error results from filling a longer gap?"
+categories:
+  - "Research Tools in R"
+  - gaitR
+  - purrr
+---
+
+## How much heel height error results from filling a longer gap?
+
+Preserve a complete simulated walk as ground truth. Remove consecutive observations of one heel during movement, beginning at the same frame each time. Reconstruct the missing coordinates by linear and spline interpolation. Measure root mean squared error only at the intentionally hidden vertical coordinates.
+
+## Inspect the comparison
+
+Use `gaitR::gait_fill_gaps()` to follow the example. Spline ranges from 0.001230537 to 0.1429756. The first rows attaining those limits have Missing values 2 and 10, respectively. Look for Missing 2 and 10 in the table. These give the low and high values of Linear, respectively 0.06743448 and 1.698477. Select Missing 6 to see how the values line up in a single case. Its readings are Linear 0.5718203, Spline 0.02713627.
+
+Use **Show changes** to subtract the values for Missing 2 from every row. At 10 the change in Spline is 0.141745, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The smooth simulated trajectory favours a curved interpolant here. Move the gap to a flatter part of the trace or place it across a rapid change of direction. A spline can overshoot even when both endpoint values look reasonable. Keep the permitted gap length fixed during the comparison. When a gap exceeds that limit, report the fraction restored separately from error on restored samples.
+
+## Compare clocks before comparing frames
+
+Convert frame numbers to elapsed seconds using the recorded frequency and start time. A marker stream and a second signal can share a recording while having different sample rates. Join them on time after making the interpolation convention explicit. For a short diagnostic, identify one event in each stream and calculate its time difference. A constant offset and a discrepancy that grows through the recording suggest different timing problems.
+
+## Reproduce the result in R
+
+The accompanying extract contains 333 rows with the following fields in file order — `x`, `y`, `z`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore gait_fill_gaps() with gaitR">
+<h3>Explore gait_fill_gaps() with gaitR</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-gait-fill-gaps/comparison.png" alt="Linear, Spline by Missing. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Linear, Spline by Missing"><thead><tr><th scope="col">Missing</th><th scope="col">Linear</th><th scope="col">Spline</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>0.06743448</td><td>0.001230537</td></tr>
+<tr><th scope="row">3</th><td>0.1385589</td><td>0.003446353</td></tr>
+<tr><th scope="row">4</th><td>0.2441762</td><td>0.007799678</td></tr>
+<tr><th scope="row">5</th><td>0.3879159</td><td>0.01531004</td></tr>
+<tr><th scope="row">6</th><td>0.5718203</td><td>0.02713627</td></tr>
+<tr><th scope="row">7</th><td>0.7964055</td><td>0.04452924</td></tr>
+<tr><th scope="row">8</th><td>1.060748</td><td>0.06878228</td></tr>
+<tr><th scope="row">9</th><td>1.362594</td><td>0.1011839</td></tr>
+<tr><th scope="row">10</th><td>1.698477</td><td>0.1429756</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-gait-fill-gaps/example.R" download="gaitr-gait-fill-gaps-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-gait-fill-gaps/observations.csv" download="gaitr-gait-fill-gaps-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/gaitr-gait-fill-gaps/comparison.csv" download="gaitr-gait-fill-gaps-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-gait-fill-gaps/comparison.png" download="gaitr-gait-fill-gaps-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(gaitR)
+set.seed(2026)
+tr <- gait_simulate(n_strides = 3, seed = 5)
+dat <- as.data.frame(gait_point(tr, "LHEE"))
+tab <- purrr::map_dfr(2:10, function(n) {
+  gap <- 75 + seq_len(n)
+  observed <- tr
+  observed$points[gap, "LHEE", ] <- NA
+  error <- function(method) {
+    filled <- gait_fill_gaps(observed, max_gap = 10, method = method)
+    sqrt(mean((gait_point(filled,"LHEE")[gap,"z"] - dat$z[gap])^2))
+  }
+  data.frame(Missing = n, Linear = error("linear"), Spline = error("spline"))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare the two root mean squared errors for the longest gap as a ratio. A ratio above one favours spline interpolation in this trace.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+tail(x$Linear/x$Spline,1)
+```
+
+The result from the supplied file is **11.87949**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [From a force threshold to an assigned contact](../research-tools/gaitr-gait-events-forceplate.qmd)
+- [Building a paired visit summary from repeated trials](../research-tools/gaitr-gait-longitudinal.qmd)
+- [gaitR in the package guide](../../methods.qmd#gaitr) · [source for the example version](https://github.com/CTTIR/gaitR/tree/7b0dbe2d31c474f58749d2fb382ab52a7442aa6d) · [R package versions](../../examples/packages.csv)

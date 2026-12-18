@@ -1,6 +1,7 @@
 ---
 title: ITT vs Per-Protocol Analysis
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Primary analyses under the intent-to-treat and per-protocol principles
 categories:
   - Clinical Biostatistics
@@ -62,6 +63,90 @@ ITT effect is diluted by non-adherence; PP effect recovers the on-treatment effe
 ## Interpretation
 
 "The primary ITT analysis estimated a 0.56 point advantage for the intervention (95 % CI 0.28-0.84, p < 0.001); PP analysis gave 0.71 (CI 0.38-1.04). ITT is the primary inference; PP is supportive."
+
+Track each exclusion in a flow table with a reason and its timing. A participant who discontinues the assigned activity may still provide an outcome. Keeping that observation can be crucial for estimating the effect of assignment. Compare baseline characteristics of those retained and excluded before interpreting any difference between analyses.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/itt-vs-pp-analysis/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.4915992</td><td>0.4215239</td><td>0.913123</td></tr>
+<tr><th scope="row">2</th><td>1.261572</td><td>1.891953</td><td>0.6303816</td></tr>
+<tr><th scope="row">3</th><td>-0.2271072</td><td>1.160823</td><td>1.38793</td></tr>
+<tr><th scope="row">4</th><td>-1.974486</td><td>-1.465454</td><td>0.5090316</td></tr>
+<tr><th scope="row">5</th><td>-0.6760346</td><td>-0.1713984</td><td>0.5046362</td></tr>
+<tr><th scope="row">6</th><td>-0.1713649</td><td>1.002335</td><td>1.1737</td></tr>
+<tr><th scope="row">7</th><td>-1.161379</td><td>-0.4884111</td><td>0.6729683</td></tr>
+<tr><th scope="row">8</th><td>-1.519746</td><td>-0.8742035</td><td>0.6455424</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/itt-vs-pp-analysis/example.R" download="itt-vs-pp-analysis-example.R" class="no-external-icon">R script</a><a href="../../examples/itt-vs-pp-analysis/observations.csv" download="itt-vs-pp-analysis-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/itt-vs-pp-analysis/comparison.csv" download="itt-vs-pp-analysis-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/itt-vs-pp-analysis/comparison.png" download="itt-vs-pp-analysis-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(2586219)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

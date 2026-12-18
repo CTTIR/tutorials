@@ -1,0 +1,140 @@
+---
+title: "Check log-distance scaling with an artificial coordinate basis · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does doubling a positive distance change a logarithmic score?"
+categories:
+  - Time-Series Analysis
+  - gaitR
+  - purrr
+---
+
+## How does doubling a positive distance change a logarithmic score?
+
+Construct an artificial coordinate basis to examine the arithmetic of a movement index. Fifteen unit vectors select known entries of a longer coordinate table. Two invented reference constants set the centre and scale of a log distance. This example has no population reference and cannot be used to interpret measurements from a person.
+
+## Set up the calculation
+
+The calculation uses gaitR with purrr. Start with the supplied R script in an empty working directory. Find the call to gait_deviation_index and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 459 records. The results table has 5 rows, identified by the Input column.
+
+A movement analysis has a chain of coordinate and timing conventions. Verify the sampling interval in the original trace, the alignment of the events used to cut it into cycles and the positions at which a curve is sampled. A calculation may be reproducible with the wrong phase convention. Keep the event times and labelled coordinates available alongside the final scalar summary.
+
+## Read the comparison
+
+A distance of two is at the invented centre and gives one hundred. The score rises to 110 when the distance halves and falls to ninety when the distance doubles. Each further doubling produces the same ten-point change. The equal changes arise from the logarithm and the chosen scale constant.
+
+Distance ranges from 0.5 to 8. Direct ranges from 80 to 120. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The constructor checks two known arithmetic cases before the five displayed distances are evaluated. The direct calculation uses a base-two logarithm of the distance divided by two. Agreement verifies this artificial transformation only. The original reference basis and independently established population parameters would be required for any substantive application.
+
+## Try a change
+
+Add a second nonzero coordinate and compare the returned distance with the square root of the sum of squared coordinates. Then choose a different positive scale and derive the new effect of a doubling. Avoid a distance of zero because its logarithm is undefined.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-gait-deviation-index/comparison.png" alt="Distance, LogDistance, Scaled, Direct by Input. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Distance, LogDistance, Scaled, Direct by Input"><thead><tr><th scope="col">Input</th><th scope="col">Distance</th><th scope="col">LogDistance</th><th scope="col">Scaled</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">0.5</th><td>0.5</td><td>-0.6931472</td><td>120</td><td>120</td></tr>
+<tr><th scope="row">1</th><td>1</td><td>0</td><td>110</td><td>110</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>0.6931472</td><td>100</td><td>100</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>1.386294</td><td>90</td><td>90</td></tr>
+<tr><th scope="row">8</th><td>8</td><td>2.079442</td><td>80</td><td>80</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-gait-deviation-index/example.R" download="gaitr-gait-deviation-index-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-gait-deviation-index/observations.csv" download="gaitr-gait-deviation-index-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gaitr-gait-deviation-index/comparison.csv" download="gaitr-gait-deviation-index-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-gait-deviation-index/comparison.png" download="gaitr-gait-deviation-index-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4182)
+# Arithmetic exercise only. These coordinates are entirely invented.
+layout <- gaitR::gait_gdi_layout()
+basis <- matrix(0, nrow(layout), 15,
+                dimnames = list(layout$key, paste0("f", 1:15)))
+basis[cbind(1:15, 1:15)] <- 1
+cases <- matrix(0, nrow(layout), 2, dimnames = list(layout$key, c("low", "high")))
+cases[1, ] <- c(1, 4)
+ref <- gaitR::gait_gdi_reference(
+  basis = basis, control_mean = setNames(rep(0, 15), colnames(basis)),
+  control_log_mean = log(2), control_log_sd = log(2),
+  provenance = list(basis = "Synthetic unit vectors for algebra only",
+                    controls = "Invented constants with no population interpretation",
+                    verification = "Direct evaluation at distances one and four"),
+  verification = list(kinematics = cases, gdi = c(low = 110, high = 90))
+)
+dat <- as.data.frame(layout)
+dat$key <- NULL
+dat$cycle <- 1L
+dat$side <- "left"
+dat$value <- 0
+tab <- purrr::map_dfr(c(.5, 1, 2, 4, 8), function(k) {
+  d <- dat
+  d$value[1] <- k
+  z <- gaitR::gait_deviation_index(d, ref, unit = "deg")
+  data.frame(Input = k, Distance = z$distance, LogDistance = z$log_distance,
+             Scaled = z$gdi, Direct = 100 - 10 * log2(k / 2))
+})
+stopifnot(max(abs(tab$Scaled - tab$Direct)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Test the tolerance window for matching motion events](gaitr-gait-compare-events.qmd)
+- [Verify the frame key of a long motion table](gaitr-gait-points-long.qmd)
+- [gaitR example and implementation](https://github.com/CTTIR/gaitR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

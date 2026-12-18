@@ -1,6 +1,7 @@
 ---
 title: Taguchi Methods
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Orthogonal-array designs and signal-to-noise optimisation for quality engineering
 categories:
   - Experimental Design
@@ -26,7 +27,7 @@ Fractional factorial designs; signal-to-noise.
 - Larger-is-better: $\text{SNR} = -10 \log_{10}(\sum 1/y_i^2 / n)$.
 - Nominal-is-best: $\text{SNR} = 10 \log_{10}(\bar{y}^2 / s^2)$.
 
-Taguchi arrays (L4, L8, L9, L16) are Plackett-Burman-style orthogonal arrays with Japanese quality-engineering conventions.
+The array name gives the number of runs. A common eight-run array has seven two-level columns. A nine-run array can accommodate four three-level factors. Check the level structure and the interaction aliases before assigning factors to columns.
 
 ## Assumptions
 
@@ -35,32 +36,122 @@ Main effects dominate (sparsity); variance reduction via control factor choice (
 ## R Implementation
 
 ```r
-library(qualityTools)
+library(DoE.base)
+plan <- oa.design(nruns=8,nfactors=7,nlevels=2,randomize=FALSE)
+x <- as.data.frame(plan)
+print(x)
+pairs <- combn(names(x),2,simplify=FALSE)
+stopifnot(all(vapply(pairs,function(u)
+  all(table(x[[u[1]]],x[[u[2]]])==2),logical(1))))
 
 set.seed(2026)
-# L8 array (2-level, 7 factors)
-ta <- taguchiDesign("L8_2^7")
-summary(ta)
-
-# Simulate responses
-ta$y <- rnorm(8, mean = 10 + 2 * as.numeric(ta$A) +
-                          1.5 * as.numeric(ta$B), sd = 0.5)
-effectPlot(ta, response = "y",
-           main = "Taguchi main-effects plot (L8)")
+y <- rnorm(nrow(x),mean=10+2*as.integer(x$A)+1.5*as.integer(x$B),sd=.5)
+means <- vapply(x,function(z) as.numeric(tapply(y,z,mean)),numeric(2))
+print(round(means,2))
+print(sort(apply(means,2,function(z) diff(range(z))),decreasing=TRUE))
+matplot(seq_len(2),means,type="b",lty=1,pch=seq_len(ncol(x)),xaxt="n",
+        xlab="Factor level",ylab="Mean response")
+axis(1,at=seq_len(2))
+legend("topleft",legend=names(x),col=seq_len(ncol(x)),pch=seq_len(ncol(x)),
+       lty=1,cex=.7,ncol=2)
 ```
 
 ## Output & Results
 
-L8 orthogonal array and main-effects plot showing the average response at each factor's two levels.
+The 8-run array gives every pair of factor levels the same frequency. The script checks this property for every column pair and plots the mean response at each level. The largest two ranges belong to B and A, about 1.76 and 1.45 units respectively. These are the factors that appear in the simulation. The table retains the design order for inspection. Randomise the actual run order when applying the design.
 
 ## Interpretation
 
-"The L8 design screened 7 factors in 8 runs; the main-effects plot identified factors A and B as dominant, with the optimal settings maximising (or minimising) the target response."
+The 7 main effects use all 7 degrees of freedom available after the intercept. A main-effects fit therefore has no residual degrees of freedom for estimating experimental noise. The plot is a screening device. Treat the level combination suggested by the means as a candidate for a separate confirmation run. The data were generated without interactions, an assumption that would require scrutiny in an experiment.
+
+List the interaction columns before assigning factors to an array. A column used for a main effect may also represent an interaction between two other factors. If that interaction is plausible, the observed contrast has two explanations. Reserve the column or add runs which distinguish them. Repeat the proposed setting independently to check the predicted response.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/taguchi-methods/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.7577211</td><td>1.80319</td><td>1.045469</td></tr>
+<tr><th scope="row">2</th><td>0.588919</td><td>0.8873778</td><td>0.2984588</td></tr>
+<tr><th scope="row">3</th><td>0.08370913</td><td>0.5726208</td><td>0.4889117</td></tr>
+<tr><th scope="row">4</th><td>0.3978172</td><td>0.7295381</td><td>0.3317209</td></tr>
+<tr><th scope="row">5</th><td>-2.161304</td><td>-2.058876</td><td>0.1024276</td></tr>
+<tr><th scope="row">6</th><td>0.3255168</td><td>0.559713</td><td>0.2341961</td></tr>
+<tr><th scope="row">7</th><td>-1.64185</td><td>-1.265696</td><td>0.3761532</td></tr>
+<tr><th scope="row">8</th><td>-1.828936</td><td>0.1200418</td><td>1.948978</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/taguchi-methods/example.R" download="taguchi-methods-example.R" class="no-external-icon">R script</a><a href="../../examples/taguchi-methods/observations.csv" download="taguchi-methods-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/taguchi-methods/comparison.csv" download="taguchi-methods-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/taguchi-methods/comparison.png" download="taguchi-methods-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(7888668)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 
-- Taguchi arrays are essentially Plackett-Burman designs; modern DoE uses statistical fractional factorials with aliasing awareness.
+- Two-level screening designs can share the same run matrix. A three-level orthogonal array requires a different set of contrasts.
 - SNR metrics conflate mean and variance; modern practice separates them via dual-response surface methods.
 - Taguchi's three-stage design (system, parameter, tolerance) is a useful framework; the specific SNR tools are debated.
 - Orthogonal arrays are efficient for screening; interactions must be explicitly assigned to specific columns.
-- For manufacturing and quality engineering, Taguchi remains a widely-used vocabulary; modern methods supersede the specifics.
+- The eight-run example illustrates mean responses. To study robustness, repeat each setting under varying conditions and record the variability separately from the mean.

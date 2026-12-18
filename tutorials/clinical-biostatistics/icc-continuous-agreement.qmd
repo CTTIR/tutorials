@@ -1,6 +1,7 @@
 ---
 title: Intraclass Correlation Coefficient (ICC)
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Absolute agreement and consistency for continuous inter-rater reliability
 categories:
   - Clinical Biostatistics
@@ -57,6 +58,92 @@ Six ICC forms with 95 % CIs. Agreement ICC (2, 1) is lower than consistency ICC 
 ## Interpretation
 
 "Single-rater absolute-agreement ICC(2, 1) = 0.78 (95 % CI 0.63-0.88); consistency ICC(3, 1) = 0.83. Systematic rater differences moderately lowered absolute agreement."
+
+Imagine that one reader adds exactly five units to every measurement made by another reader. The ordering is unchanged and a consistency coefficient can be very high. An absolute agreement analysis treats the offset as disagreement. Plot the paired differences and report their average in the original unit so that readers can judge the size of the offset independently of the spread between subjects.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Replicate readings and changes in agreement">
+<h3>Replicate readings and changes in agreement</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/icc-continuous-agreement/comparison.png" alt="Bias, Width, Agreement by Noise. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Bias, Width, Agreement by Noise"><thead><tr><th scope="col">Noise</th><th scope="col">Bias</th><th scope="col">Width</th><th scope="col">Agreement</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.192929</td><td>0.4138644</td><td>0.9583333</td></tr>
+<tr><th scope="row">0.35</th><td>0.1752514</td><td>1.448526</td><td>0.9333333</td></tr>
+<tr><th scope="row">0.6</th><td>0.1575738</td><td>2.483187</td><td>0.9083333</td></tr>
+<tr><th scope="row">0.85</th><td>0.1398963</td><td>3.517848</td><td>0.875</td></tr>
+<tr><th scope="row">1.1</th><td>0.1222187</td><td>4.552509</td><td>0.8416667</td></tr>
+<tr><th scope="row">1.35</th><td>0.1045411</td><td>5.58717</td><td>0.8</td></tr>
+<tr><th scope="row">1.6</th><td>0.08686354</td><td>6.621831</td><td>0.7916667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/icc-continuous-agreement/example.R" download="icc-continuous-agreement-example.R" class="no-external-icon">R script</a><a href="../../examples/icc-continuous-agreement/observations.csv" download="icc-continuous-agreement-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/icc-continuous-agreement/comparison.csv" download="icc-continuous-agreement-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/icc-continuous-agreement/comparison.png" download="icc-continuous-agreement-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(13336970)
+a <- rnorm(120, 10, 2)
+dat <- data.frame(first = a, error = rnorm(length(a)))
+levels <- seq(.1, 1.6, .25)
+compare <- function(s) {
+  b <- a + .2 + s * dat$error
+  delta <- b - a
+  c(Bias = mean(delta), Width = 2 * 1.96 * sd(delta),
+    Agreement = mean((a > 10) == (b > 10)))
+}
+tab <- data.frame(Noise = levels, t(sapply(levels, compare)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

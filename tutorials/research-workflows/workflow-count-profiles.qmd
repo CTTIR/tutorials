@@ -1,0 +1,309 @@
+---
+title: "Comparing many count series"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Start with an invented feature-by-sample count table."
+categories:
+  - Research Workflows
+  - workflow
+  - bambamR
+  - songR
+  - reflowR
+---
+
+## The question
+
+Start with an invented feature-by-sample count table. Preserve a separate sample sheet with group and batch indicators.
+
+## A worked route
+
+Twenty simulated count series share twelve columns. The first four have a doubled underlying rate in the second group. Batch membership alternates within each group. The first comparison asks whether bambamR and edgeR agree on ordinary counts per million. It uses no fitted normalisation factors. The inferential calculation then starts over from the original integer counts.
+
+The edgeR model accounts for batch and estimates dispersion before testing the group contrast. Log fold changes are expressed on the base two scale. Adjusted values use all twenty tests. A row-scaled profile can give a weak series the same visual prominence as a large one. Inspect the unscaled counts too, then omit each member of the second group in turn to see how stable the first rate contrast is.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Compare count profiles at matched exposure
+set.seed(2026)
+g <- factor(rep(c("A", "B"), each = 6))
+b <- factor(rep(1:2, 6))
+mu <- outer(seq(25, 82, by = 3), rep(1, 12))
+mu[1:4, 7:12] <- 2 * mu[1:4, 7:12]
+counts <- matrix(rnbinom(length(mu), mu = mu, size = 25), ncol = 12)
+dimnames(counts) <- list(paste0("item", 1:20), paste0("sample", 1:12))
+dat <- data.frame(sample = colnames(counts), g, b, t(counts))
+print(table(g, b))
+rate <- bambamR::bb_normalize(counts, method = "cpm")
+stopifnot(max(abs(rate - edgeR::cpm(counts))) < 1e-5)
+design <- model.matrix(~ b + g)
+y <- edgeR::DGEList(counts)
+y <- edgeR::calcNormFactors(y)
+y <- edgeR::estimateDisp(y, design)
+fit <- edgeR::glmQLFit(y, design)
+test <- edgeR::glmQLFTest(fit, coef = 3)$table
+tab <- data.frame(Item = 1:20, Change = test$logFC, P = test$PValue,
+                  Adjusted = p.adjust(test$PValue, "BH"))
+print(cor(t(scale(t(log1p(rate))))))
+print(sapply(7:12, function(i) mean(rate[1, setdiff(7:12, i)]) -
+                             mean(rate[1, 1:6])))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Contingency Tables](../descriptive-statistics/contingency-tables.qmd)
+
+Check group by batch counts and flag an empty design cell. Confirm that matrix columns match the sample identifiers.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Check the actual design, then remove one cell in a separate copy"}
+
+```r
+stopifnot(identical(colnames(counts), dat$sample), qr(design)$rank == ncol(design))
+print(table(g, b))
+print(xtabs(~ g + b, subset(dat, !(g == "B" & b == "2"))))
+```
+
+:::
+
+### 2 · [Offsets in Regression](../regression-modelling/offsets-in-regression.qmd)
+
+Compare rates after an exposure adjustment with ratios based on a typical column. Inspect the effect of one unusually large feature.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Compare raw column totals and effective library sizes"}
+
+```r
+size <- colSums(counts)
+effective <- y$samples$lib.size * y$samples$norm.factors
+print(data.frame(size, effective, offset = log(effective)))
+print(edgeR::cpm(y)[1, ] - rate[1, ])
+```
+
+:::
+
+### 3 · [Negative Binomial Regression](../regression-modelling/negative-binomial-regression.qmd)
+
+Compare a variance equal to the mean with a model allowing extra variation. Record which rows have too little information.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Show the impact of an extra dispersion term at the fitted means"}
+
+```r
+m <- rowMeans(counts)
+print(head(data.frame(Poisson = m, NB = m + y$tagwise.dispersion * m^2)))
+print(which(rowSums(counts > 0) < 3))
+```
+
+:::
+
+### 4 · [Benjamini-Hochberg FDR](../inference/benjamini-hochberg-fdr.qmd)
+
+Define the tested family before filtering results. Show the effect of one extra batch of comparisons on adjusted values.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Append ten large probabilities to the testing family"}
+
+```r
+expanded <- p.adjust(c(tab$P,rep(.95,10)), "BH")[seq_len(nrow(tab))]
+print(head(data.frame(tab$Adjusted, expanded)))
+```
+
+:::
+
+### 5 · [Heatmaps](../visualisation/heatmaps.qmd)
+
+Compare a row-scaled display with one retaining absolute magnitudes. Refit the ordering after omitting a group.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Compare two heatmaps and inspect the row ordering after a deletion"}
+
+```r
+z <- log1p(rate)
+heatmap(z, scale = "none", Colv = NA)
+heatmap(z, scale = "row", Colv = NA)
+print(hclust(dist(z[,g=="A"]))$order)
+```
+
+:::
+
+### 6 · [Leave-One-Out Meta-Analysis](../meta-analysis/leave-one-out.qmd)
+
+Repeat the contrast after removing each independent unit. Preserve the estimates and selection counts in a reproducible report.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Refit after dropping each independent column"}
+
+```r
+leave <- purrr::map_dfr(seq_len(ncol(counts)), function(j) {
+  sub <- edgeR::calcNormFactors(edgeR::DGEList(counts[,-j]))
+  X <- design[-j, ]
+  fit_i <- edgeR::glmQLFit(edgeR::estimateDisp(sub,X), X)
+  tt <- edgeR::glmQLFTest(fit_i, coef = 3)$table
+  data.frame(omit = j, first = tt$logFC[1], selected = sum(p.adjust(tt$PValue,"BH")<.05))
+})
+print(leave)
+```
+
+:::
+
+## Inspect the calculation
+
+Change ranges from -0.46511 for 18 to 1.0017 for 4. P ranges from 1.3264e-07 for 4 to 0.98325 for 9. Adjusted ranges from 2.6528e-06 for 4 to 0.98325 for 9.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 4">
+<h3>Run the worked example for path 4</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-count-profiles/comparison.png" alt="Change, P, Adjusted by Item. Values are listed in the following table.">
+<details><summary>Results table · 20 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Change, P, Adjusted by Item"><thead><tr><th scope="col">Item</th><th scope="col">Change</th><th scope="col">P</th><th scope="col">Adjusted</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.78222</td><td>1.095468e-05</td><td>7.303121e-05</td></tr>
+<tr><th scope="row">2</th><td>0.8514323</td><td>2.557981e-06</td><td>2.557981e-05</td></tr>
+<tr><th scope="row">3</th><td>0.7525592</td><td>3.206813e-05</td><td>0.0001603406</td></tr>
+<tr><th scope="row">4</th><td>1.001695</td><td>1.326398e-07</td><td>2.652795e-06</td></tr>
+<tr><th scope="row">5</th><td>0.2053168</td><td>0.2313405</td><td>0.3559085</td></tr>
+<tr><th scope="row">6</th><td>-0.282564</td><td>0.1049224</td><td>0.2331609</td></tr>
+<tr><th scope="row">7</th><td>-0.3336595</td><td>0.06019951</td><td>0.1741437</td></tr>
+<tr><th scope="row">8</th><td>-0.32039</td><td>0.07367517</td><td>0.1841879</td></tr>
+<tr><th scope="row">9</th><td>0.00375392</td><td>0.9832494</td><td>0.9832494</td></tr>
+<tr><th scope="row">10</th><td>-0.2615208</td><td>0.1502411</td><td>0.255675</td></tr>
+<tr><th scope="row">11</th><td>0.1966089</td><td>0.276961</td><td>0.3900959</td></tr>
+<tr><th scope="row">12</th><td>0.09703044</td><td>0.5943494</td><td>0.6603883</td></tr>
+<tr><th scope="row">13</th><td>-0.04297156</td><td>0.8151708</td><td>0.8580745</td></tr>
+<tr><th scope="row">14</th><td>-0.09874481</td><td>0.5912869</td><td>0.6603883</td></tr>
+<tr><th scope="row">15</th><td>-0.2919769</td><td>0.1186899</td><td>0.2373798</td></tr>
+<tr><th scope="row">16</th><td>-0.2647974</td><td>0.153405</td><td>0.255675</td></tr>
+<tr><th scope="row">17</th><td>-0.17866</td><td>0.3390191</td><td>0.4237739</td></tr>
+<tr><th scope="row">18</th><td>-0.465108</td><td>0.01412722</td><td>0.05650889</td></tr>
+<tr><th scope="row">19</th><td>-0.3511376</td><td>0.0609503</td><td>0.1741437</td></tr>
+<tr><th scope="row">20</th><td>-0.1966227</td><td>0.2925719</td><td>0.3900959</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-count-profiles/example.R" download="workflow-count-profiles-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-count-profiles/observations.csv" download="workflow-count-profiles-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-count-profiles/comparison.csv" download="workflow-count-profiles-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-count-profiles/comparison.png" download="workflow-count-profiles-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Compare count profiles at matched exposure
+set.seed(2026)
+g <- factor(rep(c("A", "B"), each = 6))
+b <- factor(rep(1:2, 6))
+mu <- outer(seq(25, 82, by = 3), rep(1, 12))
+mu[1:4, 7:12] <- 2 * mu[1:4, 7:12]
+counts <- matrix(rnbinom(length(mu), mu = mu, size = 25), ncol = 12)
+dimnames(counts) <- list(paste0("item", 1:20), paste0("sample", 1:12))
+dat <- data.frame(sample = colnames(counts), g, b, t(counts))
+print(table(g, b))
+rate <- bambamR::bb_normalize(counts, method = "cpm")
+stopifnot(max(abs(rate - edgeR::cpm(counts))) < 1e-5)
+design <- model.matrix(~ b + g)
+y <- edgeR::DGEList(counts)
+y <- edgeR::calcNormFactors(y)
+y <- edgeR::estimateDisp(y, design)
+fit <- edgeR::glmQLFit(y, design)
+test <- edgeR::glmQLFTest(fit, coef = 3)$table
+tab <- data.frame(Item = 1:20, Change = test$logFC, P = test$PValue,
+                  Adjusted = p.adjust(test$PValue, "BH"))
+print(cor(t(scale(t(log1p(rate))))))
+print(sapply(7:12, function(i) mean(rate[1, setdiff(7:12, i)]) -
+                             mean(rate[1, 1:6])))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Check the actual design, then remove one cell in a separate copy
+  stopifnot(identical(colnames(counts), dat$sample), qr(design)$rank == ncol(design))
+  print(table(g, b))
+  print(xtabs(~ g + b, subset(dat, !(g == "B" & b == "2"))))
+
+  # 2. Compare raw column totals and effective library sizes
+  size <- colSums(counts)
+  effective <- y$samples$lib.size * y$samples$norm.factors
+  print(data.frame(size, effective, offset = log(effective)))
+  print(edgeR::cpm(y)[1, ] - rate[1, ])
+
+  # 3. Show the impact of an extra dispersion term at the fitted means
+  m <- rowMeans(counts)
+  print(head(data.frame(Poisson = m, NB = m + y$tagwise.dispersion * m^2)))
+  print(which(rowSums(counts > 0) < 3))
+
+  # 4. Append ten large probabilities to the testing family
+  expanded <- p.adjust(c(tab$P,rep(.95,10)), "BH")[seq_len(nrow(tab))]
+  print(head(data.frame(tab$Adjusted, expanded)))
+
+  # 5. Compare two heatmaps and inspect the row ordering after a deletion
+  z <- log1p(rate)
+  heatmap(z, scale = "none", Colv = NA)
+  heatmap(z, scale = "row", Colv = NA)
+  print(hclust(dist(z[,g=="A"]))$order)
+
+  # 6. Refit after dropping each independent column
+  leave <- purrr::map_dfr(seq_len(ncol(counts)), function(j) {
+    sub <- edgeR::calcNormFactors(edgeR::DGEList(counts[,-j]))
+    X <- design[-j, ]
+    fit_i <- edgeR::glmQLFit(edgeR::estimateDisp(sub,X), X)
+    tt <- edgeR::glmQLFTest(fit_i, coef = 3)$table
+    data.frame(omit = j, first = tt$logFC[1], selected = sum(p.adjust(tt$PValue,"BH")<.05))
+  })
+  print(leave)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Normalize Count Matrix · bambamR](../research-tools/bambamr-bb-normalize.qmd)
+- [Controlling a family of eight comparisons](../inference/infercalcr-adjust-inference.qmd)
+- [Negative Binomial Regression](../regression-modelling/negative-binomial-regression.qmd)
+- [Workflow directory](../../workflows.qmd#path-4)

@@ -1,0 +1,124 @@
+---
+title: "Turning a desired fraction into a measurement limit"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which measurement is exceeded by just one percent of observations?"
+categories:
+  - Statistical Computing
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+Which measurement is exceeded by just one percent of observations?
+
+Take a normal reference with mean sixty and standard deviation twelve. The desired upper exceedance fraction of 0.01 corresponds to a lower-tail probability of 0.99. Converting that probability to a standard normal quantile and then restoring the original scale gives a boundary of about 87.92.
+
+## Setting up the calculation
+
+The infercalcR function `normal_quantile()` supplies the starting point. For comparison, a Student distribution with six degrees of freedom is shifted by sixty and multiplied by twelve. This preserves the location and scale multiplier, while the resulting standard deviation differs from twelve. Its upper percentile is farther from the centre. Both models agree on the median.
+
+Keep probabilities strictly between zero and one for this comparison. The limiting quantiles can be infinite even for a perfectly valid distribution. A useful numerical check is to pass each returned boundary to the cumulative distribution with the original parameters. The recovered probability should match the requested one. Compare with the input on the probability scale as well as examining absolute error in the original measurement units.
+
+## What the table shows
+
+There are 9 settings in the comparison. At Input 0.5 the calculation gives Result 60, Check 60, Alternative 60. Across the full grid the largest absolute difference between Result and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+To isolate the effect of tail shape at equal variance, replace the Student multiplier by twelve times the square root of four sixths. Compare the two upper percentiles again. A model percentile is a property of the specified distribution. A confidence interval for that percentile would require information about how location and scale were estimated.
+
+## A check to try
+
+A quick symmetry check adds the lower and upper percentiles at complementary probabilities. Under both symmetric reference models in the example the sum is 120. A systematic departure from that sum would suggest that the wrong location was used or that one endpoint refers to an exceedance rather than a cumulative probability.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore normal_quantile with infercalcR">
+<h3>Explore normal_quantile with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-normal-quantile/comparison.png" alt="Result, Check, Alternative by Input. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Result, Check, Alternative by Input"><thead><tr><th scope="col">Input</th><th scope="col">Result</th><th scope="col">Check</th><th scope="col">Alternative</th></tr></thead><tbody>
+<tr><th scope="row">0.01</th><td>32.08383</td><td>32.08383</td><td>22.28798</td></tr>
+<tr><th scope="row">0.05</th><td>40.26176</td><td>40.26176</td><td>36.68184</td></tr>
+<tr><th scope="row">0.1</th><td>44.62138</td><td>44.62138</td><td>42.72293</td></tr>
+<tr><th scope="row">0.25</th><td>51.90612</td><td>51.90612</td><td>51.3893</td></tr>
+<tr><th scope="row">0.5</th><td>60</td><td>60</td><td>60</td></tr>
+<tr><th scope="row">0.75</th><td>68.09388</td><td>68.09388</td><td>68.6107</td></tr>
+<tr><th scope="row">0.9</th><td>75.37862</td><td>75.37862</td><td>77.27707</td></tr>
+<tr><th scope="row">0.95</th><td>79.73824</td><td>79.73824</td><td>83.31816</td></tr>
+<tr><th scope="row">0.99</th><td>87.91617</td><td>87.91617</td><td>97.71202</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-normal-quantile/example.R" download="infercalcr-normal-quantile-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-normal-quantile/observations.csv" download="infercalcr-normal-quantile-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-normal-quantile/comparison.csv" download="infercalcr-normal-quantile-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-normal-quantile/comparison.png" download="infercalcr-normal-quantile-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(input = c(.01,.05,.1,.25,.5,.75,.9,.95,.99))
+tab <- purrr::map_dfr(dat$input, function(x) {
+  value <- normal_quantile(x, mean = 60, sd = 12)
+  reference <- qnorm(x, 60, 12)
+  data.frame(Input = x, Result = value, Check = reference,
+             Alternative = 60 + 12 * qt(x, df = 6))
+})
+stopifnot(max(abs(tab$Result - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Normal probabilities on a measurement scale](infercalcr-normal-probability.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

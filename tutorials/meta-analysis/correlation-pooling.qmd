@@ -1,6 +1,7 @@
 ---
 title: Pooling Correlation Coefficients
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Fisher z transformation for meta-analysis of correlations
 categories:
   - Meta-Analysis
@@ -64,6 +65,88 @@ re$I2
 ## Interpretation
 
 A reporting sentence: "Random-effects meta-analysis of 10 studies (REML, n total = 1{,}523) gave a pooled correlation of $r = 0.31$ (95 % CI 0.25 to 0.37) with modest heterogeneity ($I^2 = 28 \%$, $\tau^2 = 0.012$); pooling on the Fisher z scale and back-transforming maintains correct coverage despite the $[-1, 1]$ bound on $r$." Always pool on the z scale and report both Fisher z and back-transformed $r$.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/correlation-pooling/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1823377</td><td>0.09075687</td><td>0.2867269</td></tr>
+<tr><th scope="row">2</th><td>0.2922976</td><td>0.03364882</td><td>0.276729</td></tr>
+<tr><th scope="row">3</th><td>0.2391793</td><td>0.08151397</td><td>0.2806318</td></tr>
+<tr><th scope="row">4</th><td>0.1527248</td><td>0.2047606</td><td>0.3093167</td></tr>
+<tr><th scope="row">5</th><td>0.2021931</td><td>0.1168443</td><td>0.2871835</td></tr>
+<tr><th scope="row">6</th><td>0.3216481</td><td>0.1874777</td><td>0.2670093</td></tr>
+<tr><th scope="row">7</th><td>0.4514383</td><td>0.08481784</td><td>0.2611096</td></tr>
+<tr><th scope="row">8</th><td>0.4267635</td><td>0.1090649</td><td>0.2589503</td></tr>
+<tr><th scope="row">9</th><td>0.3439459</td><td>0.09111495</td><td>0.2705669</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/correlation-pooling/example.R" download="correlation-pooling-example.R" class="no-external-icon">R script</a><a href="../../examples/correlation-pooling/observations.csv" download="correlation-pooling-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/correlation-pooling/comparison.csv" download="correlation-pooling-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/correlation-pooling/comparison.png" download="correlation-pooling-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(793667)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

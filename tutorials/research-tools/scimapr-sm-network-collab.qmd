@@ -1,0 +1,132 @@
+---
+title: "Measure repeated collaboration in teams · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a large collaboration score reflect many partners or repeated contact?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - igraph
+---
+
+## Does a large collaboration score reflect many partners or repeated contact?
+
+A team paper with six authors gives each contributor five pairwise connections. A second paper from the same team reinforces all five ties while leaving the number of partners unchanged. The two effects can be distinguished by reading weighted and unweighted degree from an author projection of the incidence table.
+
+## Set up the calculation
+
+The calculation uses scimapR with igraph. Start with the supplied R script in an empty working directory. Find the call to sm_network_collab and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 397 records. The results table has 12 rows, identified by the Author column.
+
+The membership table offers two useful views of a team. Counting its rows by contributor describes participation. Projecting it onto pairs of contributors describes joint work. Record the counting convention whenever a project has several contributors. Under full counting, a contribution counts once for each participant, so totals across participants can exceed the number of unique works.
+
+## Read the comparison
+
+The first listed author appears alongside 34 distinct peers and accumulates 162 units of full counting credit. A large team can contribute several units at once. Calling this value the number of publications would exaggerate the amount of work and obscure the effect of team size.
+
+Peers ranges from 26 to 34. ByTeam ranges from 43 to 162. Select a row in the chart to read the values together. Compare the two values for the same row before comparing different rows. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script builds one row per paper and one column per author. A row sum recovers team size. Multiply that size minus one by the membership indicator, then sum by author. These totals must match the strength of the collaboration graph when every paper contributes once per pair.
+
+## Try a change
+
+Give every multi-author paper unit credit per author by dividing each contribution by team size minus one. Decide how to treat solo work before division. Rank the resulting totals and see which authors depend most strongly on large groups.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-network-collab/comparison.png" alt="Peers, Credit, ByTeam by Author. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Peers, Credit, ByTeam by Author"><thead><tr><th scope="col">Author</th><th scope="col">Peers</th><th scope="col">Credit</th><th scope="col">ByTeam</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>34</td><td>162</td><td>162</td></tr>
+<tr><th scope="row">2</th><td>29</td><td>53</td><td>53</td></tr>
+<tr><th scope="row">3</th><td>29</td><td>62</td><td>62</td></tr>
+<tr><th scope="row">4</th><td>29</td><td>57</td><td>57</td></tr>
+<tr><th scope="row">5</th><td>28</td><td>64</td><td>64</td></tr>
+<tr><th scope="row">6</th><td>27</td><td>49</td><td>49</td></tr>
+<tr><th scope="row">7</th><td>27</td><td>50</td><td>50</td></tr>
+<tr><th scope="row">8</th><td>27</td><td>46</td><td>46</td></tr>
+<tr><th scope="row">9</th><td>27</td><td>51</td><td>51</td></tr>
+<tr><th scope="row">10</th><td>26</td><td>45</td><td>45</td></tr>
+<tr><th scope="row">11</th><td>26</td><td>43</td><td>43</td></tr>
+<tr><th scope="row">12</th><td>26</td><td>47</td><td>47</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-network-collab/example.R" download="scimapr-sm-network-collab-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-network-collab/observations.csv" download="scimapr-sm-network-collab-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-network-collab/comparison.csv" download="scimapr-sm-network-collab-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-network-collab/comparison.png" download="scimapr-sm-network-collab-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4656)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$authorships[c("work_id", "author_id")]
+g <- scimapR::sm_network_collab(s)
+d <- igraph::degree(g, mode = "all")
+idx <- head(order(-d, igraph::V(g)$name), 12)
+B <- table(dat$work_id, dat$author_id)
+stopifnot(max(B) == 1)
+team <- rowSums(B)
+by_hand <- drop(crossprod(unclass(B), team - 1))
+key <- igraph::V(g)$name[idx]
+tab <- data.frame(Author = seq_along(idx), Peers = d[idx],
+                  Credit = igraph::strength(g)[idx], ByTeam = by_hand[key])
+stopifnot(all(tab$Credit == tab$ByTeam))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separate team size from work per contributor](scimapr-sm-summary-authors.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [igraph documentation and references](https://cran.r-project.org/package=igraph)

@@ -1,6 +1,7 @@
 ---
 title: Power for Bland-Altman Studies
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Sample size for estimating limits of agreement with adequate precision
 categories:
   - "Sample Size & Power"
@@ -38,11 +39,11 @@ The paired differences are approximately Normally distributed, no systematic bia
 
 ```r
 sigma_d <- 5; w <- 1
-n_req <- 11.5 * sigma_d^2 / w^2
+n_req <- 3 * qnorm(.975)^2 * sigma_d^2 / w^2
 ceiling(n_req)
 
 set.seed(2026)
-n <- 288
+n <- ceiling(n_req)
 diff <- rnorm(n, mean = 0, sd = sigma_d)
 mean_diff <- mean(diff)
 sd_diff   <- sd(diff)
@@ -55,11 +56,95 @@ c(LoA_lower, LoA_upper, half_ci)
 
 ## Output & Results
 
-The closed-form calculation gives $n \approx 288$ for $\sigma_d = 5$ and target half-width 1 unit on each LoA. The simulation block confirms the empirical CI half-width matches the formula prediction; reporting both the analytical calculation and a Monte Carlo verification is good practice when the underlying distributional assumptions are uncertain.
+Keeping the normal quantile at full precision gives 288.11 pairs, or 289 after rounding up. The simulated sample produces one pair of estimated limits and an estimated interval half-width. A single realisation can differ from the planning value. Repeated simulations are required to examine how often the achieved interval is acceptably narrow.
 
 ## Interpretation
 
-A reporting sentence: "To estimate the 95 % limits of agreement between the two methods with a 95 % CI half-width of $\pm 1$ unit on each limit (the pre-specified clinical-acceptance criterion), $n = 288$ paired measurements are required, assuming a within-subject difference SD of 5 units from pilot data. The protocol enrols 320 to allow for 10 % unevaluable measurements. Sensitivity analyses across $\sigma_d \in [4, 6]$ yield required $n$ from 184 to 414." Always report the target half-width and pilot-derived $\sigma_d$.
+With a standard deviation of differences of five and a target half-width of one, use 289 complete pairs under this approximation. At 10 percent expected loss this corresponds to 322 starting pairs. Changing the standard deviation to four or six gives 185 or 415 complete pairs. The half-width concerns uncertainty around each limit. It does not specify the largest acceptable difference between the instruments.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Replicate readings and changes in agreement">
+<h3>Replicate readings and changes in agreement</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/power-bland-altman/comparison.png" alt="Bias, Width, Agreement by Noise. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Bias, Width, Agreement by Noise"><thead><tr><th scope="col">Noise</th><th scope="col">Bias</th><th scope="col">Width</th><th scope="col">Agreement</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.1984598</td><td>0.3915956</td><td>0.9583333</td></tr>
+<tr><th scope="row">0.35</th><td>0.1946093</td><td>1.370585</td><td>0.925</td></tr>
+<tr><th scope="row">0.6</th><td>0.1907588</td><td>2.349574</td><td>0.8916667</td></tr>
+<tr><th scope="row">0.85</th><td>0.1869083</td><td>3.328563</td><td>0.8833333</td></tr>
+<tr><th scope="row">1.1</th><td>0.1830578</td><td>4.307552</td><td>0.85</td></tr>
+<tr><th scope="row">1.35</th><td>0.1792073</td><td>5.286541</td><td>0.8166667</td></tr>
+<tr><th scope="row">1.6</th><td>0.1753567</td><td>6.26553</td><td>0.8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/power-bland-altman/example.R" download="power-bland-altman-example.R" class="no-external-icon">R script</a><a href="../../examples/power-bland-altman/observations.csv" download="power-bland-altman-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/power-bland-altman/comparison.csv" download="power-bland-altman-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/power-bland-altman/comparison.png" download="power-bland-altman-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4961672)
+a <- rnorm(120, 10, 2)
+dat <- data.frame(first = a, error = rnorm(length(a)))
+levels <- seq(.1, 1.6, .25)
+compare <- function(s) {
+  b <- a + .2 + s * dat$error
+  delta <- b - a
+  c(Bias = mean(delta), Width = 2 * 1.96 * sd(delta),
+    Agreement = mean((a > 10) == (b > 10)))
+}
+tab <- data.frame(Noise = levels, t(sapply(levels, compare)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

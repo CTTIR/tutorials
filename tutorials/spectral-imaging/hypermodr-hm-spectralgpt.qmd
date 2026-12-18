@@ -1,0 +1,120 @@
+---
+title: "Check label balance in a proposed spectral image task · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can equally represented classes have unequal numbers of images?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - dplyr
+---
+
+## Can equally represented classes have unequal numbers of images?
+
+Create a proposed SpectralGPT classification task with an image as the observed unit and a separate identifier for the source unit. Give each class three independent source units. Let the number of images per unit vary. Read the outcome and grouping fields from the specification and summarise the design before any model is fitted.
+
+## Set up the calculation
+
+The calculation uses hypermodR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hm_spectralgpt and inspect the object passed to it before running the remaining lines. The input file contains 28 records. The results table has 3 rows, identified by the Class column.
+
+Start with an explicit target, observation unit and grouping key. Check how often each source contributes to the table before choosing folds or a loss function. A model specification records a proposed method. A fitted candidate requires a separate training procedure. These examples separate the design checks from the grouped tuning experiment so that the effect of the sampling scheme can be inspected.
+
+## Read the comparison
+
+Class A supplies twelve images, class B five and class C eleven. Each represents three units. Giving every image the same weight assigns the first class more than twice as much influence as the second in a simple average loss. An analysis targeting an equally weighted collection of sources may require different weights.
+
+Images ranges from 5 to 12. PerUnit ranges from 1.6667 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count distinct units within the declared outcome field and verify that the image counts recover the input total. The specification provides a model identifier and task metadata. This exercise examines the planned sampling structure. It does not initialise a trained network or evaluate an image representation.
+
+## Try a change
+
+Assign each image a weight equal to the reciprocal of the image count for its source. Add the weights within each class and compare with the raw image counts. Then let one source contribute images to two classes and describe why a single class label per source would need reconsideration.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-spectralgpt/comparison.png" alt="Images, Units, Share, PerUnit by Class. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Images, Units, Share, PerUnit by Class"><thead><tr><th scope="col">Class</th><th scope="col">Images</th><th scope="col">Units</th><th scope="col">Share</th><th scope="col">PerUnit</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>12</td><td>3</td><td>0.4285714</td><td>4</td></tr>
+<tr><th scope="row">B</th><td>5</td><td>3</td><td>0.1785714</td><td>1.666667</td></tr>
+<tr><th scope="row">C</th><td>11</td><td>3</td><td>0.3928571</td><td>3.666667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-spectralgpt/example.R" download="hypermodr-hm-spectralgpt-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-spectralgpt/observations.csv" download="hypermodr-hm-spectralgpt-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-spectralgpt/comparison.csv" download="hypermodr-hm-spectralgpt-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-spectralgpt/comparison.png" download="hypermodr-hm-spectralgpt-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4290)
+task <- hypermodR::hm_task("label", "classification", "image", "unit")
+spec <- hypermodR::hm_spectralgpt(task)
+dat <- data.frame(unit = rep(1:9, times = c(6, 3, 3, 2, 1, 2, 4, 3, 4)))
+dat$label <- c("A", "A", "A", "B", "B", "B", "C", "C", "C")[dat$unit]
+key <- spec$task$outcome
+field <- spec$task$groups
+tab <- dplyr::summarise(dplyr::group_by(dat, Class = .data[[key]]), Images = dplyr::n(),
+                        Units = dplyr::n_distinct(.data[[field]]),
+                        Share = Images / nrow(dat), PerUnit = Images / Units)
+stopifnot(spec$model_id == "spectralgpt", all(tab$Units == 3), sum(tab$Images) == nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Define independent image groups before choosing a spectral model](hypermodr-hm-spectralearth.qmd)
+- [Tune a neighbour count without crossing subject boundaries](hypermodr-hm-tune.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

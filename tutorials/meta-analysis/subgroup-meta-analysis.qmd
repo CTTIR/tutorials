@@ -1,6 +1,7 @@
 ---
 title: Subgroup Meta-Analysis
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Pooling within strata and testing for between-subgroup heterogeneity
 categories:
   - Meta-Analysis
@@ -58,6 +59,88 @@ The script returns per-subgroup pooled estimates from independent random-effects
 ## Interpretation
 
 A reporting sentence: "Pre-specified subgroup analysis showed significant between-subgroup heterogeneity ($Q_M = 18.4$, df $= 1$, $p < 0.001$): high-dose studies had a pooled standardised mean difference of 0.52 (95 % CI 0.39 to 0.65) compared with 0.18 (0.08 to 0.28) in low-dose studies, supporting the hypothesis that dose moderates the treatment effect. The moderator explained 47 % of the between-study heterogeneity ($R^2$); residual $I^2$ was 18 %." Always report both the within-subgroup pools and the between-subgroup test.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/subgroup-meta-analysis/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1921824</td><td>0.07408387</td><td>0.1820962</td></tr>
+<tr><th scope="row">2</th><td>-0.3738236</td><td>0.0543999</td><td>0.2148682</td></tr>
+<tr><th scope="row">3</th><td>0.6602392</td><td>0.05975683</td><td>0.1525027</td></tr>
+<tr><th scope="row">4</th><td>0.3374232</td><td>0.1437007</td><td>0.1569024</td></tr>
+<tr><th scope="row">5</th><td>0.1883137</td><td>0.1170546</td><td>0.1821182</td></tr>
+<tr><th scope="row">6</th><td>0.1015159</td><td>0.07772579</td><td>0.1896974</td></tr>
+<tr><th scope="row">7</th><td>-0.1220012</td><td>0.1480559</td><td>0.2358211</td></tr>
+<tr><th scope="row">8</th><td>-0.06321458</td><td>0.09199781</td><td>0.2077737</td></tr>
+<tr><th scope="row">9</th><td>0.4070978</td><td>0.2332246</td><td>0.1146335</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/subgroup-meta-analysis/example.R" download="subgroup-meta-analysis-example.R" class="no-external-icon">R script</a><a href="../../examples/subgroup-meta-analysis/observations.csv" download="subgroup-meta-analysis-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/subgroup-meta-analysis/comparison.csv" download="subgroup-meta-analysis-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/subgroup-meta-analysis/comparison.png" download="subgroup-meta-analysis-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(11689244)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

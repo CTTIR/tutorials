@@ -1,0 +1,127 @@
+---
+title: "Keep two independent positions in one image series · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two views of a recording keep independent positions?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - purrr
+---
+
+## Can two views of a recording keep independent positions?
+
+Open one artificial image series and give two viewing positions access to it. Move one position at a time according to the supplied schedule. At each step record the slots of both positions and their separation. This models a viewer where one panel is held as a reference while another follows a changing observation.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with purrr. Start with the supplied R script in an empty working directory. Find the call to hv_playhead and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Step column.
+
+The script constructs a short array or opens the artificial sequence supplied with the package. The CSV keeps the timing information, selection schedule or frame summaries needed for the numerical comparison. Use the original frame keys when moving between displays. A row in a filtered table can have a different position from the source record it describes.
+
+## Read the comparison
+
+The first position moves from slot two to six while the second stays at one. Later the second moves to eight and the first stays at six. The final pair is eleven and four, seven slots apart. These are differences in position. The elapsed time between views requires the frame clock if acquisition is irregular.
+
+First ranges from 2 to 11. Moves ranges from 1 to 6. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum the revision counters after each single move. Their total should match the number of completed requests in this experiment. Also verify the unchanged position during the first two requests. The example closes the shared reader only after both views have finished using it.
+
+## Try a change
+
+Replace the second position with another reference to the first object. Repeat the moves and inspect the separation. The observed difference between two independently created objects and two names for one mutable object is important in applications where several controls share a reader.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-playhead/comparison.png" alt="First, Second, Distance, Moves by Step. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Distance, Moves by Step"><thead><tr><th scope="col">Step</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Distance</th><th scope="col">Moves</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2</td><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>6</td><td>1</td><td>5</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>6</td><td>8</td><td>2</td><td>3</td></tr>
+<tr><th scope="row">4</th><td>11</td><td>8</td><td>3</td><td>4</td></tr>
+<tr><th scope="row">5</th><td>11</td><td>12</td><td>1</td><td>5</td></tr>
+<tr><th scope="row">6</th><td>11</td><td>4</td><td>7</td><td>6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-playhead/example.R" download="hypervideor-hv-playhead-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-playhead/observations.csv" download="hypervideor-hv-playhead-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-playhead/comparison.csv" download="hypervideor-hv-playhead-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-playhead/comparison.png" download="hypervideor-hv-playhead-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4345)
+h <- hypervideoR::hv_open(hypervideoR::hv_example())
+a <- hypervideoR::hv_playhead(h)
+b <- hypervideoR::hv_playhead(h)
+dat <- data.frame(Step = 1:6, Move = c("A", "A", "B", "A", "B", "B"), Slot = c(2, 6, 8, 11, 12, 4))
+tab <- purrr::map_dfr(dat$Step, function(i) {
+  chosen <- if (dat$Move[i] == "A") a else b
+  hypervideoR::hv_seek(chosen, dat$Slot[i])
+  data.frame(Step = i, First = a$slot, Second = b$slot, Distance = abs(a$slot - b$slot),
+             Moves = a$revision + b$revision)
+})
+hypervideoR::hv_close(h)
+stopifnot(all(tab$Moves == tab$Step), all(tab$Second[1:2] == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read a frame manifest without copying the image array](hypervideor-hv-manifest.qmd)
+- [Check that a named frame and its index retrieve the same pixel](hypervideor-hv-seek.qmd)
+- [Prepare an interactive viewer with fixed intensity limits](hypervideor-hv-viewer.qmd)
+- [Stop a frame traversal at a reproducible condition](hypervideor-hv-walk.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

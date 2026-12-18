@@ -1,0 +1,127 @@
+---
+title: "Time above a threshold on an irregular grid · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much contact time is supported by an irregular series of frames?"
+categories:
+  - Research Tools in R
+  - pressR
+  - data.table
+---
+
+## How much contact time is supported by an irregular series of frames?
+
+A frame reports the state at a point in time. To turn point observations into a duration we need a convention for the intervals between them. The calculation counts an interval only when at least one sensor exceeds the cut at both endpoints. The active sensor can change between the two frames.
+
+## Set up the calculation
+
+The calculation uses pressR with data.table. Start with the supplied R script in an empty working directory. Find the call to pr_calc_contact_time and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 9 rows, identified by the Cut column.
+
+A cumulative sum can be checked locally by taking first differences. Each increment should match the contribution of the corresponding time interval. If the total disagrees with a reference, locate the first interval with a nonzero discrepancy and inspect the two endpoint values. Keep the time column at full precision. Rounded times can turn two nearby observations into an apparent duplicate and make a valid interval disappear from the reconstructed series.
+
+## Read the comparison
+
+At the highest cut a single frame remains active. A sum of intervals ending in an active frame gives a positive duration, while the two-endpoint convention gives zero. The difference is particularly visible with uneven sampling. Counting frames and multiplying by a nominal period would introduce yet another convention.
+
+Contact ranges from 0 to 1.05. Frames ranges from 1 to 8. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent calculation shifts the logical state by one row. An interval is retained when both states are true. A zero is prepended to the vector of durations so that each width is aligned with its right endpoint. A duplicated or reversed timestamp would break the meaning of this sum and should be investigated before aggregation.
+
+## Try a change
+
+Draw the intervals above the data table and mark those on which the rule changes at one endpoint. Compare the reported contact time with an estimate obtained by linearly interpolating the threshold crossings. State what assumption each rule makes between observations.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-contact-time/comparison.png" alt="Contact, RightEnd, Frames by Cut. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Contact, RightEnd, Frames by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">Contact</th><th scope="col">RightEnd</th><th scope="col">Frames</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1.05</td><td>1.25</td><td>8</td></tr>
+<tr><th scope="row">1</th><td>1.05</td><td>1.25</td><td>8</td></tr>
+<tr><th scope="row">2</th><td>0.95</td><td>1.15</td><td>7</td></tr>
+<tr><th scope="row">3</th><td>0.75</td><td>1.05</td><td>6</td></tr>
+<tr><th scope="row">4</th><td>0.4</td><td>0.75</td><td>4</td></tr>
+<tr><th scope="row">5</th><td>0.4</td><td>0.6</td><td>3</td></tr>
+<tr><th scope="row">6</th><td>0.4</td><td>0.6</td><td>3</td></tr>
+<tr><th scope="row">7</th><td>0.3</td><td>0.4</td><td>2</td></tr>
+<tr><th scope="row">8</th><td>0</td><td>0.1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-contact-time/example.R" download="pressr-pr-calc-contact-time-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-contact-time/observations.csv" download="pressr-pr-calc-contact-time-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-contact-time/comparison.csv" download="pressr-pr-calc-contact-time-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-contact-time/comparison.png" download="pressr-pr-calc-contact-time-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4537)
+dat <- data.frame(t=c(0,.1,.3,.45,.6,.7,.9,1,1.3,1.4),
+                  a=c(0,2,4,5,0,3,7,9,8,2),b=c(0,4,0,3,0,2,1,0,1,0))
+lay <- pressR::pr_layout_from_index_map(matrix(1:2,1))
+trial <- pressR::pr_trial(as.matrix(dat[,2:3]),dat$t,lay)
+tab <- purrr::map_dfr(0:8,function(cut) {
+  up <- pmax(dat$a,dat$b)>cut
+  both <- up & data.table::shift(up,fill=FALSE)
+  durations <- c(0,diff(dat$t))
+  actual <- pressR::pr_calc_contact_time(trial,cut)
+  stopifnot(abs(sum(durations[both])-actual)<1e-8)
+  data.frame(Cut=cut,Contact=actual,RightEnd=sum(durations[up]),Frames=sum(up))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Numerical impulse from an uneven force trace](pressr-pr-calc-impulse.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [data.table documentation and references](https://cran.r-project.org/package=data.table)

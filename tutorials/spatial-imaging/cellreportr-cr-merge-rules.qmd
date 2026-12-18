@@ -1,0 +1,127 @@
+---
+title: "Distinguish repeated files from separately labelled runs · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When should a repeated filename enter a merge review?"
+categories:
+  - Spatial Image Analysis
+  - cellreportR
+  - dplyr
+---
+
+## When should a repeated filename enter a merge review?
+
+Repeated exports sometimes have a suffix attached by a file manager. A suffix alone says little about whether two files describe the same experimental unit. Build a small inventory with three base names, two numeric suffixes and an explicit marker for the sources where merging is allowed. Inspect the rule before using it on a directory.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_merge_rules and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 9 rows, identified by the Name column.
+
+Build a compact correspondence table with the original text, its interpreted value and the rule that produced it. Test a valid value, a near match and an unexpected spelling. The examples deliberately use small invented labels. This makes it possible to list every changed entry and to check whether the procedure combines names that should have remained distinct.
+
+## Read the comparison
+
+The names ending in dot one are candidates for the first rule. Only two of the three also have the required marker in the example. Names ending in dot two are placed in the separate group. The resulting eligibility column is a preview of the stated conditions. The script leaves every source entry intact.
+
+Candidate ranges from 0 to 1. Eligible ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check that no row satisfies both the candidate and separation patterns. Inspect the original base identifiers for the two eligible rows. A proposed merge still needs matching units, compatible columns and a declared policy for records present in both files.
+
+## Try a change
+
+Add a name ending in dot ten and a name containing dot one in the middle. Confirm that the end anchor prevents these from matching the first rule. Then remove the markers and compare the candidate count with the eligible count. This illustrates the difference between a text pattern and a documented relationship.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-merge-rules/comparison.png" alt="Candidate, Separate, Eligible by Name. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Candidate, Separate, Eligible by Name"><thead><tr><th scope="col">Name</th><th scope="col">Candidate</th><th scope="col">Separate</th><th scope="col">Eligible</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">B</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">C</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">A.1</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">B.1</th><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">C.1</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">A.2</th><td>0</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">B.2</th><td>0</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">C.2</th><td>0</td><td>1</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-merge-rules/example.R" download="cellreportr-cr-merge-rules-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-merge-rules/observations.csv" download="cellreportr-cr-merge-rules-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-merge-rules/comparison.csv" download="cellreportr-cr-merge-rules-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-merge-rules/comparison.png" download="cellreportr-cr-merge-rules-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4092)
+dat <- expand.grid(Source = c("A", "B", "C"), Suffix = c("", ".1", ".2"),
+                   stringsAsFactors = FALSE)
+dat$File <- paste0(dat$Source, dat$Suffix)
+dat$Marked <- dat$Source %in% c("A", "C")
+rules <- cellreportR::cr_merge_rules()
+tab <- dplyr::transmute(dat, Name = File,
+                        Candidate = as.integer(grepl(rules$merge_suffix, File)),
+                        Separate = as.integer(grepl(rules$keep_separate, File)),
+                        Eligible = as.integer(Marked & Candidate == 1 & Separate == 0))
+stopifnot(!any(tab$Candidate & tab$Separate), sum(tab$Eligible) == 2)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Recover experimental keys from a folder hierarchy](cellreportr-cr-parse-paths.qmd)
+- [Detect collisions when standardising measurement names](cellspecr-cs-marker-map.qmd)
+- [Test the vocabulary used for record matching](../research-tools/scimapr-sm-match-types.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

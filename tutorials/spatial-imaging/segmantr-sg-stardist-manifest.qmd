@@ -1,0 +1,127 @@
+---
+title: "Detect which file changes alter a model manifest · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two model files with the same length have different contents?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## Can two model files with the same length have different contents?
+
+A file list records the name and number of bytes of an object. Those fields alone cannot tell whether one byte changed. This experiment writes a tiny placeholder with a fixed name and changes only its length or its last byte. The files are arbitrary byte sequences with a teaching suffix. They are never loaded as trained models.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_stardist_manifest and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 5 rows, identified by the Edition column.
+
+A revision label names a particular choice of model files. A manifest records how those files can be distinguished from another version. Keep track of which of these identifiers is held constant in the exercise. Neither example requires model weights. The only quantities compared here are properties of a teaching file or of a deliberately constructed series of scores.
+
+## Read the comparison
+
+Editions one and two contain identical bytes and receive the same content group. The third edition still has 32 bytes but belongs to another group. Extending the file to 48 bytes and then changing its last byte gives two more distinct groups. These group numbers are labels in order of appearance and have no distance interpretation.
+
+Length ranges from 32 to 48. SameAsFirst ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The file entry produced by the manifest must agree with a separate digest calculation over exactly the same bytes. This check covers the inventory only. A matching digest tells you nothing about whether an actual model will load, accept an image or produce a useful result.
+
+## Try a change
+
+Change the file name while leaving the contents unchanged. Compare the digest of the bytes with the digest of the entire manifest. A record that also describes a name or representation can change even when the file contents are identical. Decide which equality is relevant to your comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-stardist-manifest/comparison.png" alt="Length, ContentGroup, SameAsFirst by Edition. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Length, ContentGroup, SameAsFirst by Edition"><thead><tr><th scope="col">Edition</th><th scope="col">Length</th><th scope="col">ContentGroup</th><th scope="col">SameAsFirst</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>32</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>32</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>32</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>48</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>48</td><td>4</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-stardist-manifest/example.R" download="segmantr-sg-stardist-manifest-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-stardist-manifest/observations.csv" download="segmantr-sg-stardist-manifest-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-stardist-manifest/comparison.csv" download="segmantr-sg-stardist-manifest-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-stardist-manifest/comparison.png" download="segmantr-sg-stardist-manifest-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4716)
+dat <- data.frame(Edition = 1:5, Bytes = c(32, 32, 32, 48, 48),
+                  Last = c(1, 1, 2, 2, 1))
+# These tiny placeholders demonstrate file bookkeeping only.
+path <- file.path(tempdir(), "teaching.pb")
+checks <- purrr::map2(dat$Bytes, dat$Last, function(n, value) {
+  writeBin(as.raw(c(rep(0, n - 1), value)), path)
+  manifest <- segmantR::sg_stardist_manifest(path, n_channels_in = 1L)
+  list(record = manifest, hash = digest::digest(file = path, algo = "sha256"))
+})
+hashes <- purrr::map_chr(checks, "hash")
+recorded <- purrr::map_chr(checks, function(z) z$record$files[[1]]$sha256)
+stopifnot(identical(hashes, recorded))
+tab <- data.frame(Edition = dat$Edition, Length = dat$Bytes,
+                  ContentGroup = match(recorded, unique(recorded)),
+                  SameAsFirst = as.integer(hashes == hashes[1]))
+stopifnot(length(unique(hashes)) == 4)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish a fixed model revision from a changing label (simulation)](../spectral-imaging/hypermodr-hm-resolve-checkpoint.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

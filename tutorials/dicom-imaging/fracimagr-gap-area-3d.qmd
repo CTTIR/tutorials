@@ -1,0 +1,122 @@
+---
+title: "Measure a gap on a projected grid · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What is the denominator of a gap fraction on a surface map?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - purrr
+---
+
+## What is the denominator of a gap fraction on a surface map?
+
+Start with a synthetic three-dimensional label volume from the package examples. Project the labelled support onto a grid, close small interruptions and count the newly covered cells. The calculation measures a footprint in the projection plane. A curved three-dimensional surface can have a substantially larger area than that footprint.
+
+## Set up the calculation
+
+The calculation uses fracimagR with purrr. Start with the supplied R script in an empty working directory. Find the call to gap_area_3d and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 68,928 records. The results table has 5 rows, identified by the Radius column.
+
+An intensity threshold selects a set of grid cells. A geometric measurement converts that selection into lengths, areas or volumes. Keep the coordinate directions and the spacing along each direction with the data. A projected footprint, a sum of planar areas and a volume are different quantities even when they start from the same labelled array. The examples use artificial images and explicit units.
+
+## Read the comparison
+
+The five closing radii produce a gap of 76 square millimetres in this run. The reconstructed footprint occupies 2,396 square millimetres. A constant fraction across this narrow range describes the geometry of the chosen example. Other interruptions may connect only when the closing radius crosses a particular size.
+
+Gap remains at 76. Rebuilt remains at 0.03172. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For this calculation the script explicitly supplies unit voxel spacing and a one-millimetre projection grid. Count the returned gap coordinates and multiply by the square of the grid spacing. Divide by the closed footprint, which already includes the gap, to check the reported fraction.
+
+## Try a change
+
+Hold the closing radius fixed and halve the grid spacing. Every grid square now contributes a quarter of its previous area. Compare the scaled result with the original and examine the cells near a boundary. A change in the raw number of squares alone says little about physical area.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-gap-area-3d/comparison.png" alt="Gap, Footprint, Ratio, Rebuilt by Radius. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Gap, Footprint, Ratio, Rebuilt by Radius"><thead><tr><th scope="col">Radius</th><th scope="col">Gap</th><th scope="col">Footprint</th><th scope="col">Ratio</th><th scope="col">Rebuilt</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>76</td><td>2396</td><td>0.03171953</td><td>0.03171953</td></tr>
+<tr><th scope="row">2</th><td>76</td><td>2396</td><td>0.03171953</td><td>0.03171953</td></tr>
+<tr><th scope="row">3</th><td>76</td><td>2396</td><td>0.03171953</td><td>0.03171953</td></tr>
+<tr><th scope="row">4</th><td>76</td><td>2396</td><td>0.03171953</td><td>0.03171953</td></tr>
+<tr><th scope="row">5</th><td>76</td><td>2396</td><td>0.03171953</td><td>0.03171953</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-gap-area-3d/example.R" download="fracimagr-gap-area-3d-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-gap-area-3d/observations.csv" download="fracimagr-gap-area-3d-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-gap-area-3d/comparison.csv" download="fracimagr-gap-area-3d-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-gap-area-3d/comparison.png" download="fracimagr-gap-area-3d-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4156)
+m <- as.array(RNifti::readNifti(fracimagR::frx_example("articular", "mask")))
+voxels <- which(m > 0, arr.ind = TRUE)
+dat <- data.frame(voxels, Label = m[voxels])
+tab <- purrr::map_dfr(c(1, 2, 3, 4, 5), function(r) {
+  a <- fracimagR::gap_area_3d(m, pixdim = c(1, 1, 1), cell_mm = 1, close_mm = r)
+  count <- nrow(attr(a, "cells"))
+  stopifnot(a$gap_area_mm2 == count)
+  data.frame(Radius = r, Gap = a$gap_area_mm2, Footprint = a$surface_area_mm2,
+             Ratio = a$gap_fraction, Rebuilt = count / a$surface_area_mm2)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Threshold an image volume without changing its geometry](fracimagr-bone-mask-hu.qmd)
+- [Distinguish pixel centres from region boundaries](sonographr-ultrasound-regions.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

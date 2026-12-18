@@ -1,0 +1,124 @@
+---
+title: "Labelling time series at the observed endpoint · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does the last label tell the same story as a fitted slope?"
+categories:
+  - "Data Visualisation"
+  - infereportR
+  - ggplot2
+---
+
+## Does the last label tell the same story as a fitted slope?
+
+Each arm contributes five measurements. Direct labels connect the series to names at their rightmost observations. The horizontal axis extends one extra step so the labels have space. The table separately estimates an ordinary least squares slope from all five observations within each arm.
+
+![Labelling time series at the observed endpoint](../../examples/infereportr-geom-endlabel/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `infereportR::geom_endlabel()` to follow the example. The first minimum of Last is 2.1 at arm C. The maximum is 4 at arm A.
+
+Choose **Explore relationships** and put Last on the horizontal axis and Slope on the vertical axis. Follow the row slider from A to C. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Perturb the middle observation at time three. With equally spaced times its deviation from the mean time is zero, so it has no leverage on the fitted slope through the centred cross product. It can still change the fitted intercept and residual variance. Drop the final observation from one arm as a second check. Its label should then refer to an earlier time, making an endpoint comparison conditional on different follow-up.
+
+## Check the mapping on paper
+
+A useful export test is to cover the legend and ask a reader to recover the two values needed for a comparison. Check that the labels still refer to the correct marks at narrow widths. If the task requires precision, keep the table alongside the graphic. Redrawing the panel in greyscale reveals comparisons that depend entirely on hue. A redundant label or line style can make the same figure usable in print.
+
+## Reproduce the result in R
+
+The accompanying extract contains 15 rows with the following fields in file order — `time`, `arm`, `score`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore geom_endlabel() with infereportR">
+<h3>Explore geom_endlabel() with infereportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-geom-endlabel/comparison.png" alt="First, Last, Slope by arm. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Last, Slope by arm"><thead><tr><th scope="col">arm</th><th scope="col">First</th><th scope="col">Last</th><th scope="col">Slope</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1</td><td>4</td><td>0.75</td></tr>
+<tr><th scope="row">B</th><td>2</td><td>3.2</td><td>0.31</td></tr>
+<tr><th scope="row">C</th><td>3</td><td>2.1</td><td>-0.25</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-geom-endlabel/example.R" download="infereportr-geom-endlabel-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-geom-endlabel/observations.csv" download="infereportr-geom-endlabel-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infereportr-geom-endlabel/comparison.csv" download="infereportr-geom-endlabel-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-geom-endlabel/comparison.png" download="infereportr-geom-endlabel-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infereportR)
+set.seed(2026)
+library(ggplot2)
+dat <- data.frame(time = rep(1:5,3), arm = rep(c("A","B","C"), each = 5),
+  score = c(1,2,3,3.5,4,2,2.4,2.6,3.1,3.2,3,2.9,2.7,2.2,2.1))
+tab <- as.data.frame(dplyr::summarise(dplyr::group_by(dat, arm),
+  First = score[which.min(time)], Last = score[which.max(time)],
+  Slope = unname(coef(lm(score ~ time))[2])))
+view <- ggplot(dat, aes(time, score, group = arm, colour = arm)) +
+  geom_line() + geom_endlabel(aes(label = arm)) +
+  scale_x_continuous(limits = c(1,6)) + theme_minimal()
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare the slope through the two endpoints with the slope fitted to all five times. Four time intervals separate the first and last observations.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs((x$Last-x$First)/4-x$Slope))
+```
+
+The result from the supplied file is **0.025**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Separating change from rank in a slopegraph](../visualisation/infereportr-figure-slopegraph.qmd)
+- [Drawing axes only over the observed range](../visualisation/infereportr-geom-rangeframe.qmd)
+- [infereportR in the package guide](../../methods.qmd#infereportr) · [source for the example version](https://github.com/CTTIR/infereportR/tree/1cbd0ceed08541f2e06252801841442dc4762ed7) · [R package versions](../../examples/packages.csv)

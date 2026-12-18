@@ -1,0 +1,121 @@
+---
+title: "Matching the direction of two Boschloo implementations"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can identical counts yield opposite one-sided conclusions in two packages?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - exact2x2
+  - purrr
+---
+
+## The question
+
+Why can identical counts yield opposite one-sided conclusions in two packages?
+
+One implementation frames the directional comparison as group one relative to group two. The other expresses it as group two relative to group one. The same statement, that the first probability is lower, therefore uses less in infercalcR and greater in exact2x2. Preserve the observed counts in the same order while translating that convention.
+
+## Setting up the calculation
+
+The infercalcR function `boschloo_test()` supplies the starting point. With one success among five and five among seven the matched calculations give about 0.05354 and 0.05353. Retaining the same word for the alternative in both calls would produce about 0.957 from the second implementation. The direction check is much more consequential than the small numerical difference between optimisers.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+There are 5 settings in the comparison. At First 2 the calculation gives P 0.17705, Check 0.17704, Fisher 0.31061. Across the full grid the largest absolute difference between P and Check is 4.7173e-05. The comparison uses the unrounded numbers in the script.
+
+Compare the two results before rounding using a tolerance appropriate to this small example. For a value close to a decision threshold, examine optimisation bounds and settings separately. The Fisher column gives the conditional ordering probability, which can differ even after all directions are aligned.
+
+## A check to try
+
+An additional test uses the same event fractions with both groups interchanged. Compare the original result with a calculation that exchanges both denominators, both numerators and the tail. This catches a common transcription mistake where the counts move but their denominators stay in the original columns.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_test with infercalcR">
+<h3>Explore boschloo_test with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-test/comparison.png" alt="P, Check, Fisher by First. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="P, Check, Fisher by First"><thead><tr><th scope="col">First</th><th scope="col">P</th><th scope="col">Check</th><th scope="col">Fisher</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.008488992</td><td>0.008488426</td><td>0.02651515</td></tr>
+<tr><th scope="row">1</th><td>0.05354478</td><td>0.05353046</td><td>0.1212121</td></tr>
+<tr><th scope="row">2</th><td>0.17705</td><td>0.177036</td><td>0.3106061</td></tr>
+<tr><th scope="row">3</th><td>0.3954638</td><td>0.3954167</td><td>0.5757576</td></tr>
+<tr><th scope="row">4</th><td>0.662889</td><td>0.6628432</td><td>0.8409091</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-test/example.R" download="infercalcr-boschloo-test-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-test/observations.csv" download="infercalcr-boschloo-test-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-boschloo-test/comparison.csv" download="infercalcr-boschloo-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-test/comparison.png" download="infercalcr-boschloo-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(a = 0:4, n1 = 5, b = 5, n2 = 7)
+tab <- purrr::map_dfr(dat$a, function(i) {
+  r <- boschloo_test(i,5,5,7,variant = "less")
+  alt <- exact2x2::boschloo(i,5,5,7,# Compare group two against group one.
+                              alternative = "greater")
+  data.frame(First = i, P = r$p_value, Check = alt$p.value,
+             Fisher = r$fisher_p_value)
+})
+stopifnot(max(abs(tab$P - tab$Check)) < 1e-4)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reporting a signed difference beside an exact test](infercalcr-boschloo-inference.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [exact2x2 package documentation](https://cran.r-project.org/package=exact2x2)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

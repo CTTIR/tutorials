@@ -1,0 +1,123 @@
+---
+title: "Inspect the time assumptions of sequence models · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which assumptions are shared by different sequence model specifications?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - purrr
+---
+
+## Which assumptions are shared by different sequence model specifications?
+
+Create seven model specifications for the same temporal task. The supplied set ranges from a framewise calculation to recurrent and attention-based families. The calls construct descriptions of intended calculations. They do not train models. The exercise inspects the temporal direction and initialisation recorded by the constructor.
+
+## Set up the calculation
+
+The calculation uses hypermodR with purrr. Start with the supplied R script in an empty working directory. Find the call to hm_temporal_model and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 7 records. The results table has 7 rows, identified by the Family column.
+
+A plan can be checked before computing predictions. Retain the specified model family, the grouping unit, the available information at prediction time and the intended comparison. Treat a successful construction as a record of what was requested. Actual measurements of speed, accuracy or uncertainty would require a separate execution with suitable data and validation.
+
+## Read the comparison
+
+Every row indicates a causal time direction and no pretraining. Matched confirms that the intended family appears in the returned model identifier. The common flags make comparisons easier to specify. They say nothing about predictive quality, runtime or whether a particular backend is available.
+
+Causal remains at 1. Matched remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the returned parameter fields independently of the input names. The term causal here refers to access to past and current sequence positions. It does not imply identification of a treatment effect. Inspect preprocessing separately, because a transform estimated from an entire sequence can introduce information from future positions.
+
+## Try a change
+
+Write down which information should be available at a chosen prediction time. Construct two sequences with identical histories and different future values. A later test of a fitted implementation should confirm that the output at the chosen time is unchanged between those two sequences.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-temporal-model/comparison.png" alt="Causal, Pretrained, Matched by Family. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Causal, Pretrained, Matched by Family"><thead><tr><th scope="col">Family</th><th scope="col">Causal</th><th scope="col">Pretrained</th><th scope="col">Matched</th></tr></thead><tbody>
+<tr><th scope="row">framewise</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">timestamp_mean</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">temporal_cnn</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">lstm</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">gru</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">transformer</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">state_space</th><td>1</td><td>0</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-temporal-model/example.R" download="hypermodr-hm-temporal-model-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-temporal-model/observations.csv" download="hypermodr-hm-temporal-model-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-temporal-model/comparison.csv" download="hypermodr-hm-temporal-model-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-temporal-model/comparison.png" download="hypermodr-hm-temporal-model-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4295)
+dat <- data.frame(Family = c("framewise", "timestamp_mean", "temporal_cnn",
+                              "lstm", "gru", "transformer", "state_space"))
+task <- hypermodR::hm_task("y", "temporal", "sequence", "subject_id")
+tab <- purrr::map_dfr(dat$Family, function(name) {
+  spec <- hypermodR::hm_temporal_model(name, task)
+  data.frame(Family = name, Causal = as.integer(spec$parameters$causal),
+             Pretrained = as.integer(spec$parameters$pretrained),
+             Matched = as.integer(endsWith(spec$model_id, name)))
+})
+stopifnot(all(tab$Causal == 1), all(tab$Pretrained == 0), all(tab$Matched == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspect the roles in a spectral benchmark plan](hypermodr-hm-benchmark-protocol.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

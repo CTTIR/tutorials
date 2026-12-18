@@ -1,6 +1,7 @@
 ---
 title: Two-Proportion Test
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Comparing two independent proportions; z-test and chi-squared equivalence, with risk difference and relative risk"
 categories:
   - Inferential Statistics
@@ -48,7 +49,6 @@ Each has a standard-error formula for constructing Wald CIs; score-based and exa
 ## R Implementation
 
 ```r
-library(epitools)
 
 x1 <- 48; n1 <- 200       # treatment
 x2 <- 32; n2 <- 200       # control
@@ -59,8 +59,9 @@ prop.test(c(x1, x2), c(n1, n2), correct = FALSE)
 prop.test(c(x1, x2), c(n1, n2), correct = FALSE)$conf.int
 
 # Relative risk and odds ratio
-riskratio(c(n2 - x2, n1 - x1, x2, x1), rev = "both")$measure
-oddsratio(c(n2 - x2, n1 - x1, x2, x1), rev = "both")$measure
+c(risk_ratio = (x1/n1) / (x2/n2),
+  odds_ratio = (x1/(n1-x1)) / (x2/(n2-x2)))
+
 
 # Fisher's exact test (small-cell alternative)
 fisher.test(matrix(c(x1, n1 - x1, x2, n2 - x2), nrow = 2, byrow = TRUE))
@@ -68,22 +69,102 @@ fisher.test(matrix(c(x1, n1 - x1, x2, n2 - x2), nrow = 2, byrow = TRUE))
 
 ## Output & Results
 
-```
-     2-sample test for equality of proportions without continuity correction
-X-squared = 3.66, df = 1, p-value = 0.0557
-95% CI for (p1 - p2): (-0.0014, 0.1614)
-sample estimates: prop 1 = 0.24, prop 2 = 0.16
-
-           estimate lower    upper
-Exposed        1.50 0.994     2.265
-              (relative risk 1.50)
-```
-
-Treatment success rate 24 %, control 16 %. Risk difference 8 % (95 % CI -0.1 % to 16.1 %); p = 0.056 (borderline). Relative risk 1.50 (95 % CI 0.99 to 2.27).
+The observed proportions are 0.24 and 0.16. The uncorrected score test gives a chi-squared statistic of 4 and p = 0.0455. The estimated difference is 0.08 with a 95 percent interval from about 0.002 to 0.158. The risk ratio is 1.50 and the sample odds ratio is 1.66.
 
 ## Interpretation
 
-Report counts, proportions, the effect-size estimate with its CI, and the test statistic. "In the treatment arm, 48/200 (24.0 %) experienced the event, compared to 32/200 (16.0 %) in control (risk difference 8.0 %, 95 % CI -0.1 % to 16.1 %; $\chi^2(1) = 3.66$, p = 0.056)."
+Fisher’s exact test gives p = 0.0604. The difference in decisions at five percent reflects the choice of reference distribution. Define the primary procedure in advance, show both event counts and avoid selecting whichever result meets a threshold.
+
+Translate the difference into a common denominator. A change from 8 to 12 percent is four more positive outcomes per hundred observations and a relative increase of 50 percent. Pair the absolute difference with its interval and label which group was subtracted. This prevents a reversal when the row order changes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/two-proportion-test/comparison.png" alt="Count, Share by Cell. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by Cell"><thead><tr><th scope="col">Cell</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">Group1/Event</th><td>30</td><td>0.15</td></tr>
+<tr><th scope="row">Group2/Event</th><td>45</td><td>0.225</td></tr>
+<tr><th scope="row">Group1/Non_event</th><td>70</td><td>0.35</td></tr>
+<tr><th scope="row">Group2/Non_event</th><td>55</td><td>0.275</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/two-proportion-test/example.R" download="two-proportion-test-example.R" class="no-external-icon">R script</a><a href="../../examples/two-proportion-test/observations.csv" download="two-proportion-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/two-proportion-test/comparison.csv" download="two-proportion-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/two-proportion-test/comparison.png" download="two-proportion-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "prop_two_independent_pearson_chisq"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(counts = structure(c(30, 45, 70, 55), dim = c(2L, 2L), dimnames = list(
+    c("Group1", "Group2"), c("Event", "Non_event"))))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+counts <- inputs[[1]]
+dat <- as.data.frame(as.table(counts))
+tab <- data.frame(Cell = paste(dat[[1]], dat[[2]], sep = "/"),
+                  Count = dat$Freq, Share = dat$Freq / sum(dat$Freq))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(prop.test(inputs$counts, correct = FALSE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

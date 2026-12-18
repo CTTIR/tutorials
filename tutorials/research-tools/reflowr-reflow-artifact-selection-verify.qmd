@@ -1,0 +1,131 @@
+---
+title: "Check which saved result belongs to a changed input · reflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a selected output still correspond to the current input?"
+categories:
+  - Research Tools in R
+  - reflowR
+  - purrr
+---
+
+## Does a selected output still correspond to the current input?
+
+A saved result can exist long after the input that produced it has changed. This Linux example sets up a small local plan with one stage. It writes two supplied values to a text file and consults a temporary directory of recorded runs. The first two inputs agree and the third supplies a new pair of numbers. No project files are required.
+
+## Set up the calculation
+
+The calculation uses reflowR with purrr. Start with the supplied R script in an empty working directory. Find the call to reflow_artifact_selection_verify and inspect the object passed to it before running the remaining lines. The input file contains 3 records. The results table has 3 rows, identified by the Step column.
+
+Save intermediate results in a separate temporary directory and give the input table a small deliberate change. Compare identifiers and inspect the actual values after the change. A repeated calculation should be compared with the relevant input version, especially when an older output has the same number of rows. These examples create all their working files during the R session.
+
+## Read the comparison
+
+The first two selections both contain two entries adding to twenty five. The last contains two entries adding to thirty. Counting lines alone would miss the change. The script asks the package to verify the selected result against the current plan before reading the values from the returned directory. This check can take longer than the small calculation itself.
+
+Items remains at 2. Direct ranges from 25 to 30. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Calculate the expected total from the two input columns and compare it with the sum read from each selected output. The example uses a temporary directory and enables the package file cache for one fixed installation. Restart the R session after changing installed dependencies so the next run examines the new environment.
+
+## Try a change
+
+Change the third pair to two different numbers that also add to twenty five. Add an element by element comparison with the saved lines. The sum now stays constant despite a changed input. Inspect the selected output paths within this single run to see when the plan reused an existing result.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/reflowr-reflow-artifact-selection-verify/comparison.png" alt="Items, Saved, Direct by Step. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Items, Saved, Direct by Step"><thead><tr><th scope="col">Step</th><th scope="col">Items</th><th scope="col">Saved</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2</td><td>25</td><td>25</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>25</td><td>25</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>30</td><td>30</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/reflowr-reflow-artifact-selection-verify/example.R" download="reflowr-reflow-artifact-selection-verify-example.R" class="no-external-icon">R script</a><a href="../../examples/reflowr-reflow-artifact-selection-verify/observations.csv" download="reflowr-reflow-artifact-selection-verify-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/reflowr-reflow-artifact-selection-verify/comparison.csv" download="reflowr-reflow-artifact-selection-verify-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/reflowr-reflow-artifact-selection-verify/comparison.png" download="reflowr-reflow-artifact-selection-verify-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4601)
+options(reflowR.package_hash_cache = TRUE)
+root <- tempfile("demo-", normalizePath(tempdir()))
+dir.create(root)
+file <- file.path(root, "values.rds")
+registry <- file.path(root, "results")
+dat <- data.frame(Step = 1:3, First = c(17, 17, 21), Second = c(8, 8, 9))
+make_plan <- function() reflowR::reflow_artifact_plan(
+  reflowR::reflow_artifact_stage("summary", "base", "writeLines",
+     list(text = reflowR::reflow_imaging_input(file, read = TRUE)),
+     outputs = list(con = list(path = "values.txt", type = "file")),
+     inventory = c(values = "values.txt")))
+run_step <- function(i) {
+  saveRDS(as.character(unlist(dat[i, 2:3])), file)
+  p <- reflowR::reflow_artifact_select(make_plan(), registry, initialize = i == 1)
+  checked <- reflowR::reflow_artifact_selection_verify(p, make_plan())
+  folder <- checked$nodes$summary$descriptor$bundle
+  values <- as.numeric(readLines(file.path(folder, "values.txt")))
+  data.frame(Step = i, Items = length(values), Saved = sum(values),
+             Direct = dat$First[i] + dat$Second[i])
+}
+tab <- purrr::map_dfr(dat$Step, run_step)
+stopifnot(all(tab$Saved == tab$Direct))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Detect changes to a saved design table](../spatial-imaging/pressr-pr-lock-table.qmd)
+- [reflowR example and implementation](https://github.com/CTTIR/reflowR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

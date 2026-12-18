@@ -1,0 +1,127 @@
+---
+title: "Recover a spectral subspace with two PCA implementations · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we check a principal component analysis when axes can reverse direction?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - matrixStats
+---
+
+## How can we check a principal component analysis when axes can reverse direction?
+
+The simulation combines two peaks with varying amplitudes and a small amount of independent noise. Every row is a spectrum measured at identical wavelengths. The package and the reference decomposition centre each wavelength without rescaling its variance, so both operate on the same covariance structure.
+
+## Set up the calculation
+
+The calculation uses libscanR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to ls_pca and inspect the object passed to it before running the remaining lines. The input file contains 18 records. The results table has 6 rows, identified by the Component column.
+
+The wavelength vector is shared across all spectra in this exercise. Before combining scans from different sources, check the measurement units, channel order and spacing. Two tables with the same number of columns may cover different physical bands. A good diagnostic overlays several curves against their wavelength coordinates and marks the channels used by the calculation. Any interpolation to a common grid should be documented alongside the original grid.
+
+## Read the comparison
+
+The variance of each score column should equal the corresponding squared standard deviation from the reference decomposition. This comparison tolerates a change of sign in either score vector. The first direction accounts for roughly 79 per cent of the total variance. The denominator for the cumulative fraction includes the omitted directions.
+
+Variance ranges from 0.00010461 to 0.053542. Cumulative ranges from 0.78829 to 0.99115. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The second computation takes an ordinary principal component decomposition and compares the variances of the first six score columns. The two routines can share numerical algorithms. To test the geometry independently, reconstruct the centred spectra from the retained scores and loadings and compare the squared residual with the discarded variance.
+
+## Try a change
+
+Switch on unit-variance scaling in both calculations. Inspect wavelengths far from either peak, where the original variation is mostly noise. Explain why standardisation can give those wavelengths more influence. When two eigenvalues are almost equal, compare the subspace spanned by both directions.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-pca/comparison.png" alt="Variance, Reference, Cumulative by Component. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Variance, Reference, Cumulative by Component"><thead><tr><th scope="col">Component</th><th scope="col">Variance</th><th scope="col">Reference</th><th scope="col">Cumulative</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.05354239</td><td>0.05354239</td><td>0.7882919</td></tr>
+<tr><th scope="row">2</th><td>0.01324992</td><td>0.01324992</td><td>0.9833674</td></tr>
+<tr><th scope="row">3</th><td>0.0001627486</td><td>0.0001627486</td><td>0.9857635</td></tr>
+<tr><th scope="row">4</th><td>0.0001366187</td><td>0.0001366187</td><td>0.9877749</td></tr>
+<tr><th scope="row">5</th><td>0.000124363</td><td>0.000124363</td><td>0.9896059</td></tr>
+<tr><th scope="row">6</th><td>0.000104613</td><td>0.000104613</td><td>0.9911461</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-pca/example.R" download="libscanr-ls-pca-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-pca/observations.csv" download="libscanr-ls-pca-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-pca/comparison.csv" download="libscanr-ls-pca-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-pca/comparison.png" download="libscanr-ls-pca-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4446)
+wave <- seq(410,450,by=1)
+x <- outer(seq(1,2,length.out=18),dnorm(wave,420,2))+
+     outer(sin(1:18)+1,dnorm(wave,441,3))+
+     matrix(runif(18*length(wave),0,.02),18)
+dat <- data.frame(id=paste0("s",1:18),x)
+specs <- lapply(1:18,function(i)
+  libscanR::ls_spectrum(wave,x[i,],metadata=list(sample_id=dat$id[i])))
+dataset <- libscanR::ls_dataset(specs)
+fit <- libscanR::ls_pca(dataset,n_components=6,scale=FALSE)
+ref <- stats::prcomp(x,scale.=FALSE)
+v <- matrixStats::colVars(fit$scores)
+stopifnot(max(abs(v-ref$sdev[1:6]^2))<1e-7)
+tab <- data.frame(Component=1:6,Variance=v,Reference=ref$sdev[1:6]^2,
+                  Cumulative=cumsum(v)/sum(ref$sdev^2))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [How the integration window changes a spectral peak area](libscanr-ls-peak-area.qmd)
+- [A silhouette comparison for clusters of spectra](libscanr-ls-cluster.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

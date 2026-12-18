@@ -1,0 +1,122 @@
+---
+title: "Sparklines and the danger of a missing time point · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a compact trend line hide an important gap in time?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## How can a compact trend line hide an important gap in time?
+
+Four series are measured on the same twelve planned occasions. Series C omits times five through eight. Connecting successive available records draws one long segment across the gap. A large difference between its endpoints can be mistaken for an abrupt change in the signal.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to figure_sparklines and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 44 records. The results table has 4 rows, identified by the Series column.
+
+A visual check should include the encoded data and the final appearance. Ask a reader to identify a particular observation, state its group and describe the relevant comparison. Record any hesitation and inspect the corresponding legend, scale and label. Repeat once in a reduced format or in monochrome. A successful numerical check on a built plot can establish that a layer exists while leaving unanswered whether a reader can use it accurately.
+
+## Read the comparison
+
+The largest step in series C exceeds sixteen units but spans five time units. The steepest change per time unit is much smaller. Comparing the Jump and Rate columns separates absolute movement from speed. Both depend on the observations present and leave the intermediate trajectory unknown.
+
+Rows ranges from 8 to 12. MaxRate ranges from 1.9364 to 4.9364. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A difference between successive values is divided by the actual gap between their times. Sorting each series by time makes the denominator interpretable. One repeated time would produce a zero denominator. In that case establish whether the records are technical repeats or distinct events before assigning an order.
+
+## Try a change
+
+Insert the missing times explicitly with unavailable readings. Draw a version that breaks the line at missing records and another that interpolates them. Decide which display suits a reader who must identify periods without observations. Include the longest gap with any comparison of trends.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-figure-sparklines/comparison.png" alt="Rows, Gap, MaxJump, MaxRate by Series. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rows, Gap, MaxJump, MaxRate by Series"><thead><tr><th scope="col">Series</th><th scope="col">Rows</th><th scope="col">Gap</th><th scope="col">MaxJump</th><th scope="col">MaxRate</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>12</td><td>1</td><td>1.936402</td><td>1.936402</td></tr>
+<tr><th scope="row">B</th><td>12</td><td>1</td><td>2.936402</td><td>2.936402</td></tr>
+<tr><th scope="row">C</th><td>8</td><td>5</td><td>16.16892</td><td>3.463417</td></tr>
+<tr><th scope="row">D</th><td>12</td><td>1</td><td>4.936402</td><td>4.936402</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-figure-sparklines/example.R" download="infereportr-figure-sparklines-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-figure-sparklines/observations.csv" download="infereportr-figure-sparklines-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-figure-sparklines/comparison.csv" download="infereportr-figure-sparklines-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-figure-sparklines/comparison.png" download="infereportr-figure-sparklines-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4412)
+dat <- expand.grid(t=1:12,series=LETTERS[1:4])
+dat$reading <- dat$t*as.integer(dat$series)+sin(dat$t)
+dat <- subset(dat,series!="C" | !t %in% 5:8)
+fig <- infereportR::figure_sparklines(dat,"t","reading","series")
+print(fig)
+stopifnot(length(ggplot2::ggplot_build(fig)$data)>0)
+tab <- purrr::map_dfr(split(dat,dat$series),function(d) {
+  d <- d[order(d$t),]
+  data.frame(Series=d$series[1],Rows=nrow(d),Gap=max(diff(d$t)),
+             MaxJump=max(diff(d$reading)),MaxRate=max(diff(d$reading)/diff(d$t)))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check a figure for paper and projection](infereportr-check-figure.qmd)
+- [Distinct plotting shapes after scale training](infereportr-scale-shape-figure.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

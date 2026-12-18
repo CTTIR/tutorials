@@ -1,0 +1,134 @@
+---
+title: "Mask overlap when a region changes – notch · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What happens to overlap and boundary distance when we notch a rectangular volume?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - purrr
+---
+
+## The question
+
+What happens to overlap and boundary distance when we notch a rectangular volume?
+
+In this example we use `vascimagR` and inspect `segmentation_agreement()`. The starting point is the contour measurements example below. Run the initial statements first, then inspect the object returned by the call before moving on to the plot.
+
+## Set up the comparison
+
+Follow `a` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The example explicitly sets step, pixdim, Step, Dice, Jaccard. Change one setting at a time and keep the original output for comparison. The script builds the full example before it extracts the quantities shown in the figure. Trace a row all the way from its input setting to the output table before rounding.
+
+The reference block contains eleven rows by eleven columns in five slices. Each voxel has a side length of one millimetre. The comparison block changes by a known number of rows at each step. The two arrays always share a grid, so no resampling is needed. A point retained in both regions contributes to the intersection. A point retained in either contributes to the union.
+
+## What the numbers measure
+
+The Jaccard coefficient divides the intersection size by the union size. Dice doubles the intersection size and divides it by the sum of the two region sizes. The relation between them is exact on a nonempty union. Multiply Jaccard by two and divide by one plus Jaccard to obtain Dice. A direct logical calculation checks Jaccard on every purrr iteration. The last column gives the Hausdorff distance in millimetres.
+
+Place several sampling points along a curved path and compare the cumulative arc length with the straight distance between the endpoints. These two distances agree for a straight line. With a curved path, using the chord can compress part of a profile. Preserve the reference grid and use an explicit rule for handling points very close to a contour.
+
+## Read the table
+
+Dice ranges from 0.86916 for 7 to 1 for 0. Jaccard ranges from 0.7686 for 7 to 1 for 0. VolumeGap ranges from -0.14 for 7 to 0 for 0. Surface ranges from 0 for 0 to 2 for 7.
+
+At the middle displayed setting, step 4, the calculation gives Dice 0.9292, Jaccard 0.86777, VolumeGap -0.08, Surface 2. Repeat the calculation by hand for that row. Then compare it with the first and final rows to see which aspect of the input drives the change. Use the original values for numerical checks and round the display only after calculating differences.
+
+## An alternative analysis
+
+Compare contours with overlap on simulated shapes. Small boundary changes can leave area almost constant.
+
+The R setup is adapted from the public vascimagR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore segmentation_agreement() with vascimagR">
+<h3>Explore segmentation_agreement() with vascimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-segmentation-agreement/comparison.png" alt="Dice, Jaccard, VolumeGap, Surface by Step. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Dice, Jaccard, VolumeGap, Surface by Step"><thead><tr><th scope="col">Step</th><th scope="col">Dice</th><th scope="col">Jaccard</th><th scope="col">VolumeGap</th><th scope="col">Surface</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>0.9831933</td><td>0.9669421</td><td>-0.02</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0.965812</td><td>0.9338843</td><td>-0.04</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>0.9478261</td><td>0.9008264</td><td>-0.06</td><td>2</td></tr>
+<tr><th scope="row">4</th><td>0.9292035</td><td>0.8677686</td><td>-0.08</td><td>2</td></tr>
+<tr><th scope="row">5</th><td>0.9099099</td><td>0.8347107</td><td>-0.1</td><td>2</td></tr>
+<tr><th scope="row">6</th><td>0.8899083</td><td>0.8016529</td><td>-0.12</td><td>2</td></tr>
+<tr><th scope="row">7</th><td>0.8691589</td><td>0.768595</td><td>-0.14</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-segmentation-agreement/example.R" download="vascimagr-segmentation-agreement-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-segmentation-agreement/observations.csv" download="vascimagr-segmentation-agreement-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/vascimagr-segmentation-agreement/comparison.csv" download="vascimagr-segmentation-agreement-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-segmentation-agreement/comparison.png" download="vascimagr-segmentation-agreement-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(vascimagR)
+set.seed(2026)
+a <- array(0L, c(30, 30, 10))
+a[10:20, 10:20, 3:7] <- 1L
+dat <- data.frame(step = 0:7)
+tab <- purrr::map_dfr(dat$step, function(step) {
+  b <- a
+  if (step > 0) {
+    b[10:(9 + step), 13:16, 3:7] <- 0L
+  }
+  g <- segmentation_agreement(a, b, pixdim = c(1, 1, 1))
+  reference <- sum(a & b) / sum(a | b)
+  stopifnot(abs(reference - g$jaccard) < 1e-6)
+  data.frame(Step = step, Dice = g$dice, Jaccard = g$jaccard,
+             VolumeGap = g$volume_diff_ml, Surface = g$hd_mm)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Evaluating image masks across a collection](../machine-learning/mask-aggregation.qmd)
+- [vascimagR package source and reference examples](https://github.com/CTTIR/vascimagR)

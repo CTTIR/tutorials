@@ -1,6 +1,7 @@
 ---
 title: Minimisation Algorithm
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Covariate-adaptive allocation that prospectively minimises imbalance
 categories:
   - Clinical Biostatistics
@@ -38,16 +39,20 @@ covmat <- data.frame(
   age_g  = sample(c("young", "old"), n, replace = TRUE)
 )
 
-res <- character(n)
-for (j in 1:n) {
+res <- integer(n)
+res[1] <- sample(1:2, 1)
+for (j in 2:n) {
   res[j] <- Minirand(covmat = covmat, covwt = rep(1, 3),
-                     ntrt = 2, trtseq = c("A", "B"),
+                     ntrt = 2, trtseq = 1:2,
                      ratio = c(1, 1),
                      p = 0.9, j = j, result = res)
 }
 
+stopifnot(length(res) == n, all(res %in% 1:2))
+res <- factor(res, levels = 1:2, labels = c("A", "B"))
 table(trt = res, centre = covmat$centre)
 table(trt = res, sex = covmat$sex)
+table(trt = res, age = covmat$age_g)
 ```
 
 ## Output & Results
@@ -56,7 +61,97 @@ table(trt = res, sex = covmat$sex)
 
 ## Interpretation
 
-A reporting sentence: "Treatment allocation used Pocock-Simon minimisation balancing on three pre-specified covariates (centre, sex, age category), each with equal weight; the random component used probability 0.9 of allocation to the balance-minimising arm. The trial's analysis model retained centre, sex, and age category as fixed-effect covariates to preserve valid inference under minimisation; in the final 60-subject sample, the maximum marginal arm imbalance on any covariate was 1 subject." Always state the random-component probability and the analysis-model covariates.
+A reporting sentence: "Treatment allocation used Pocock-Simon minimisation balancing on three pre-specified covariates (centre, sex, age category), each with equal weight; the random component used probability 0.9 of allocation to the balance-minimising arm. The trial's analysis model retained centre, sex, and age category as fixed-effect covariates to preserve valid inference under minimisation; we cross-tabulated assignments for all sixty observations by each of the three covariates." Always state the random-component probability and the analysis-model covariates.
+
+## Working through one assignment
+
+Suppose the next observation belongs to an age band with four assignments to A and two to B. It also belongs to a centre with one assignment to A and three to B. A new assignment to A changes the absolute age imbalance to three and the centre imbalance to one. An assignment to B gives one and three. The two totals are both four under equal weighting.
+
+Double the contribution of the centre. Assigning to A now gives a weighted total of five, while assigning to B gives seven. The preferred group has changed despite exactly the same history. This calculation uses the sum of absolute differences in the incoming observation’s categories. Squared differences, a separate overall balance term or a different treatment of empty cells can all alter the choice.
+
+Reconstruct several assignments from a short simulated history. Save the two hypothetical scores, the probability of choosing the preferred group and the random draw used for the final choice. Confirm that ties follow the prespecified rule. A replay of this table is a stronger implementation check than final balance alone, because two incorrect assignment sequences can finish with the same group sizes.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/minimization-algorithm/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.9073724</td><td>-0.2206366</td><td>0.6867358</td></tr>
+<tr><th scope="row">2</th><td>-0.4614183</td><td>0.7343938</td><td>1.195812</td></tr>
+<tr><th scope="row">3</th><td>1.020774</td><td>0.3439383</td><td>-0.6768359</td></tr>
+<tr><th scope="row">4</th><td>-0.800617</td><td>-0.4738567</td><td>0.3267603</td></tr>
+<tr><th scope="row">5</th><td>0.3502883</td><td>1.195914</td><td>0.8456254</td></tr>
+<tr><th scope="row">6</th><td>1.500171</td><td>2.252186</td><td>0.7520155</td></tr>
+<tr><th scope="row">7</th><td>-0.6105328</td><td>0.1955128</td><td>0.8060456</td></tr>
+<tr><th scope="row">8</th><td>-1.164807</td><td>0.1752331</td><td>1.34004</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/minimization-algorithm/example.R" download="minimization-algorithm-example.R" class="no-external-icon">R script</a><a href="../../examples/minimization-algorithm/observations.csv" download="minimization-algorithm-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/minimization-algorithm/comparison.csv" download="minimization-algorithm-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/minimization-algorithm/comparison.png" download="minimization-algorithm-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(8222642)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

@@ -1,0 +1,128 @@
+---
+title: "Freeze a review baseline and count later additions (simulation) · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which reports were already known at the review baseline?"
+categories:
+  - Meta-Analysis
+  - revstudR
+  - purrr
+---
+
+## Which reports were already known at the review baseline?
+
+A report can appear in more than one search wave. To measure how much a later search adds, start from the unique identifiers known at the end of a chosen wave. The example freezes that set at wave two and keeps all subsequent findings in a separate running inventory.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to revstudR::rs_freeze_baseline against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 10 records and the result has 4 rows.
+
+Build the example inventory from explicit identifiers and a date or search wave. Before measuring coverage, define the unit you want to count. The same report can be located in several sources, while two reports can refer to one study. Retaining those links makes it possible to distinguish a newly located record from a newly identified study.
+
+## Read the comparison
+
+Four distinct reports have appeared by the baseline. The next wave introduces one new identifier and repeats an earlier one. By wave four the cumulative inventory contains seven identifiers. The final wave repeats an existing report and therefore contributes no new report even though another record was retrieved.
+
+Frozen remains at 4. New ranges from 0 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check that every frozen identifier remains represented in the cumulative set before using subtraction to count additions. A project with later exclusions or corrected merges may need separate columns for removals, additions and reclassified records.
+
+## Try a change
+
+Move the baseline to the end of wave three. Compare the final cumulative total and the number described as new. Which quantity stays invariant? Next allow a report identifier to be corrected and consider how a mapping between old and new names changes the comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-freeze-baseline/comparison.png" alt="Frozen, All, New by Wave. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Frozen, All, New by Wave"><thead><tr><th scope="col">Wave</th><th scope="col">Frozen</th><th scope="col">All</th><th scope="col">New</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>4</td><td>4</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>4</td><td>5</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>7</td><td>3</td></tr>
+<tr><th scope="row">5</th><td>4</td><td>7</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-freeze-baseline/example.R" download="revstudr-rs-freeze-baseline-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-freeze-baseline/observations.csv" download="revstudr-rs-freeze-baseline-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-freeze-baseline/comparison.csv" download="revstudr-rs-freeze-baseline-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-freeze-baseline/comparison.png" download="revstudr-rs-freeze-baseline-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4607)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- revstudR::rs_freeze_baseline
+planned <- quote(revstudR::rs_freeze_baseline(client, pid, revision = revision))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Wave = c(1,1,2,2,2,3,3,4,4,5), Id = c(1,2,2,3,4,1,5,6,7,7))
+base <- unique(dat$Id[dat$Wave <= 2])
+tab <- purrr::map_dfr(2:5, function(k) {
+  seen <- unique(dat$Id[dat$Wave <= k])
+  data.frame(Wave = k, Frozen = length(base), All = length(seen),
+             New = length(setdiff(seen, base)))
+})
+stopifnot(all(tab$Frozen + tab$New == tab$All))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Specify eligibility rules before starting a review (simulation)](revstudr-rs-create-project.qmd)
+- [Reconcile records imported from overlapping sources (simulation)](revstudr-rs-import-records.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

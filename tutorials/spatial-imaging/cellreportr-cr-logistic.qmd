@@ -1,0 +1,129 @@
+---
+title: "Read a logistic slope on the probability scale · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How far does a 100-unit change move a fitted probability?"
+categories:
+  - Spatial Image Analysis
+  - cellreportR
+  - broom
+---
+
+## How far does a 100-unit change move a fitted probability?
+
+The same increase in signal can make almost no difference at one end of the range and a substantial difference in the middle. Logistic regression makes a straight line on the log odds scale. On the probability scale the slope depends on where the comparison starts. The example uses marker_2 from a simulated experiment. A row is a measurement within a well, so these rows also share experimental conditions.
+
+## Set up the calculation
+
+The calculation uses cellreportR with broom. Start with the supplied R script in an empty working directory. Find the call to cr_logistic and inspect the object passed to it before running the remaining lines. The input file contains 989 records. The results table has 10 rows, identified by the Signal column.
+
+The example object supplies artificial measurements with their original grouping. The script extracts the numerical inputs needed for the comparison. When trying another summary, check whether a row still represents the same unit, record the number of rows available for each calculation and keep an explicit link to the original experiment. A rule that removes measurements can also change the balance between groups.
+
+## Read the comparison
+
+The two fitted columns agree because the refit uses the same binary response, observations and link. Gain100 measures a signed difference in probability. Its negative values reflect the sign of the slope under this response coding. Look for the largest absolute difference and check the corresponding starting probability. Moving a probability already close to zero leaves little room for a further decrease.
+
+Fitted ranges from 8.9545e-05 to 0.98348. Gain100 ranges from -0.25231 to -5.9498e-05. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Use broom to check coefficient order as well as value. Inspect the response column in the exported model frame before naming the group coded one. This calculation illustrates the fitted curve. To estimate uncertainty across experimental units, retain well identifiers and account for dependence at that level.
+
+## Try a change
+
+Change 100 to 50, then compare the new difference with half of the previous one. Repeat for two successive increments of 50. Only the sum of those two increments, evaluated at successive starting points, should always reconstruct the original comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-logistic/comparison.png" alt="Fitted, Refit, Gain100 by Signal. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Fitted, Refit, Gain100 by Signal"><thead><tr><th scope="col">Signal</th><th scope="col">Fitted</th><th scope="col">Refit</th><th scope="col">Gain100</th></tr></thead><tbody>
+<tr><th scope="row">205.0385</th><td>0.9834843</td><td>0.9834843</td><td>-0.03114738</td></tr>
+<tr><th scope="row">273.9864</th><td>0.9655723</td><td>0.9655723</td><td>-0.06162869</td></tr>
+<tr><th scope="row">327.2562</th><td>0.940034</td><td>0.940034</td><td>-0.09978116</td></tr>
+<tr><th scope="row">393.6501</th><td>0.883613</td><td>0.883613</td><td>-0.1655101</td></tr>
+<tr><th scope="row">484.7851</th><td>0.73728</td><td>0.73728</td><td>-0.2523126</td></tr>
+<tr><th scope="row">603.84</th><td>0.4333409</td><td>0.4333409</td><td>-0.229143</td></tr>
+<tr><th scope="row">728.1364</th><td>0.1644362</td><td>0.1644362</td><td>-0.1024941</td></tr>
+<tr><th scope="row">877.417</th><td>0.03712012</td><td>0.03712012</td><td>-0.02435003</td></tr>
+<tr><th scope="row">1080.6179</th><td>0.00417366</td><td>0.00417366</td><td>-0.002769355</td></tr>
+<tr><th scope="row">1432.7978</th><td>8.954487e-05</td><td>8.954487e-05</td><td>-5.94976e-05</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-logistic/example.R" download="cellreportr-cr-logistic-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-logistic/observations.csv" download="cellreportr-cr-logistic-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-logistic/comparison.csv" download="cellreportr-cr-logistic-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-logistic/comparison.png" download="cellreportr-cr-logistic-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4090)
+exp <- cellreportR::cr_example_experiment(seed = 1, n_cells_per_well = 30)
+res <- cellreportR::cr_logistic(exp, "marker_2", "CompoundA_high", "Untreated")
+dat <- model.frame(res$model$model)
+refit <- glm(resp ~ pred, family = binomial(), data = dat)
+coef2 <- broom::tidy(refit)$estimate
+coef1 <- res$cell_level$estimate
+stopifnot(isTRUE(all.equal(coef1, coef2, check.attributes = FALSE)))
+points <- data.frame(pred = round(quantile(dat$pred, seq(.05, .95, .1)), 4))
+eta <- coef1[1] + coef1[2] * points$pred
+tab <- data.frame(Signal = points$pred, Fitted = plogis(eta),
+                  Refit = predict(refit, points, type = "response"),
+                  Gain100 = plogis(eta + 100 * coef1[2]) - plogis(eta))
+stopifnot(max(abs(tab$Fitted - tab$Refit)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count observations retained by a signal floor](cellspecr-cs-signal-policy.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [broom documentation and references](https://cran.r-project.org/package=broom)

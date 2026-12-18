@@ -1,0 +1,121 @@
+---
+title: "Separate recording metadata from calibration evidence · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which details of a stored recording support a quantitative interpretation?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - tivis.r
+---
+
+## Which details of a stored recording support a quantitative interpretation?
+
+An image reader can recover acquisition settings even when a quantitative scale has yet to be established. Open the example recording supplied by the companion reader, obtain the metadata audit and close the handle before summarising the fields. The table keeps field availability separate from the overall calibration statement.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with tivis.r. Start with the supplied R script in an empty working directory. Find the call to hv_calibration_audit and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Field column.
+
+The installed reader includes a small example recording. Run the full script to examine the original metadata and its current interpretation. The input file keeps a compact extract of the result. A recorded value, a missing value and an explicit negative statement have different meanings. Keeping those states separate is particularly important when results from different readers are being compared.
+
+## Read the comparison
+
+The bundled example supplies exposure, mode and context while a count threshold is missing. All rows carry the same zero in the verification column. This is a recording-level result repeated for comparison with the individual fields. Three available settings cannot be added up to create independent evidence for an absolute scale.
+
+Available ranges from 0 to 1. Verified remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the number of acquisition rows before interpreting the summary as a single recording. Read the calibration field directly from the returned record. The example file ships with the reader package. The CSV keeps just the four settings used in the exercise and the script reconstructs the complete audit.
+
+## Try a change
+
+Print the full list of acquisition fields and identify which describe the recording itself and which describe the conditions under which it can be interpreted. Compare the list with the audit from the underlying file reader. Preserve an unavailable setting as missing instead of filling it with zero.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-calibration-audit/comparison.png" alt="Available, Verified by Field. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Available, Verified by Field"><thead><tr><th scope="col">Field</th><th scope="col">Available</th><th scope="col">Verified</th></tr></thead><tbody>
+<tr><th scope="row">Exposure</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">Mode</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">Context</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">Threshold</th><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-calibration-audit/example.R" download="hypervideor-hv-calibration-audit-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-calibration-audit/observations.csv" download="hypervideor-hv-calibration-audit-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-calibration-audit/comparison.csv" download="hypervideor-hv-calibration-audit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-calibration-audit/comparison.png" download="hypervideor-hv-calibration-audit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4340)
+file <- tivis.r::tivis_example_file()
+src <- hypervideoR::hv_source(file)
+h <- hypervideoR::hv_open(src, file)
+a <- hypervideoR::hv_calibration_audit(h)
+hypervideoR::hv_close(h)
+q <- a$qc
+dat <- data.frame(Field = c("Exposure", "Mode", "Context", "Threshold"),
+                  Value = c(q$exposure, q$mode, q$context, q$count_threshold))
+tab <- data.frame(Field = dat$Field, Available = as.integer(!is.na(dat$Value)),
+                  Verified = as.integer(a$provenance$calibration_verified))
+stopifnot(!any(tab$Verified), nrow(a$acquisition) == 1)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read the separate prerequisites for a quantitative scale](tivis-r-tivis-calibration-audit.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [tivis.r documentation and references](https://github.com/CTTIR/tivis.r)

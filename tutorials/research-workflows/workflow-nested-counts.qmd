@@ -1,0 +1,308 @@
+---
+title: "Nested observations and reference profiles"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Start with a matrix of invented counts and a table assigning each row to a group."
+categories:
+  - Research Workflows
+  - workflow
+  - cellreportR
+  - cellspecR
+  - songR
+---
+
+## The question
+
+Start with a matrix of invented counts and a table assigning each row to a group. Keep a second matrix of reference profiles separate until the labels have been fixed.
+
+## A worked route
+
+The simulated units contain fifteen rows each. Four features are drawn with different mean counts in the two groups. Each profile is divided by its own total before comparison. Of two reference profiles the one with the larger inner product receives the provisional vote. Nearly tied scores remain unresolved. The vote is a constructed similarity rule and does not estimate a probability.
+
+Compare the five neighbours returned by FNN before and after projection onto the leading two principal components. The result is a fraction of shared neighbours, so losing two gives three fifths. The bootstrap draws unit means with replacement. A row bootstrap would assign too much influence to units with many retained observations. Units with no retained rows would require an explicit policy before any resampling.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Independent units with repeated feature counts
+set.seed(2026)
+unit <- rep(1:12, each = 15)
+group <- rep(c(0, 1), each = 90)
+ref <- rbind(low = c(4, 6, 8, 8), high = c(8, 6, 8, 4))
+counts <- matrix(rpois(length(unit)*4, as.vector(ref[1+group, ])), ncol = 4)
+dat <- data.frame(unit, group, counts)
+ok <- rowSums(counts) >= 12 & apply(counts, 1, max)/rowSums(counts) < .75
+print(table(unit, ok))
+rate <- counts[ok, ] / rowSums(counts[ok, ])
+fit <- prcomp(rate, center = TRUE)
+embedding <- fit$x[, 1:2]
+before <- FNN::get.knn(rate, k = 5)$nn.index
+after <- FNN::get.knn(embedding, k = 5)$nn.index
+retained <- sapply(seq_len(nrow(rate)), function(i)
+  length(intersect(before[i, ], after[i, ])) / 5)
+scores <- rate %*% t(ref / rowSums(ref))
+gap <- scores[, 2] - scores[, 1]
+label <- ifelse(abs(gap) < .01, NA, gap > 0)
+tab <- data.frame(Unit = unit[ok], label, retained) |>
+  dplyr::group_by(Unit) |>
+  dplyr::summarise(Count = dplyr::n(), High = mean(label, na.rm = TRUE),
+                   Unclear = sum(is.na(label)), Neighbours = mean(retained))
+boot <- replicate(1000, mean(sample(tab$High, replace = TRUE)))
+print(quantile(boot, c(.025, .975)))
+stopifnot(nrow(tab) == 12, sum(tab$Count) == sum(ok))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Sampling Methods](../statistical-foundations/sampling-methods.qmd)
+
+Define the independent unit before counting rows. Keep a reconciliation table of groups, rows and repeated observations.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · One row per unit in the design, fifteen observations per unit"}
+
+```r
+key <- dplyr::distinct(dat, unit, group)
+stopifnot(nrow(key) == 12, all(table(unit) == 15))
+print(table(key$group))
+```
+
+:::
+
+### 2 · [Outlier Detection Rules](../descriptive-statistics/outlier-detection-rules.qmd)
+
+Flag low totals and unusually concentrated columns. Recompute rejection rates by group before setting a common rule.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Inspect excluded observations before averaging"}
+
+```r
+quality <- data.frame(group, keep = ok, total = rowSums(counts))
+print(aggregate(keep ~ group, quality, mean))
+stopifnot(all(is.finite(rate)), max(abs(rowSums(rate) - 1)) < 1e-10)
+```
+
+:::
+
+### 3 · [Standardisation and z-Scores](../descriptive-statistics/standardisation-zscore.qmd)
+
+Compare scaling by the row total with centring each feature. Carry the original totals beside the transformed matrix.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Compare relative composition with centred raw measurements"}
+
+```r
+centred <- scale(counts[ok, ], center = TRUE, scale = FALSE)
+print(rbind(relative = colMeans(rate), centred = colMeans(centred)))
+print(summary(quality$total[ok]))
+```
+
+:::
+
+### 4 · [UMAP and t-SNE: Overview](../multivariate/umap-tsne-overview.qmd)
+
+Contrast a two-dimensional neighbourhood view with leading principal components. Check which neighbours survive a new seed.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Compare PCA and UMAP against the original neighbour identities"}
+
+```r
+layout <- uwot::umap(rate, n_neighbors = 12, n_threads = 1, n_sgd_threads = 1,
+                     init = "random", n_epochs = 100)
+near <- FNN::get.knn(layout, k = 5)$nn.index
+overlap <- vapply(seq_len(nrow(rate)), function(i)
+  length(intersect(before[i, ], near[i, ]))/5, numeric(1))
+print(colMeans(cbind(PCA = retained, UMAP = overlap)))
+```
+
+:::
+
+### 5 · [Cluster Validation: Silhouette](../multivariate/cluster-validation-silhouette.qmd)
+
+Compare provisional groups against held-out reference profiles. Retain an undecided label when two profiles fit equally well.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Check the margin for uncertain assignments against known simulation labels"}
+
+```r
+known <- group[ok] == 1
+for (limit in c(0, .005, .01, .02)) {
+  decide <- abs(gap) >= limit
+  print(c(limit = limit, coverage = mean(decide),
+          agreement = mean((gap[decide] > 0) == known[decide])))
+}
+```
+
+:::
+
+### 6 · [Resampling clusters with unequal sizes](../inference/cluster-bootstrap.qmd)
+
+Report group-level summaries and resample independent groups. Compare the interval with a row-based calculation.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Change the resampling unit while retaining the same assigned observations"}
+
+```r
+row_means <- replicate(1000, mean(sample(label, replace = TRUE), na.rm = TRUE))
+print(rbind(unit_average = quantile(boot, c(.025, .975)),
+            pooled_rows = quantile(row_means, c(.025, .975))))
+```
+
+:::
+
+## Inspect the calculation
+
+Count ranges from 14 for 3 to 15 for 12. High ranges from 0 for 2 to 1 for 12. Unclear ranges from 2 for 2 to 5 for 9. Neighbours ranges from 0.32 for 9 to 0.50667 for 5.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 1">
+<h3>Run the worked example for path 1</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-nested-counts/comparison.png" alt="Count, High, Unclear, Neighbours by Unit. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, High, Unclear, Neighbours by Unit"><thead><tr><th scope="col">Unit</th><th scope="col">Count</th><th scope="col">High</th><th scope="col">Unclear</th><th scope="col">Neighbours</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>15</td><td>0.08333333</td><td>3</td><td>0.3733333</td></tr>
+<tr><th scope="row">2</th><td>15</td><td>0</td><td>2</td><td>0.48</td></tr>
+<tr><th scope="row">3</th><td>14</td><td>0</td><td>5</td><td>0.4714286</td></tr>
+<tr><th scope="row">4</th><td>15</td><td>0</td><td>5</td><td>0.4266667</td></tr>
+<tr><th scope="row">5</th><td>15</td><td>0</td><td>2</td><td>0.5066667</td></tr>
+<tr><th scope="row">6</th><td>15</td><td>0.1</td><td>5</td><td>0.4</td></tr>
+<tr><th scope="row">7</th><td>15</td><td>0.9230769</td><td>2</td><td>0.4</td></tr>
+<tr><th scope="row">8</th><td>15</td><td>0.9</td><td>5</td><td>0.44</td></tr>
+<tr><th scope="row">9</th><td>15</td><td>1</td><td>5</td><td>0.32</td></tr>
+<tr><th scope="row">10</th><td>15</td><td>0.8333333</td><td>3</td><td>0.4</td></tr>
+<tr><th scope="row">11</th><td>15</td><td>0.9090909</td><td>4</td><td>0.3466667</td></tr>
+<tr><th scope="row">12</th><td>15</td><td>1</td><td>2</td><td>0.3866667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-nested-counts/example.R" download="workflow-nested-counts-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-nested-counts/observations.csv" download="workflow-nested-counts-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-nested-counts/comparison.csv" download="workflow-nested-counts-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-nested-counts/comparison.png" download="workflow-nested-counts-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Independent units with repeated feature counts
+set.seed(2026)
+unit <- rep(1:12, each = 15)
+group <- rep(c(0, 1), each = 90)
+ref <- rbind(low = c(4, 6, 8, 8), high = c(8, 6, 8, 4))
+counts <- matrix(rpois(length(unit)*4, as.vector(ref[1+group, ])), ncol = 4)
+dat <- data.frame(unit, group, counts)
+ok <- rowSums(counts) >= 12 & apply(counts, 1, max)/rowSums(counts) < .75
+print(table(unit, ok))
+rate <- counts[ok, ] / rowSums(counts[ok, ])
+fit <- prcomp(rate, center = TRUE)
+embedding <- fit$x[, 1:2]
+before <- FNN::get.knn(rate, k = 5)$nn.index
+after <- FNN::get.knn(embedding, k = 5)$nn.index
+retained <- sapply(seq_len(nrow(rate)), function(i)
+  length(intersect(before[i, ], after[i, ])) / 5)
+scores <- rate %*% t(ref / rowSums(ref))
+gap <- scores[, 2] - scores[, 1]
+label <- ifelse(abs(gap) < .01, NA, gap > 0)
+tab <- data.frame(Unit = unit[ok], label, retained) |>
+  dplyr::group_by(Unit) |>
+  dplyr::summarise(Count = dplyr::n(), High = mean(label, na.rm = TRUE),
+                   Unclear = sum(is.na(label)), Neighbours = mean(retained))
+boot <- replicate(1000, mean(sample(tab$High, replace = TRUE)))
+print(quantile(boot, c(.025, .975)))
+stopifnot(nrow(tab) == 12, sum(tab$Count) == sum(ok))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. One row per unit in the design, fifteen observations per unit
+  key <- dplyr::distinct(dat, unit, group)
+  stopifnot(nrow(key) == 12, all(table(unit) == 15))
+  print(table(key$group))
+
+  # 2. Inspect excluded observations before averaging
+  quality <- data.frame(group, keep = ok, total = rowSums(counts))
+  print(aggregate(keep ~ group, quality, mean))
+  stopifnot(all(is.finite(rate)), max(abs(rowSums(rate) - 1)) < 1e-10)
+
+  # 3. Compare relative composition with centred raw measurements
+  centred <- scale(counts[ok, ], center = TRUE, scale = FALSE)
+  print(rbind(relative = colMeans(rate), centred = colMeans(centred)))
+  print(summary(quality$total[ok]))
+
+  # 4. Compare PCA and UMAP against the original neighbour identities
+  layout <- uwot::umap(rate, n_neighbors = 12, n_threads = 1, n_sgd_threads = 1,
+                       init = "random", n_epochs = 100)
+  near <- FNN::get.knn(layout, k = 5)$nn.index
+  overlap <- vapply(seq_len(nrow(rate)), function(i)
+    length(intersect(before[i, ], near[i, ]))/5, numeric(1))
+  print(colMeans(cbind(PCA = retained, UMAP = overlap)))
+
+  # 5. Check the margin for uncertain assignments against known simulation labels
+  known <- group[ok] == 1
+  for (limit in c(0, .005, .01, .02)) {
+    decide <- abs(gap) >= limit
+    print(c(limit = limit, coverage = mean(decide),
+            agreement = mean((gap[decide] > 0) == known[decide])))
+  }
+
+  # 6. Change the resampling unit while retaining the same assigned observations
+  row_means <- replicate(1000, mean(sample(label, replace = TRUE), na.rm = TRUE))
+  print(rbind(unit_average = quantile(boot, c(.025, .975)),
+              pooled_rows = quantile(row_means, c(.025, .975))))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Testing local fidelity of a spatial UMAP view · phenoscapR](../spatial-imaging/phenoscapr-runumap.qmd)
+- [Checking neighbourhoods in a t-SNE layout · phenoscapR](../spatial-imaging/phenoscapr-runtsne.qmd)
+- [Resampling clusters with unequal sizes](../inference/cluster-bootstrap.qmd)
+- [Resampling clusters with unequal sizes](../inference/cluster-bootstrap.qmd)
+- [Workflow directory](../../workflows.qmd#path-1)

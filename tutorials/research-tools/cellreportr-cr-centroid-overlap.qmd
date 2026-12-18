@@ -1,0 +1,127 @@
+---
+title: "Counting matches between two sets of centroids · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How sensitive is a centroid match to its distance tolerance?"
+categories:
+  - Research Tools in R
+  - cellreportR
+  - FNN
+---
+
+## How sensitive is a centroid match to its distance tolerance?
+
+Two sets of eight points are aligned horizontally. Each point in the second set receives a different small vertical displacement. The large separation along x ensures that the closest counterpart is unambiguous. A nearest-neighbour search can therefore supply an independent count of matches within each tolerance.
+
+## Set up the calculation
+
+The calculation uses cellreportR with FNN. Start with the supplied R script in an empty working directory. Find the call to cr_centroid_overlap and inspect the object passed to it before running the remaining lines. The input file contains 16 records. The results table has 9 rows, identified by the Radius column.
+
+Treat identifiers as part of the design. A row may identify an object, an independent replicate or a group comparison. Counting at the wrong level changes the denominator and can alter the conclusion. An audit starts with a small example in which the number of eligible records is known. Carry those identifiers through each transformation, then compare the input and result keys before interpreting a summary or its uncertainty.
+
+## Read the comparison
+
+The fraction rises in steps of one eighth. At a radius of 0.3 only the closest pair qualifies. By 1.7 every pair does. The selected radii lie between the known displacements so an equality at the boundary cannot explain a discrepancy. This design makes a good first test of a matching rule.
+
+Matches ranges from 0 to 8. Reported ranges from 0 to 1. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference counts distances strictly below the chosen tolerance. Since the constructed distances are separated from the cut values, either inclusive or exclusive comparison would agree. A follow-up test should deliberately use exactly representable boundary values. The reported matching count is also stored as an attribute and can be compared before rounding.
+
+## Try a change
+
+Move two candidate points close to a single reference. A nearest-neighbour query can now reuse the same point. Examine whether the intended matching rule allows that reuse and how the match fraction should be defined when the two sets have unequal sizes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-centroid-overlap/comparison.png" alt="Matches, Reference, Reported by Radius. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Matches, Reference, Reported by Radius"><thead><tr><th scope="col">Radius</th><th scope="col">Matches</th><th scope="col">Reference</th><th scope="col">Reported</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">0.3</th><td>1</td><td>0.125</td><td>0.125</td></tr>
+<tr><th scope="row">0.5</th><td>2</td><td>0.25</td><td>0.25</td></tr>
+<tr><th scope="row">0.7</th><td>3</td><td>0.375</td><td>0.375</td></tr>
+<tr><th scope="row">0.9</th><td>4</td><td>0.5</td><td>0.5</td></tr>
+<tr><th scope="row">1.1</th><td>5</td><td>0.625</td><td>0.625</td></tr>
+<tr><th scope="row">1.3</th><td>6</td><td>0.75</td><td>0.75</td></tr>
+<tr><th scope="row">1.5</th><td>7</td><td>0.875</td><td>0.875</td></tr>
+<tr><th scope="row">1.7</th><td>8</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-centroid-overlap/example.R" download="cellreportr-cr-centroid-overlap-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-centroid-overlap/observations.csv" download="cellreportr-cr-centroid-overlap-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-centroid-overlap/comparison.csv" download="cellreportr-cr-centroid-overlap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-centroid-overlap/comparison.png" download="cellreportr-cr-centroid-overlap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4077)
+dat <- data.frame(well_id=rep(c("a","b"),each=8),
+                  x=rep(1:8*10,2),y=c(rep(0,8),seq(.2,1.6,.2)))
+a <- as.matrix(dat[1:8,c("x","y")])
+b <- as.matrix(dat[9:16,c("x","y")])
+d <- as.numeric(FNN::get.knnx(b,a,k=1)$nn.dist)
+tab <- purrr::map_dfr(seq(.1,1.7,.2),function(tol) {
+  rate <- cellreportR::cr_centroid_overlap(dat,"a","b",tol=tol)
+  check <- sum(d<tol)
+  stopifnot(attr(rate,"n_matched")==check)
+  data.frame(Radius=tol,Matches=check,Reference=check/8,Reported=as.numeric(rate))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Which observations enter a two-group comparison](../inference/cellreportr-cr-test.qmd)
+- [Reconstruct the comparison family in a multiple-test report](../inference/cellreportr-cr-test-all.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [FNN documentation and references](https://cran.r-project.org/package=FNN)

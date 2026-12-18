@@ -1,0 +1,126 @@
+---
+title: "Threshold sensitivity of a centre-of-pressure path · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does a pressure cutoff change the length of a recorded trajectory?"
+categories:
+  - "Research Tools in R"
+  - pressR
+  - purrr
+---
+
+## Why does a pressure cutoff change the length of a recorded trajectory?
+
+Compute the path on one simulated platform trial over a sequence of thresholds. Count frames containing at least one pressure above each cutoff directly from the sensor matrix. Raising the cutoff changes both the readings available to form a weighted centre and the time support for the trajectory.
+
+## Inspect the comparison
+
+Use `pressR::pr_calc_cop_path()` to follow the example. Path ranges from 76.88119 to 583.7696. The first rows attaining those limits have Cut values 20 and 12, respectively.
+
+Choose **Explore relationships** and put Path on the horizontal axis and Active on the vertical axis. Follow the row slider from 0 to 20. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+A shorter path may reflect removal of low-load frames or movement of the estimated centre inside the retained frames. Compare centres on their common time support to separate those effects. A time gap can create a long connecting segment if the plotting routine joins nonadjacent positions. Inspect the validity mask and elapsed time before interpreting the path as motion per second.
+
+## The grid and the clock
+
+Keep a map from sensor identifiers to physical locations. A matrix column is a channel and a row represents a point in time for the trial data. If a location is inactive, distinguish it from a working location that reports zero. Compare one frame against the layout and one sensor against the full timeline. The two views help distinguish a persistent channel pattern from a short-lived event that spans neighbouring cells.
+
+## Reproduce the result in R
+
+The extract has 100 rows and 1,792 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore pr_calc_cop_path() with pressR">
+<h3>Explore pr_calc_cop_path() with pressR</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-cop-path/comparison.png" alt="Path, Active by Cut. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Path, Active by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">Path</th><th scope="col">Active</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>170.0666</td><td>81</td></tr>
+<tr><th scope="row">2</th><td>182.0237</td><td>81</td></tr>
+<tr><th scope="row">4</th><td>218.5646</td><td>81</td></tr>
+<tr><th scope="row">6</th><td>292.685</td><td>81</td></tr>
+<tr><th scope="row">8</th><td>386.8244</td><td>81</td></tr>
+<tr><th scope="row">10</th><td>449.0493</td><td>81</td></tr>
+<tr><th scope="row">12</th><td>583.7696</td><td>81</td></tr>
+<tr><th scope="row">14</th><td>276.9485</td><td>77</td></tr>
+<tr><th scope="row">16</th><td>145.1955</td><td>73</td></tr>
+<tr><th scope="row">18</th><td>101.5437</td><td>71</td></tr>
+<tr><th scope="row">20</th><td>76.88119</td><td>68</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-cop-path/example.R" download="pressr-pr-calc-cop-path-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-cop-path/observations.csv" download="pressr-pr-calc-cop-path-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/pressr-pr-calc-cop-path/comparison.csv" download="pressr-pr-calc-cop-path-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-cop-path/comparison.png" download="pressr-pr-calc-cop-path-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(pressR)
+set.seed(2026)
+trial <- pr_example_trial("platform", seed = 18)
+dat <- as.data.frame(trial$pressure)
+tab <- purrr::map_dfr(seq(0,20,2), function(k) {
+  data.frame(Cut = k, Path = pr_calc_cop_path(trial, threshold = k),
+             Active = sum(rowSums(trial$pressure > k, na.rm = TRUE) > 0))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure the percentage decrease in path length from the first to last threshold. Reconcile this change with the number of active frames.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*(1-tail(x$Path,1)/x$Path[1])
+```
+
+The result from the supplied file is **54.79349**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [How temporal thinning changes peaks and path length](../research-tools/pressr-pr-downsample.qmd)
+- [Distinguishing a sensor ceiling from a high quantile](../research-tools/pressr-pr-sensor-quality.qmd)
+- [pressR in the package guide](../../methods.qmd#pressr) · [source for the example version](https://github.com/CTTIR/pressR/tree/d20b840753697b3d8324fe8a73f2fbce3a31623d) · [R package versions](../../examples/packages.csv)

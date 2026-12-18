@@ -1,0 +1,130 @@
+---
+title: "Spectral angle mapping with an explicit reject option · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many pixels fall outside the acceptable angle to every reference spectrum?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - proxy
+---
+
+## The question
+
+How many pixels fall outside the acceptable angle to every reference spectrum?
+
+A spectral angle compares the direction of two vectors of band readings. Multiplying one spectrum by a positive constant leaves its direction unchanged. This property can be attractive when brightness varies but relative shape is informative. A zero vector has no direction, and a very short vector may be dominated by measurement noise. Check those cases before normalising.
+
+The example takes reference A and reference B from two locations in a simulated cube. The rows of the reference matrix correspond to those prototypes. The input array is flattened into one row per pixel in R column order. The first hs_sam call allows angles through pi radians, giving an angle to each reference for every valid pixel. The proxy package independently calculates cosine similarity. Clamping to the interval from minus one to one prevents a rounding error from producing a missing inverse cosine.
+
+Convert radians to degrees for the table and return to radians for each function call. The assignment rule chooses the closest reference only when its angular distance is small enough. At one degree just the two chosen prototype positions qualify. At three degrees all nine hundred positions qualify. Of these, 407 are assigned to A and 493 to B. The subsequent plateau suggests that a finer grid between one and three degrees would be more informative than increasing the upper limit.
+
+## Reading the comparison
+
+A count of accepted pixels measures coverage. It cannot establish classification accuracy without independent labels. The two exact matches are built into the design because both references come from the same image. If the intended application involves new scenes, choose reference spectra and the angle limit elsewhere. Then report coverage alongside performance among accepted positions and describe where the unassigned positions occur.
+
+For an alternative analysis, compare two spectra that have the same directional shape but different amplitudes. Both can receive the same class here. A nonnegative mixture model retains scale information and asks instead how much of each prototype contributes to a reconstruction. Inspect residuals as well as the assigned label when the profiles look similar.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hyperspectR with proxy">
+<h3>Explore hyperspectR with proxy</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-sam/comparison.png" alt="A, B, Outside by Degrees. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="A, B, Outside by Degrees"><thead><tr><th scope="col">Degrees</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Outside</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>898</td></tr>
+<tr><th scope="row">3</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">9</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">11</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">13</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">15</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">17</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">19</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">21</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">23</th><td>407</td><td>493</td><td>0</td></tr>
+<tr><th scope="row">25</th><td>407</td><td>493</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-sam/example.R" download="hyperspectr-hs-sam-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-sam/observations.csv" download="hyperspectr-hs-sam-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/hyperspectr-hs-sam/comparison.csv" download="hyperspectr-hs-sam-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-sam/comparison.png" download="hyperspectr-hs-sam-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectR)
+set.seed(2026)
+cube <- hs_example_cube()
+d <- dim(cube$data)
+spectra <- matrix(cube$data, ncol = d[3])
+ref <- rbind(A = cube$data[5, 5, ], B = cube$data[25, 5, ])
+fit <- hs_sam(cube, ref, threshold = pi)
+angles <- matrix(fit$angle_map, ncol = 2)
+cosines <- as.matrix(proxy::simil(spectra, ref, method = "cosine"))
+degrees <- acos(pmax(pmin(cosines, 1), -1)) * 180/pi
+stopifnot(max(abs(degrees - angles * 180/pi)) < 1e-4)
+dat <- data.frame(Index = seq_len(nrow(spectra)), A = degrees[,1], B = degrees[,2])
+tab <- purrr::map_dfr(seq(1, 25, 2), function(limit) {
+  out <- hs_sam(cube, ref, threshold = limit * pi/180)
+  assigned <- as.vector(out$class_map)
+  data.frame(Degrees = limit, A = sum(assigned == "A", na.rm = TRUE),
+             B = sum(assigned == "B", na.rm = TRUE),
+             Outside = sum(pmin(dat$A, dat$B) > limit))
+})
+stopifnot(all(tab$A + tab$B + tab$Outside == nrow(spectra)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Nonnegative spectral mixtures checked with nnls](hyperspectr-hs-unmix-nnls.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [proxy package and references](https://cran.r-project.org/package=proxy)

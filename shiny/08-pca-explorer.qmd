@@ -1,7 +1,8 @@
 ---
 title: PCA Explorer
 date: "2026-04-17"
-description: "Upload or simulate data and watch PCA loadings, scores, and biplots update with every choice of scaling and component count"
+date-modified: "2026-12-18"
+description: "Principal component analysis describes how several numeric measurements vary together."
 categories:
   - Multivariate Statistics
   - shiny
@@ -12,40 +13,111 @@ categories:
 
 ## Purpose
 
-The PCA Explorer demystifies principal component analysis by making every step of the procedure observable. Readers choose (or upload) a dataset, pick scaling and centring conventions, and watch the scree plot, loading matrix, and biplot populate. The app also overlays new observations onto the existing component space to illustrate projection -- the key operation in any downstream use of PCA.
+The explorer shows the result from three perspectives. Scores locate observations in a new coordinate system, loadings describe how the original variables contribute to its axes, and a scree plot shows how much variation is carried by each component.
 
-## User inputs
+## Using the controls
 
-- Dataset (built-in such as `iris`, `mtcars`, or user-uploaded CSV/Excel)
-- Variable selection for analysis and for grouping (colour)
-- Centring and scaling toggles
-- Number of components to display (1 to min($n$, $p$))
-- Loading-pair selector for the biplot (PC1 vs. PC2, PC1 vs. PC3, etc.)
+Choose a built-in dataset or a CSV and select at least two numeric columns with nonzero spread. The app uses rows that are complete on the chosen variables. Decide whether to scale each column to unit variance. Select two distinct available components for the scatter plot and optionally colour the observations by a grouping label. Check the variance table before interpreting the geometry of the plot.
 
-## Outputs
+## Worked example
 
-- Scree plot with cumulative variance explained
-- Loading matrix as a heatmap
-- Score plot (observations in component space) coloured by the grouping variable
-- Biplot combining scores and loading arrows
-- Reconstruction panel: original data vs. low-rank reconstruction at the current $k$
+Begin with the four measurements in the iris data. Display the first and second components and leave scaling on. Record the proportion of variance explained by each and add the two percentages. That sum tells you how much of the standardised variation is visible in this projection. Colour the points by species. The labels help interpret the scores but do not determine the fitted axes.
 
-## Didactic value
+Turn scaling off and compare the loadings. A measurement with a large numerical variance can dominate a covariance analysis. Unit variance scaling gives every selected column the same starting variance. It also gives noisy measurements more influence if their natural spread is small. Explain which choice suits the units and quality of your measurements before selecting the more attractive scatter plot.
 
-The app makes vivid what PCA actually does: it finds the orthogonal directions of maximum variance, not the directions most relevant to some downstream task. By switching scaling on and off with a single toggle, readers see that PCA on unscaled data with heterogeneous units is almost always misleading. By reconstructing at low rank, readers see how much information the first few components preserve.
+## Interpreting the result
 
-## Embedded in
+Switch the second axis to the third component. Look for points that were neighbours in the first view and separate in the second. A two-dimensional projection can hide differences in the omitted directions. If a loading vector changes sign between software implementations, check whether all associated scores change sign as well. Reflecting an entire axis leaves the underlying relationships intact. Report the selected columns, the scaling rule and the retained variance together.
 
-- `multivariate/principal-component-analysis.md`
-- `multivariate/factor-analysis.md`
-- `bioinformatics/rnaseq-quality-control.md`
+<!-- lab:start -->
 
-## Source code
+## Companion exercise {#example-comparison}
 
-Local: `apps/08-pca-explorer/`
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Changing coordinates and explained variation">
+<h3>Changing coordinates and explained variation</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../examples/08-pca-explorer/comparison.png" alt="Variance, Share, Cumulative by Component. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Variance, Share, Cumulative by Component"><thead><tr><th scope="col">Component</th><th scope="col">Variance</th><th scope="col">Share</th><th scope="col">Cumulative</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3.188321</td><td>0.5313869</td><td>0.5313869</td></tr>
+<tr><th scope="row">2</th><td>0.7313627</td><td>0.1218938</td><td>0.6532807</td></tr>
+<tr><th scope="row">3</th><td>0.6475492</td><td>0.1079249</td><td>0.7612055</td></tr>
+<tr><th scope="row">4</th><td>0.5422947</td><td>0.09038246</td><td>0.851588</td></tr>
+<tr><th scope="row">5</th><td>0.479451</td><td>0.07990849</td><td>0.9314965</td></tr>
+<tr><th scope="row">6</th><td>0.4110212</td><td>0.06850353</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/08-pca-explorer/example.R" download="08-pca-explorer-example.R" class="no-external-icon">R script</a><a href="../examples/08-pca-explorer/observations.csv" download="08-pca-explorer-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../examples/08-pca-explorer/comparison.csv" download="08-pca-explorer-comparison.csv" class="no-external-icon">Results CSV</a><a href="../examples/08-pca-explorer/comparison.png" download="08-pca-explorer-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
 
-Run with:
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(10302914)
+signal <- rnorm(90)
+dat <- as.data.frame(replicate(6, signal + rnorm(90)))
+fit <- prcomp(dat, scale. = TRUE)
+share <- fit$sdev^2 / sum(fit$sdev^2)
+tab <- data.frame(Component = seq_along(share), Variance = fit$sdev^2,
+                  Share = share, Cumulative = cumsum(share))
+stopifnot(abs(sum(share) - 1) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Run locally
+
+Open the [application source](https://github.com/CTTIR/tutorials/tree/main/apps/08-pca-explorer) to check the package imports (shiny, ggplot2). From the root of the downloaded tutorials repository, run the following command in R.
 
 ```r
 shiny::runApp("apps/08-pca-explorer")
 ```
+
+## Continue reading
+
+- [Principal Component Analysis](../tutorials/multivariate/principal-component-analysis.qmd)
+- [Exploratory Factor Analysis](../tutorials/multivariate/factor-analysis-exploratory.qmd)

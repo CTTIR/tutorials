@@ -1,0 +1,131 @@
+---
+title: "Mask overlap when a label shifts by one pixel · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does one displacement produce two different overlap scores?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - dplyr
+---
+
+## Why does one displacement produce two different overlap scores?
+
+Two ten-by-eight rectangles share a grid. The reference stays fixed while the second moves to the right in one-pixel increments. The masks have equal area at every step. Their intersection loses eight pixels with every shift until the rectangles become disjoint.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with dplyr. Start with the supplied R script in an empty working directory. Find the call to at_mask_agreement and inspect the object passed to it before running the remaining lines. The input file contains 11 records. The results table has 11 rows, identified by the Offset column.
+
+Choose an agreement measure with a specific downstream decision in mind. A repeat measurement can preserve the ordering of objects and still change a quantity that matters to a reader. A useful experiment introduces a known disturbance, measures the response of the chosen statistic and identifies any disturbances that remain invisible. Keep the unperturbed result as a reference and avoid treating the different perturbation levels as independent observations from a population.
+
+## Read the comparison
+
+At five pixels of displacement, forty pixels are shared out of eighty in either mask. Dice is one half. Intersection over union divides forty by one hundred and twenty, producing one third. The two indices preserve the same ordering for these masks. Their different scales matter when a numerical tolerance is agreed in advance.
+
+Intersection ranges from 0 to 80. IoU ranges from 0 to 1. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The alignment assertion is justified by construction. The two masks use the same dimensions, origin and coordinate rules. Matching dimensions alone would be insufficient evidence for two unrelated images. The second calculation forms logical intersection and union arrays directly, keeping the complete audit possible without relying on the reported counts.
+
+## Try a change
+
+Reduce the width of both rectangles by half and repeat a one-pixel shift. Compare the changes in Dice with the original experiment. An absolute displacement has a larger relative effect on a narrow structure. Add a distance measure if the question concerns how far an outline moved.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-mask-agreement/comparison.png" alt="Intersection, Dice, IoU by Offset. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Intersection, Dice, IoU by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Intersection</th><th scope="col">Dice</th><th scope="col">IoU</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>80</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>72</td><td>0.9</td><td>0.8181818</td></tr>
+<tr><th scope="row">2</th><td>64</td><td>0.8</td><td>0.6666667</td></tr>
+<tr><th scope="row">3</th><td>56</td><td>0.7</td><td>0.5384615</td></tr>
+<tr><th scope="row">4</th><td>48</td><td>0.6</td><td>0.4285714</td></tr>
+<tr><th scope="row">5</th><td>40</td><td>0.5</td><td>0.3333333</td></tr>
+<tr><th scope="row">6</th><td>32</td><td>0.4</td><td>0.25</td></tr>
+<tr><th scope="row">7</th><td>24</td><td>0.3</td><td>0.1764706</td></tr>
+<tr><th scope="row">8</th><td>16</td><td>0.2</td><td>0.1111111</td></tr>
+<tr><th scope="row">9</th><td>8</td><td>0.1</td><td>0.05263158</td></tr>
+<tr><th scope="row">10</th><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-mask-agreement/example.R" download="hyperannotatr-at-mask-agreement-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-mask-agreement/observations.csv" download="hyperannotatr-at-mask-agreement-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-mask-agreement/comparison.csv" download="hyperannotatr-at-mask-agreement-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-mask-agreement/comparison.png" download="hyperannotatr-at-mask-agreement-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4236)
+dat <- data.frame(dx=0:10)
+mask <- function(x) {
+  rect <- hyperannotatR::at_roi_rect(3+x,3,13+x,11,label="tile")
+  hyperannotatR::at_mask(rect,dims=c(28,28))
+}
+a <- mask(0)
+tab <- purrr::map_dfr(dat$dx,function(x) {
+  b <- mask(x)
+  # Both arrays are drawn on the same simulated grid.
+  v <- hyperannotatR::at_mask_agreement(a,b,alignment="assert")
+  check <- sum(a>0 & b>0)/sum(a>0 | b>0)
+  stopifnot(abs(check-v$iou)<1e-8)
+  dplyr::tibble(Offset=x,Intersection=v$tp,Dice=v$dice,IoU=v$iou)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Absolute agreement and consistency under a fixed offset](../research-tools/gaitr-gait-reliability.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

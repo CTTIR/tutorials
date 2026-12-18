@@ -1,0 +1,126 @@
+---
+title: "Measure neighbourhood retention in a two-dimensional view · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How faithfully does a two-dimensional view preserve local neighbours?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - FNN
+---
+
+## How faithfully does a two-dimensional view preserve local neighbours?
+
+Create ninety observations with six artificial features and standardise the feature columns. Fit a two-dimensional representation using a fixed seed and a deliberately short optimisation. Obtain nearest-neighbour lists for both the original feature matrix and the display coordinates. Compare these lists without using the original drawing coordinates as features.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with FNN. Start with the supplied R script in an empty working directory. Find the call to RunSONG and inspect the object passed to it before running the remaining lines. The input file contains 90 records. The results table has 4 rows, identified by the K column.
+
+The example object keeps measurement columns, display coordinates and group labels in separate places. Preserve the identifier that connects these pieces. A short descriptive label is useful for describing a partition, while the feature values and the original group codes make it possible to recompute the comparison. A projected map supplies another view of the same observations.
+
+## Read the comparison
+
+At three neighbours the mean retained fraction is 0.40. A uniformly random selection of three of the other 89 observations would have an expected fraction near 0.034. At fifteen neighbours the retained fraction is larger, but so is the random reference. Compare the two quantities at the same neighbourhood size.
+
+Average ranges from 0.4 to 0.52222. Chance ranges from 0.033708 to 0.16854. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent calculation finds the intersection of two neighbour lists for every row and divides its size by the requested count. Check that the input and embedding use identical row order. A permutation of labels can destroy the apparent agreement even if the underlying geometry has been preserved.
+
+## Try a change
+
+Repeat the fit with more iterations and several seeds. Record the distribution of neighbourhood retention for every observation. Points with consistently low retention deserve inspection even when the average improves. A map can rotate between fits without changing its neighbour lists.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-runsong/comparison.png" alt="Average, Median, Chance by K. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Average, Median, Chance by K"><thead><tr><th scope="col">K</th><th scope="col">Average</th><th scope="col">Median</th><th scope="col">Chance</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>0.4</td><td>0.3333333</td><td>0.03370787</td></tr>
+<tr><th scope="row">5</th><td>0.4555556</td><td>0.4</td><td>0.05617978</td></tr>
+<tr><th scope="row">10</th><td>0.4777778</td><td>0.5</td><td>0.1123596</td></tr>
+<tr><th scope="row">15</th><td>0.5222222</td><td>0.5333333</td><td>0.1685393</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-runsong/example.R" download="phenoscapr-runsong-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-runsong/observations.csv" download="phenoscapr-runsong-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-runsong/comparison.csv" download="phenoscapr-runsong-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-runsong/comparison.png" download="phenoscapr-runsong-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4516)
+dat <- data.frame(Key = 1:90, x = runif(90), y = runif(90), matrix(rnorm(540), ncol = 6))
+counts <- as.matrix(dat[4:9])
+meta <- data.frame(cell_id = dat$Key, sample_id = "S")
+obj <- phenoscapR::CreateSpatialObject(counts, dat[c("x", "y")], meta)
+obj <- phenoscapR::NormaliseData(obj, "zscore")
+fit <- phenoscapR::RunSONG(obj, use_pca = FALSE, seed = 8L, epochs = 10L, verbose = FALSE)
+embedding <- fit@reductions[["song"]]
+dat$MapX <- embedding[, 1]
+dat$MapY <- embedding[, 2]
+tab <- do.call(rbind, lapply(c(3L, 5L, 10L, 15L), function(k) {
+  a <- FNN::get.knn(obj@data, k = k)$nn.index
+  b <- FNN::get.knn(embedding, k = k)$nn.index
+  keep <- vapply(1:nrow(a), function(i) length(intersect(a[i, ], b[i, ])) / k, numeric(1))
+  data.frame(K = k, Average = mean(keep), Median = median(keep), Chance = k / (nrow(a) - 1))
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Decode the leading features behind a group label](phenoscapr-annotateclusters.qmd)
+- [Verify the proportions in a stacked composition chart](phenoscapr-compositionplot.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [FNN documentation and references](https://cran.r-project.org/package=FNN)

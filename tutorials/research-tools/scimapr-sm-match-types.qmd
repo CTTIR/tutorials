@@ -1,0 +1,119 @@
+---
+title: "Test the vocabulary used for record matching · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can simple text normalisation rescue unmatched method labels?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## Can simple text normalisation rescue unmatched method labels?
+
+A record matching log includes a small agreed vocabulary. Two incoming systems add inconsistent capitalisation and trailing spaces. Create a synthetic example with both forms, keep the original string and derive a second column by trimming the edges and converting to lower case. Compare each version with the package dictionary.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_match_types and inspect the object passed to it before running the remaining lines. The input file contains 20 records. The results table has 3 rows, identified by the Clean column.
+
+Build a compact correspondence table with the original text, its interpreted value and the rule that produced it. Test a valid value, a near match and an unexpected spelling. The examples deliberately use small invented labels. This makes it possible to list every changed entry and to check whether the procedure combines names that should have remained distinct.
+
+## Read the comparison
+
+Of the ten rows eventually grouped under doi, seven match the original spelling. Five of seven title entries match before cleaning. The three explicit none values already match. After the transformation every artificial method name belongs to the dictionary. This checks the recorded method and says nothing about whether two publications were correctly paired.
+
+Total ranges from 3 to 10. Normalised ranges from 3 to 10. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Group the original values by the cleaned key and list all spellings contributing to each group. The raw and normalised counts should differ by the number of recovered rows. Retain the raw method column so that a later change of the dictionary can be evaluated without recreating the import.
+
+## Try a change
+
+Add an abbreviation with a different spelling and repeat the calculation. Trimming and case folding will leave it unresolved. Record it for review before defining an alias. An undocumented replacement can silently merge distinct methods, particularly when abbreviations are reused by different sources.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-match-types/comparison.png" alt="Total, Exact, Normalised by Clean. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Total, Exact, Normalised by Clean"><thead><tr><th scope="col">Clean</th><th scope="col">Total</th><th scope="col">Exact</th><th scope="col">Normalised</th></tr></thead><tbody>
+<tr><th scope="row">doi</th><td>10</td><td>7</td><td>10</td></tr>
+<tr><th scope="row">none</th><td>3</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">title</th><td>7</td><td>5</td><td>7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-match-types/example.R" download="scimapr-sm-match-types-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-match-types/observations.csv" download="scimapr-sm-match-types-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-match-types/comparison.csv" download="scimapr-sm-match-types-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-match-types/comparison.png" download="scimapr-sm-match-types-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4644)
+dictionary <- scimapR::sm_match_types(describe = TRUE)
+dat <- data.frame(Record = seq_len(20),
+                  Method = rep(c("doi", "title", "none", "DOI", "title "), c(7, 5, 3, 3, 2)))
+dat$Clean <- tolower(trimws(dat$Method))
+tab <- dplyr::summarise(dplyr::group_by(dat, Clean), Total = dplyr::n(),
+                        Exact = sum(Method %in% dictionary$level),
+                        Normalised = sum(Clean %in% dictionary$level))
+stopifnot(all(tab$Normalised == tab$Total), sum(tab$Exact) < nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish repeated files from separately labelled runs](../spatial-imaging/cellreportr-cr-merge-rules.qmd)
+- [Recover experimental keys from a folder hierarchy](../spatial-imaging/cellreportr-cr-parse-paths.qmd)
+- [Detect collisions when standardising measurement names](../spatial-imaging/cellspecr-cs-marker-map.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

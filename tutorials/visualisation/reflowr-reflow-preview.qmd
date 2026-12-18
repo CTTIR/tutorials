@@ -1,0 +1,142 @@
+---
+title: "Inspect a page palette in both reading modes · reflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a palette be inspected against its actual background?"
+categories:
+  - Data Visualisation
+  - reflowR
+  - ggplot2
+---
+
+## How can a palette be inspected against its actual background?
+
+A colour swatch alone does not tell us how a word will look on the page. Retrieve the preview for a named scheme, extract the text roles used in each mode and draw each sample directly on its intended page colour. The example uses a temporary local viewer callback so the script can also run without an open browser.
+
+## Set up the calculation
+
+The calculation uses reflowR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to reflow_preview and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Role column.
+
+An explicit display specification makes a figure easier to review after a change of input or a move to a different publication format. Record the role of each colour, the ordering of categories and the treatment of empty cells. Keep the numeric table with the chart. The script saves the illustrated result separately from the numerical comparison so that both can be inspected at their original sizes.
+
+## Read the comparison
+
+![](../../examples/reflowr-reflow-preview/detail.png){fig-alt="Two background bands show the same four roles under dark and light settings." width="100%"}
+
+Two background bands show the same four roles under dark and light settings. The link samples have the lowest calculated contrast in each row, about 5.51 and 6.08 respectively. Body text and headings share the same light-mode ratio. In dark mode their values differ. These comparisons refer only to the exact colours used here.
+
+Light ranges from 5.5054 to 15.427. Dark ranges from 6.0822 to 16.102. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Convert each channel from its encoded value to linear intensity before calculating relative luminance. Divide the lighter luminance plus 0.05 by the darker luminance plus 0.05. Reversing foreground and background must preserve the ratio. This calculation alone cannot assess font size, weight or keyboard focus.
+
+## Try a change
+
+Replace the page background with the surface colour used for a code example and recalculate the ratios. A role that stands out in the page body may be harder to read inside an inset panel. Also inspect the actual text at normal size and check whether links can be recognised without colour.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/reflowr-reflow-preview/comparison.png" alt="Light, Dark by Role. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Light, Dark by Role"><thead><tr><th scope="col">Role</th><th scope="col">Light</th><th scope="col">Dark</th></tr></thead><tbody>
+<tr><th scope="row">text</th><td>15.42702</td><td>11.51846</td></tr>
+<tr><th scope="row">heading</th><td>15.42702</td><td>16.10219</td></tr>
+<tr><th scope="row">muted</th><td>6.923067</td><td>7.011971</td></tr>
+<tr><th scope="row">link</th><td>5.505377</td><td>6.082195</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/reflowr-reflow-preview/example.R" download="reflowr-reflow-preview-example.R" class="no-external-icon">R script</a><a href="../../examples/reflowr-reflow-preview/observations.csv" download="reflowr-reflow-preview-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/reflowr-reflow-preview/comparison.csv" download="reflowr-reflow-preview-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/reflowr-reflow-preview/comparison.png" download="reflowr-reflow-preview-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4604)
+preview <- function(name) {
+  previous <- options(viewer = function(path) stopifnot(file.exists(path)))
+  on.exit(options(previous))
+  reflowR::reflow_preview(name)
+}
+p <- preview("brand")
+dat <- data.frame(Role = c("text", "heading", "muted", "link"),
+                  Light = c(p$text_light, p$heading_light, p$muted_light, p$link_light),
+                  Dark = c(p$text_dark, p$heading_dark, p$muted_dark, p$link_dark))
+luminance <- function(colours) {
+  v <- grDevices::col2rgb(colours) / 255
+  lin <- ifelse(v <= .04045, v / 12.92, ((v + .055) / 1.055)^2.4)
+  as.numeric(c(.2126, .7152, .0722) %*% lin)
+}
+ratio <- function(x, bg) {
+  a <- luminance(x)
+  b <- luminance(bg)
+  (pmax(a, b) + .05) / (pmin(a, b) + .05)
+}
+tab <- data.frame(Role = dat$Role, Light = ratio(dat$Light, p$page_light),
+                  Dark = ratio(dat$Dark, p$page_dark))
+swatches <- data.frame(Role = dat$Role, stack(dat[2:3]), bg = rep(c(p$page_light, p$page_dark), each = 4))
+g <- ggplot2::ggplot(swatches, ggplot2::aes(Role, ind)) +
+  ggplot2::geom_tile(ggplot2::aes(fill = bg)) +
+  ggplot2::geom_text(ggplot2::aes(label = Role, colour = values), size = 6) +
+  ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
+  ggplot2::labs(x = NULL, y = NULL) + ggplot2::theme_minimal(base_size = 13)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep empty combinations visible in a categorical matrix](../spatial-imaging/phenoscapr-plotalterationmatrix.qmd)
+- [Make heatmap order independent of the input file](reflowr-reflow-figure-recipe.qmd)
+- [reflowR example and implementation](https://github.com/CTTIR/reflowR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

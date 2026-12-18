@@ -1,6 +1,7 @@
 ---
 title: "Quantifying Heterogeneity: Q and I^2"
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Cochran's Q, I-squared, and their interpretation in meta-analysis"
 categories:
   - Meta-Analysis
@@ -61,6 +62,88 @@ cat("I^2 =", round(res$I2, 1), "%;  tau^2 =", round(res$tau2, 3), "\n")
 
 A reporting sentence: "Between-study heterogeneity was substantial: $Q = 31.4$ (df $= 11$, $p = 0.001$), $I^2 = 65 \%$, $\tau^2 = 0.07$ ($\tau = 0.26$). The 95 % prediction interval for the true effect in a future study was $[-0.10, 0.85]$, far wider than the confidence interval on the pooled mean ($[0.21, 0.55]$). The random-effects model is therefore appropriate, and a pre-specified meta-regression on study year and population age was conducted to explain the heterogeneity." Always combine the three statistics with the prediction interval.
 
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/heterogeneity-q-i2/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.007904105</td><td>0.02761136</td><td>0.1428741</td></tr>
+<tr><th scope="row">2</th><td>-0.1044091</td><td>0.2409854</td><td>0.215901</td></tr>
+<tr><th scope="row">3</th><td>-0.008114726</td><td>0.0620394</td><td>0.1484224</td></tr>
+<tr><th scope="row">4</th><td>0.4243066</td><td>0.1730214</td><td>0.07895826</td></tr>
+<tr><th scope="row">5</th><td>-0.4039795</td><td>0.03205174</td><td>0.1566811</td></tr>
+<tr><th scope="row">6</th><td>0.2651405</td><td>0.04677286</td><td>0.1325073</td></tr>
+<tr><th scope="row">7</th><td>0.2465698</td><td>0.1786333</td><td>0.1152534</td></tr>
+<tr><th scope="row">8</th><td>0.1948982</td><td>0.2185631</td><td>0.1229957</td></tr>
+<tr><th scope="row">9</th><td>0.2501446</td><td>0.02032139</td><td>0.1363994</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/heterogeneity-q-i2/example.R" download="heterogeneity-q-i2-example.R" class="no-external-icon">R script</a><a href="../../examples/heterogeneity-q-i2/observations.csv" download="heterogeneity-q-i2-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/heterogeneity-q-i2/comparison.csv" download="heterogeneity-q-i2-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/heterogeneity-q-i2/comparison.png" download="heterogeneity-q-i2-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(13156214)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
 ## Practical Tips
 
 - Do not rely on $Q$'s $p$-value alone; it is underpowered when $k$ is small and over-powered when individual studies are very precise. Always interpret it alongside $I^2$ and $\tau^2$.
@@ -73,3 +156,7 @@ A reporting sentence: "Between-study heterogeneity was substantial: $Q = 31.4$ (
 ## R Packages Used
 
 `metafor::rma()` for the canonical $Q$, $I^2$, and $\tau^2$ output, with `confint()` for variance-component intervals and `predict()` for prediction intervals; `meta::metagen()` and related `meta` functions for the alternative interface; `dmetar` for Knapp–Hartung-corrected heterogeneity reporting; `metafor` `permutest()` for permutation-based heterogeneity inference under small $k$.
+
+## Go further
+
+- [Combining dependent effects from one source](dependent-effects.qmd)

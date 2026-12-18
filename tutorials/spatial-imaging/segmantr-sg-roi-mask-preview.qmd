@@ -1,0 +1,140 @@
+---
+title: "Find small objects that vanish in a mask preview · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why might a smaller preview show more objects than a larger one?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - ggplot2
+---
+
+## Why might a smaller preview show more objects than a larger one?
+
+Place six labelled squares of increasing size at different offsets along a diagonal. Request a series of smaller previews and count the distinct positive values that survive in each view. The simplest question is whether every original identifier still appears at least once. A second question concerns the combined fraction of occupied pixels.
+
+## Set up the calculation
+
+The calculation uses segmantR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to sg_roi_mask_preview and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 8 rows, identified by the Limit column.
+
+Check the coordinate convention before comparing an annotation and its raster representation. Store which dimension is horizontal, where the origin lies and whether a rectangle includes its far boundary. The R script constructs the original objects and saves the values used in the comparison. A reduced preview is useful for navigation, but counts of the original labels belong with the full grid.
+
+## Read the comparison
+
+![](../../examples/segmantr-sg-roi-mask-preview/detail.png){fig-alt="The preview at a limit of twelve shows four objects while the one at sixteen shows three." width="100%"}
+
+The preview at a limit of twelve shows four objects while the one at sixteen shows three. Both are sampled from the same grid. At full size all six labels are present. A small shift in the sampling lattice can miss a tiny square entirely while leaving the total occupied fraction nearly unchanged.
+
+Width ranges from 8 to 128. Share ranges from 0.02686 to 0.048611. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count distinct positive integers before summing occupied pixels. The former counts represented labels and the latter depends heavily on the largest squares. Use the actual width returned by the preview function on the horizontal axis because some limits produce narrower arrays than requested.
+
+## Try a change
+
+Shift the smallest square by one unit and repeat the sequence of preview sizes. Track which labels disappear at each limit using a set difference against the full legend. Two views with the same count can retain different objects. Consider adding a separate symbol at each original centre for an overview.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-mask-preview/comparison.png" alt="Width, Found, Visible, Share by Limit. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Width, Found, Visible, Share by Limit"><thead><tr><th scope="col">Limit</th><th scope="col">Width</th><th scope="col">Found</th><th scope="col">Visible</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">8</th><td>8</td><td>2</td><td>2</td><td>0.03125</td></tr>
+<tr><th scope="row">12</th><td>12</td><td>4</td><td>7</td><td>0.04861111</td></tr>
+<tr><th scope="row">16</th><td>16</td><td>3</td><td>9</td><td>0.03515625</td></tr>
+<tr><th scope="row">24</th><td>22</td><td>4</td><td>13</td><td>0.0268595</td></tr>
+<tr><th scope="row">32</th><td>32</td><td>4</td><td>30</td><td>0.02929688</td></tr>
+<tr><th scope="row">48</th><td>43</td><td>4</td><td>54</td><td>0.02920498</td></tr>
+<tr><th scope="row">64</th><td>64</td><td>5</td><td>121</td><td>0.02954102</td></tr>
+<tr><th scope="row">128</th><td>128</td><td>6</td><td>485</td><td>0.02960205</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-mask-preview/example.R" download="segmantr-sg-roi-mask-preview-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-mask-preview/observations.csv" download="segmantr-sg-roi-mask-preview-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-mask-preview/comparison.csv" download="segmantr-sg-roi-mask-preview-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-mask-preview/comparison.png" download="segmantr-sg-roi-mask-preview-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4696)
+dat <- data.frame(Size = c(1, 2, 4, 8, 12, 16), X = c(5, 22, 36, 54, 72, 98))
+layer <- segmantR::sg_roi_layer("boxes")
+for (i in seq_len(nrow(dat))) {
+  x <- dat$X[i]
+  w <- dat$Size[i]
+  layer <- segmantR::sg_roi_layer_add(layer,
+    segmantR::sg_roi_rect(x, x, x + w, x + w, label = LETTERS[i]))
+}
+m <- segmantR::sg_roi_mask(segmantR::sg_roi_project(segmantR::sg_roi_frame(c(128, 128)), layer),
+                            "labelled")
+tab <- do.call(rbind, lapply(c(8, 12, 16, 24, 32, 48, 64, 128), function(k) {
+  v <- segmantR::sg_roi_mask_preview(m, max_dim = k)
+  data.frame(Limit = k, Width = ncol(v), Found = length(unique(v[v > 0])),
+             Visible = sum(v > 0), Share = mean(v > 0))
+}))
+stopifnot(tail(tab$Found, 1) == 6)
+g <- ggplot2::ggplot(tab, ggplot2::aes(Width, Found)) +
+  ggplot2::geom_point(size = 4, colour = "#007A73") + ggplot2::geom_hline(yintercept = 6, linetype = 2) +
+  ggplot2::scale_y_continuous(limits = c(0, 6), breaks = 0:6) + ggplot2::theme_minimal(base_size = 15)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Link a zoom request to a region of interest](../spectral-imaging/hyperannotatr-at-canvas-fit.qmd)
+- [Check the area fraction of a downsampled annotation](../spectral-imaging/hyperannotatr-at-mask-preview.qmd)
+- [Reconcile object labels with measured pixel counts](segmantr-sg-mask-legend.qmd)
+- [Match region names to the pixels in an exported mask](segmantr-sg-roi-mask-legend.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

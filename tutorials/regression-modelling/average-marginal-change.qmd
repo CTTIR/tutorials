@@ -1,0 +1,125 @@
+---
+title: "Average changes on the probability scale"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does a one-unit change in a predictor mean for the people represented by a fitted model?"
+categories:
+  - Regression & Modelling
+  - stats
+  - broom
+---
+
+## What does a one-unit change in a predictor mean for the people represented by a fitted model?
+
+A logistic coefficient measures the change in log odds at fixed values of the other predictors. Reporting a change in probability requires a starting point. On the flatter ends of the logistic curve the same change in log odds moves the probability less than it would near the centre.
+
+## Building the comparison
+
+Simulate four hundred records with two continuous predictors and a binary response. Inspect the coefficients in the tidy model summary. Now predict twice for every record, first using the original values and again after increasing the first predictor. Take the difference within each record before averaging. This preserves the observed distribution of the second predictor and its pairing with the first.
+
+For a comparison, construct a single artificial record at the two sample means. Apply the same shift to that record. For a full unit the change there is about 0.348, while the mean over the original records is about 0.245. Averaging inputs before applying a curved function can have a substantial effect on the answer.
+
+## Reading the results
+
+The last column divides the average difference by the step length. With a very small positive step this approaches the average derivative. For a model without interactions the derivative at each row is the fitted slope multiplied by the fitted probability and its complement. The direct calculation printed beneath the model is a check on the smallest step.
+
+Read the smallest step in units of probability per unit change before comparing it with the unit step. A difference for one thousandth of a unit is small even when the underlying derivative is substantial.
+
+## A further experiment
+
+Repeat the analysis with a product term between the predictors and work out which part of the derivative changes. For an indicator variable compare zero and one explicitly. Check whether both settings are represented across the other covariates. These are model-based predictions, and interpreting them as effects of an intervention would require further assumptions about the data-generating process.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Average changes on the probability scale">
+<h3>Average changes on the probability scale</h3>
+<img class="example-static" loading="lazy" src="../../examples/average-marginal-change/comparison.png" alt="Average, AtMeans, PerUnit by Step. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Average, AtMeans, PerUnit by Step"><thead><tr><th scope="col">Step</th><th scope="col">Average</th><th scope="col">AtMeans</th><th scope="col">PerUnit</th></tr></thead><tbody>
+<tr><th scope="row">0.001</th><td>0.0002177783</td><td>0.0002624244</td><td>0.2177783</td></tr>
+<tr><th scope="row">0.01</th><td>0.00218135</td><td>0.002634626</td><td>0.218135</td></tr>
+<tr><th scope="row">0.05</th><td>0.01098514</td><td>0.01340351</td><td>0.2197028</td></tr>
+<tr><th scope="row">0.1</th><td>0.02216198</td><td>0.02738044</td><td>0.2216198</td></tr>
+<tr><th scope="row">0.2</th><td>0.04506027</td><td>0.05702252</td><td>0.2253013</td></tr>
+<tr><th scope="row">0.4</th><td>0.09279263</td><td>0.1225953</td><td>0.2319816</td></tr>
+<tr><th scope="row">0.6</th><td>0.142567</td><td>0.1950113</td><td>0.2376116</td></tr>
+<tr><th scope="row">0.8</th><td>0.193625</td><td>0.271498</td><td>0.2420312</td></tr>
+<tr><th scope="row">1</th><td>0.2451022</td><td>0.3485734</td><td>0.2451022</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/average-marginal-change/example.R" download="average-marginal-change-example.R" class="no-external-icon">R script</a><a href="../../examples/average-marginal-change/observations.csv" download="average-marginal-change-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/average-marginal-change/comparison.csv" download="average-marginal-change-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/average-marginal-change/comparison.png" download="average-marginal-change-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(829)
+dat <- data.frame(x=rnorm(400),z=rnorm(400))
+dat$y <- rbinom(400,1,plogis(-1+1.6*dat$x+.8*dat$z))
+fit <- glm(y~x+z,data=dat,family=binomial())
+print(broom::tidy(fit))
+calc <- function(h) {
+  p <- function(d) predict(fit,d,type="response")
+  change <- function(d) p(transform(d,x=x+h))-p(d)
+  atmean <- data.frame(x=mean(dat$x),z=mean(dat$z))
+  data.frame(Step=h,Average=mean(change(dat)),AtMeans=change(atmean),
+             PerUnit=mean(change(dat))/h)
+}
+tab <- do.call(rbind,lapply(c(.001,.01,.05,.1,.2,.4,.6,.8,1),calc))
+print(mean(fitted(fit)*(1-fitted(fit)))*coef(fit)[2])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Logistic Regression](logistic-regression.qmd)
+- [Group means and changes within groups](group-mean-centering.qmd)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [broom package documentation](https://cran.r-project.org/package=broom)

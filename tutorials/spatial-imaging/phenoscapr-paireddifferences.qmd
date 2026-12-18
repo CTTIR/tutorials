@@ -1,0 +1,124 @@
+---
+title: "Fixing the direction of a paired contrast · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do we ensure a positive change means an increase?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## How do we ensure a positive change means an increase?
+
+Give each unit one row containing its two measurements. Define the first operand as after and the second as before. The subtraction retains the pairing and its sign. A declaration of the expected direction documents a hypothesis and should leave negative or zero observations visible.
+
+## Inspect the comparison
+
+Use `phenoscapR::PairedDifferences()` to follow the example. Look for Unit 4 and 6 in the table. These give the low and high values of Before, respectively 3 and 12. After ranges from 2 to 12. The first rows attaining those limits have Unit values 4 and 8, respectively. Select Unit 8 to see how the values line up in a single case. Its readings are Before 7, After 12, Change 5.
+
+Follow Before and After together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Unit before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Check the unit with equal measurements and the unit that falls from twelve to nine. Reverse the operands and verify that the differences change sign without changing their absolute ranks. Sorting the two columns independently is a useful deliberately incorrect comparison. It preserves both marginal means and can radically alter the variance of differences, because the within-pair covariance has been lost.
+
+## Choose the unit before resampling
+
+A sensitivity calculation can be organised around whole units. Remove a complete independent unit, rebuild the statistic and keep its identifier next to the result. Inspect the distribution of changes rather than retaining only the most dramatic one. If units contribute unequal numbers of records, compare a calculation with equal unit weights to a record-weighted calculation. That comparison distinguishes influence due to size from influence due to unusual values.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `id`, `before`, `after`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PairedDifferences() with phenoscapR">
+<h3>Explore PairedDifferences() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-paireddifferences/comparison.png" alt="Before, After, Change by Unit. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Before, After, Change by Unit"><thead><tr><th scope="col">Unit</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>7</td><td>7</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>5</td><td>6</td><td>1</td></tr>
+<tr><th scope="row">7</th><td>5</td><td>8</td><td>3</td></tr>
+<tr><th scope="row">8</th><td>7</td><td>12</td><td>5</td></tr>
+<tr><th scope="row">3</th><td>9</td><td>10</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>3</td><td>2</td><td>-1</td></tr>
+<tr><th scope="row">2</th><td>7</td><td>6</td><td>-1</td></tr>
+<tr><th scope="row">6</th><td>12</td><td>9</td><td>-3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-paireddifferences/example.R" download="phenoscapr-paireddifferences-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-paireddifferences/observations.csv" download="phenoscapr-paireddifferences-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-paireddifferences/comparison.csv" download="phenoscapr-paireddifferences-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-paireddifferences/comparison.png" download="phenoscapr-paireddifferences-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(id = 1:8, before = c(5,7,9,3,7,12,5,7),
+                  after = c(6,6,10,2,7,9,8,12))
+dat <- dat[sample(nrow(dat)), ]
+a <- PairedDifferences(dat, "id",
+    list(list(name = "change", x = "after", y = "before", expected = "greater")))
+tab <- dplyr::transmute(a, Unit = id, Before = y, After = x, Change = difference)
+stopifnot(all(tab$After - tab$Before == tab$Change))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count nonzero increases directly from the original paired values in the result table. A tied pair contributes to neither direction.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$After > x$Before)
+```
+
+The result from the supplied file is **4**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Leaving out one pair in an exact signed test](../spatial-imaging/phenoscapr-exactpairedtests.qmd)
+- [Reading observed and expected neighbour pairs](../spatial-imaging/phenoscapr-interactionmatrix.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

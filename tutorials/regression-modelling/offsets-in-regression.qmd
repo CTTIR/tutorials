@@ -1,6 +1,7 @@
 ---
 title: Offsets in Regression
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Treating exposure time or person-years as a known component of the linear predictor
 categories:
   - "Regression & Modelling"
@@ -60,6 +61,86 @@ With the offset, the slope coefficient is the log-rate ratio per unit increase i
 ## Interpretation
 
 A reporting sentence: "After accounting for variable follow-up via an offset of $\log(\text{person-years})$, each unit increase in $x$ was associated with a 65 % higher event rate per person-year (rate ratio 1.65, 95 % CI 1.32 to 2.05, $p < 0.001$); omitting the offset gives a misleading 'count ratio' of 1.43 that conflates the rate effect with average follow-up." Always state the exposure unit (person-years, 1000 admissions, kilobases) when reporting rate ratios.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Count variation under unequal observation times">
+<h3>Count variation under unequal observation times</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/offsets-in-regression/comparison.png" alt="Count, Rate, Variance by Time. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Rate, Variance by Time"><thead><tr><th scope="col">Time</th><th scope="col">Count</th><th scope="col">Rate</th><th scope="col">Variance</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.84</td><td>1.84</td><td>1.64</td></tr>
+<tr><th scope="row">2</th><td>4.24</td><td>2.12</td><td>5.44</td></tr>
+<tr><th scope="row">3</th><td>5.72</td><td>1.906667</td><td>9.293333</td></tr>
+<tr><th scope="row">4</th><td>7.68</td><td>1.92</td><td>5.976667</td></tr>
+<tr><th scope="row">5</th><td>8.92</td><td>1.784</td><td>5.41</td></tr>
+<tr><th scope="row">6</th><td>13.16</td><td>2.193333</td><td>15.22333</td></tr>
+<tr><th scope="row">7</th><td>14.08</td><td>2.011429</td><td>16.82667</td></tr>
+<tr><th scope="row">8</th><td>16.16</td><td>2.02</td><td>17.22333</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/offsets-in-regression/example.R" download="offsets-in-regression-example.R" class="no-external-icon">R script</a><a href="../../examples/offsets-in-regression/observations.csv" download="offsets-in-regression-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/offsets-in-regression/comparison.csv" download="offsets-in-regression-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/offsets-in-regression/comparison.png" download="offsets-in-regression-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4954676)
+dat <- data.frame(exposure = rep(1:8, each = 25))
+dat$count <- rpois(nrow(dat), 2 * dat$exposure)
+blocks <- split(dat$count, dat$exposure)
+tab <- data.frame(Time = 1:8, Count = sapply(blocks, mean),
+                  Rate = sapply(blocks, mean)/(1:8), Variance = sapply(blocks, var))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

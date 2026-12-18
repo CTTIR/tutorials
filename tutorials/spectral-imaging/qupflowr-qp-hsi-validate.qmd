@@ -1,0 +1,133 @@
+---
+title: "Check a pixel transform against a known inverse · qupflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does a one-pixel error in an inverse transform look like?"
+categories:
+  - Spectral Imaging
+  - qupflowR
+  - purrr
+---
+
+## What does a one-pixel error in an inverse transform look like?
+
+A registered view shifts a small grid horizontally and reverses the vertical direction. Store the forward mapping and its inverse together with the original and display dimensions. The example uses integer pixel centres beginning at zero. Introduce a controlled horizontal offset in the inverse and send the proposed record through the package check.
+
+## Set up the calculation
+
+The calculation uses qupflowR with purrr. Start with the supplied R script in an empty working directory. Find the call to qp_hsi_validate and inspect the object passed to it before running the remaining lines. The input file contains 15 records. The results table has 5 rows, identified by the Shift column.
+
+State which grid or project version the proposed change refers to. A region can have the correct size yet be attached to a different position or frame. Keep the original and the proposed result separate while comparing the two. The script builds the full objects in memory and the input file records the values or settings needed to follow the numerical example.
+
+## Read the comparison
+
+Only the unchanged inverse is accepted against the original record. Shifts of minus two and plus two both yield a maximum absolute error of two. The magnitude exposes disagreement but loses direction. Plot the signed residuals against the original grid to distinguish a uniform translation from a reversed axis.
+
+Discrepancy ranges from 0 to 2. Accepted ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Append a row of ones to the coordinate matrix and multiply first by the forward matrix and then by the proposed inverse. The product should reproduce each original point. The separate package comparison also checks agreement with the declared reference record. A correct inverse alone cannot prove that the declared frame was intended.
+
+## Try a change
+
+Replace the horizontal shift with an error in the vertical sign. Recalculate the residuals for all fifteen input positions. The error now depends on position. Test the four corners separately and check whether an interior point would have been sufficient to reveal the change.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/qupflowr-qp-hsi-validate/comparison.png" alt="Discrepancy, Accepted by Shift. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Discrepancy, Accepted by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Discrepancy</th><th scope="col">Accepted</th></tr></thead><tbody>
+<tr><th scope="row">-2</th><td>2</td><td>0</td></tr>
+<tr><th scope="row">-1</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">0</th><td>0</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/qupflowr-qp-hsi-validate/example.R" download="qupflowr-qp-hsi-validate-example.R" class="no-external-icon">R script</a><a href="../../examples/qupflowr-qp-hsi-validate/observations.csv" download="qupflowr-qp-hsi-validate-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/qupflowr-qp-hsi-validate/comparison.csv" download="qupflowr-qp-hsi-validate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/qupflowr-qp-hsi-validate/comparison.png" download="qupflowr-qp-hsi-validate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4591)
+tag <- digest::digest("synthetic transform", algo = "sha256", serialize = FALSE)
+r <- list(contract = "hsi-registration-v1", recording_id = "demo", frame_id = "f1",
+          slot = 1L, stream = "cube", observation_id = "seed",
+          source_sha256 = tag, interpretation_sha256 = tag, revision_sha256 = tag, geometry_sha256 = tag,
+          transform_revision = "r1", centre = "zero_based", units = "pixel",
+          native_dims = c(5L, 3L), view_dims = c(7L, 6L),
+          forward = c(1, 0, 1, 0, -1, 4, 0, 0, 1), inverse = c(1, 0, -1, 0, -1, 4, 0, 0, 1),
+          review = "reviewed", loss = "none")
+dat <- expand.grid(X = 0:4, Y = 0:2)
+points <- rbind(dat$X, dat$Y, 1)
+view <- matrix(r$forward, 3, byrow = TRUE) %*% points
+tab <- purrr::map_dfr(-2:2, function(k) {
+  obj <- r
+  obj$inverse[3] <- obj$inverse[3] + k
+  back <- matrix(obj$inverse, 3, byrow = TRUE) %*% view
+  ok <- tryCatch({ qupflowR::qp_hsi_validate(obj, r); TRUE }, error = function(e) FALSE)
+  data.frame(Shift = k, Discrepancy = max(abs(back - points)), Accepted = as.integer(ok))
+})
+stopifnot(all(tab$Accepted == (tab$Shift == 0)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspect a proposed annotation merge before applying it](hyperannotatr-at-stage-qupflowr.qmd)
+- [Keep unknown labels separate from the background](hypermodr-hm-stage-annotations.qmd)
+- [Recover a proposed displacement from a moving patch](hypervideor-hv-proposal.qmd)
+- [Review the change in area before replacing a stored mask](../spatial-imaging/segmantr-sg-replace-mask.qmd)
+- [qupflowR example and implementation](https://github.com/CTTIR/qupflowR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,6 +1,7 @@
 ---
 title: Subgroup Forest Plots
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Visual summary of subgroup-specific effects and interaction tests
 categories:
   - Clinical Biostatistics
@@ -60,6 +61,96 @@ The resulting plot is a vertical list of subgroups with horizontal confidence in
 ## Interpretation
 
 A reporting sentence: "The forest plot showed the treatment effect was present across all eight pre-specified subgroups; directional heterogeneity was observed by sex (point estimate 0.43 in women vs 0.18 in men) and disease severity (0.55 in severe vs 0.12 in mild patients). Formal tests for interaction were not significant ($p_{\mathrm{sex}} = 0.11$, $p_{\mathrm{severity}} = 0.07$), suggesting the observed within-subgroup differences may reflect sampling rather than genuine effect modification. Subgroups were pre-specified in the SAP." Always report formal interaction tests, not within-subgroup $p$-values.
+
+## Reading the gaps between rows
+
+Consider two rows showing estimated gains of four units and two units. Their standard errors are 1.5 and 1.2 units. With independent groups, an approximate interval for the first gain runs from 1.06 to 6.94, while the interval for the second runs from minus 0.35 to 4.35. Only the first excludes zero.
+
+The difference in gains is two units. Its standard error is the square root of the sum of the two squared standard errors, about 1.92. Its approximate interval runs from minus 1.77 to 5.77. Display that comparison as a separate interaction result. Comparing the individual intervals with the vertical reference line answers a different question from comparing the rows with one another.
+
+If the same people contribute to several rows, the independent calculation no longer applies. For example, an age subgroup and a region subgroup can overlap. Use contrasts from a model that retains that dependence. In the caption, identify which rows partition the sample and which reuse observations. Leave space for the denominators and state whether the order of the rows was decided before the estimates were inspected.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/forest-plot-subgroup/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.502379</td><td>0.04011264</td><td>0.4404572</td></tr>
+<tr><th scope="row">2</th><td>0.1929603</td><td>0.2369059</td><td>0.5205487</td></tr>
+<tr><th scope="row">3</th><td>0.6073773</td><td>0.3015304</td><td>0.3719537</td></tr>
+<tr><th scope="row">4</th><td>0.6015822</td><td>0.06209802</td><td>0.4324375</td></tr>
+<tr><th scope="row">5</th><td>0.8286225</td><td>0.04463565</td><td>0.4249216</td></tr>
+<tr><th scope="row">6</th><td>0.7219892</td><td>0.07590618</td><td>0.4200197</td></tr>
+<tr><th scope="row">7</th><td>0.6163201</td><td>0.09435895</td><td>0.4248767</td></tr>
+<tr><th scope="row">8</th><td>-0.1571419</td><td>0.05154847</td><td>0.4755557</td></tr>
+<tr><th scope="row">9</th><td>0.1585688</td><td>0.09290377</td><td>0.4720662</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/forest-plot-subgroup/example.R" download="forest-plot-subgroup-example.R" class="no-external-icon">R script</a><a href="../../examples/forest-plot-subgroup/observations.csv" download="forest-plot-subgroup-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/forest-plot-subgroup/comparison.csv" download="forest-plot-subgroup-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/forest-plot-subgroup/comparison.png" download="forest-plot-subgroup-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(1651179)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

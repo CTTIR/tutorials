@@ -1,6 +1,7 @@
 ---
 title: One-Way ANOVA
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Comparing means across three or more independent groups via the F-test
 categories:
   - Inferential Statistics
@@ -76,31 +77,103 @@ TukeyHSD(fit)
 
 ## Output & Results
 
-```
-            Df Sum Sq Mean Sq F value  Pr(>F)
-group        3    891   297.0    4.83 0.00317 **
-Residuals  116   7135    61.5
-
-Eta2 (partial) | 95% CI
---------------------------
-0.11          | [0.02, 1.00]
-
-        Tukey multiple comparisons of means 95% family-wise confidence level
-
-         diff    lwr    upr  p adj
-B-A   5.421   -0.58  11.42 0.097
-C-A   8.215    2.21  14.22 0.003
-D-A   4.129   -1.87  10.13 0.287
-C-B   2.794   -3.21   8.79 0.627
-D-B  -1.292   -7.29   4.71 0.943
-D-C  -4.086  -10.09   1.92 0.297
-```
-
-F(3, 116) = 4.83, p = 0.003, rejects equal means. Tukey identifies C vs. A as the significant pair.
+The ordinary analysis gives F = 6.134 with 3 and 116 degrees of freedom and p = 0.000657. Welch’s version gives F = 5.312 and p = 0.00249. The estimated group C mean exceeds the group A mean by 8.85 units, with simultaneous Tukey limits from 3.33 to 14.37.
 
 ## Interpretation
 
-Report: "A one-way ANOVA showed a significant group effect (F(3, 116) = 4.83, p = 0.003, $\eta^2 = 0.11$). Tukey HSD comparisons indicated that group C differed significantly from group A (mean difference 8.2, 95 % CI 2.2 to 14.2, adjusted p = 0.003)."
+The omnibus tests give evidence of a difference among the four means. In the equal-variance follow-up, C exceeds both A and D after adjustment. The C versus B comparison is less precise and its interval includes zero. A failure to distinguish a particular pair does not establish equal means.
+
+Check that the weighted average of the fitted group means equals the overall sample mean. With unequal sample sizes the simple average of the group means usually differs. This is also why a planned contrast that gives each group equal weight can answer a different question from pooling all observations. State the contrast weights explicitly and give the estimated difference in the original unit.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/one-way-anova/comparison.png" alt="Mean, Median, SD by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Median, SD by Group"><thead><tr><th scope="col">Group</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>3</td><td>3</td><td>1.581139</td></tr>
+<tr><th scope="row">B</th><td>5.4</td><td>5</td><td>3.04959</td></tr>
+<tr><th scope="row">C</th><td>5.6</td><td>6</td><td>1.140175</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/one-way-anova/example.R" download="one-way-anova-example.R" class="no-external-icon">R script</a><a href="../../examples/one-way-anova/observations.csv" download="one-way-anova-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/one-way-anova/comparison.csv" download="one-way-anova-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/one-way-anova/comparison.png" download="one-way-anova-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "anova_one_way"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(x = c(1, 2, 3, 4, 5, 2, 3, 5, 8, 9, 4, 5, 6, 6, 7), group = c("A", "A",
+"A", "A", "A", "B", "B", "B", "B", "B", "C", "C", "C", "C", "C"))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(group = inputs$group, x = inputs$x)
+by_group <- split(dat$x, dat$group)
+tab <- data.frame(Group = names(by_group),
+                  Mean = sapply(by_group, mean),
+                  Median = sapply(by_group, median),
+                  SD = sapply(by_group, sd))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(oneway.test(x ~ group, data = inputs, var.equal = TRUE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

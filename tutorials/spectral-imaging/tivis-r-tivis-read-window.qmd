@@ -1,0 +1,122 @@
+---
+title: "Check band order in a partial image read · tivis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does the first plane still represent the same band after a partial read?"
+categories:
+  - Spectral Imaging
+  - tivis.r
+  - matrixStats
+---
+
+## Does the first plane still represent the same band after a partial read?
+
+A reader may request bands one and three in either order. The returned array uses local plane positions. A method that always measures its first plane can therefore switch bands when the request changes. The example reads a small window twice from the same package file and deliberately reverses the requested order.
+
+## Set up the calculation
+
+The calculation uses tivis.r with matrixStats. Start with the supplied R script in an empty working directory. Find the call to tivis_read_window and inspect the object passed to it before running the remaining lines. The input file contains 24 records. The results table has 4 rows, identified by the Row column.
+
+Keep an explicit distinction between a location in the original file and its position in a subset. The script reconstructs the image array or reads the example supplied with the package. The CSV records the simulated values or a compact table derived from those observations. Review the requested region and the order of the returned dimensions before comparing a single number across two frames or two reads.
+
+## Read the comparison
+
+The first row has an average of about 0.124 in band one and 0.164 in band three. Select the second local plane of the reversed request to recover the original average of band one. The Unaligned column illustrates the difference that would have been attributed to the reader if only the first plane had been compared.
+
+First ranges from 0.1242 to 0.2008. Unaligned ranges from 0.16408 to 0.24438. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare complete arrays element by element before reducing them to row means. A column permutation would preserve those means while moving every pixel. The example uses band indices from the teaching file. A physical wavelength needs its own mapping and unit information.
+
+## Try a change
+
+Try a new window that begins at a later column. Keep the two requests paired and list the source columns next to their local coordinates. Next change only one of the windows. The comparison should now fail even when the two band identities are correctly aligned.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/tivis-r-tivis-read-window/comparison.png" alt="First, Reordered, Unaligned by Row. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Reordered, Unaligned by Row"><thead><tr><th scope="col">Row</th><th scope="col">First</th><th scope="col">Reordered</th><th scope="col">Unaligned</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1241973</td><td>0.1241973</td><td>0.1640814</td></tr>
+<tr><th scope="row">2</th><td>0.1284531</td><td>0.1284531</td><td>0.1642854</td></tr>
+<tr><th scope="row">3</th><td>0.1638124</td><td>0.1638124</td><td>0.2053698</td></tr>
+<tr><th scope="row">4</th><td>0.2007963</td><td>0.2007963</td><td>0.2443808</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tivis-r-tivis-read-window/example.R" download="tivis-r-tivis-read-window-example.R" class="no-external-icon">R script</a><a href="../../examples/tivis-r-tivis-read-window/observations.csv" download="tivis-r-tivis-read-window-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tivis-r-tivis-read-window/comparison.csv" download="tivis-r-tivis-read-window-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tivis-r-tivis-read-window/comparison.png" download="tivis-r-tivis-read-window-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4779)
+file <- tivis.r::tivis_example_file()
+read <- function(b) tivis.r::tivis_read_window(file, 1:4, 1:6, b)$data
+forward <- read(c(1, 3))
+reverse <- read(c(3, 1))
+dat <- expand.grid(Row = 1:4, Column = 1:6)
+dat$Band1 <- as.vector(forward[,,1])
+dat$Band3 <- as.vector(forward[,,2])
+tab <- data.frame(Row = 1:4, First = matrixStats::rowMeans2(forward[,,1]),
+                  Reordered = matrixStats::rowMeans2(reverse[,,2]),
+                  Unaligned = matrixStats::rowMeans2(reverse[,,1]))
+stopifnot(identical(forward[,,1], reverse[,,2]), identical(forward[,,2], reverse[,,1]))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Preserve frame and channel identity in a spectral image](../spatial-imaging/segmantr-sg-from-hsi-block.qmd)
+- [Audit motion estimates before sampling an image track](hypervideor-hv-track.qmd)
+- [tivis.r example and implementation](https://github.com/CTTIR/tivis.r)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

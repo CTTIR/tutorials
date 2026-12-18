@@ -1,0 +1,130 @@
+---
+title: "Simplification and the survival of small lobes · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a short polygon still represent a rippled boundary?"
+categories:
+  - "Spatial Image Analysis"
+  - segmantR
+  - sf
+---
+
+## Can a short polygon still represent a rippled boundary?
+
+A regular angular grid traces nine shallow lobes on an otherwise circular shape. Start every simplification from the dense source and use the same coordinate system throughout. Track the number of stored coordinates, including the repeated closing coordinate, and the change in area relative to the source.
+
+## Inspect the comparison
+
+Use `segmantR::sg_roi_simplify()` to follow the example. Drift ranges from -11.83379 to 2.355851. The first rows attaining those limits have Tolerance values 2 and 0.5, respectively. The top value occurs 2 times. The first minimum of Vertices is 9 at Tolerance 2. The maximum is 127 at Tolerance 0.01.
+
+Follow Drift and Vertices together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Tolerance before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+At a tolerance near the ripple amplitude, check which turning points survive. A ring with ten coordinates including closure has only nine distinct candidate corners. It cannot represent nine separate peaks and all intervening troughs with straight edges. Plot the dense and simplified boundaries together before accepting a small area error. Repeated simplification of previous outputs would create a different experiment.
+
+## A test for coordinate conventions
+
+A square centred on the diagonal can conceal an exchange of horizontal and vertical axes. Try a rectangular frame with a marked upper corner and an irregular region well away from its centre. Trace that corner through the operation. For a second implementation, distinguish a matrix row from a horizontal image coordinate and specify whether the origin refers to the first centre or the outside edge. Agreement on a symmetric example is a weak test of orientation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `input`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_roi_simplify() with segmantR">
+<h3>Explore sg_roi_simplify() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-simplify/comparison.png" alt="Vertices, Area, Drift by Tolerance. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Vertices, Area, Drift by Tolerance"><thead><tr><th scope="col">Tolerance</th><th scope="col">Vertices</th><th scope="col">Area</th><th scope="col">Drift</th></tr></thead><tbody>
+<tr><th scope="row">0.01</th><td>127</td><td>314.438</td><td>0.01571292</td></tr>
+<tr><th scope="row">0.05</th><td>46</td><td>314.2663</td><td>-0.1560206</td></tr>
+<tr><th scope="row">0.1</th><td>37</td><td>314.2621</td><td>-0.1602156</td></tr>
+<tr><th scope="row">0.25</th><td>23</td><td>309.3193</td><td>-5.102968</td></tr>
+<tr><th scope="row">0.5</th><td>10</td><td>316.7781</td><td>2.355851</td></tr>
+<tr><th scope="row">1</th><td>10</td><td>316.7781</td><td>2.355851</td></tr>
+<tr><th scope="row">1.5</th><td>10</td><td>313.0984</td><td>-1.323907</td></tr>
+<tr><th scope="row">2</th><td>9</td><td>302.5885</td><td>-11.83379</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-simplify/example.R" download="segmantr-sg-roi-simplify-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-simplify/observations.csv" download="segmantr-sg-roi-simplify-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/segmantr-sg-roi-simplify/comparison.csv" download="segmantr-sg-roi-simplify-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-simplify/comparison.png" download="segmantr-sg-roi-simplify-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+theta <- seq(0,2*pi,length.out=145)
+radius <- 10 + .5*sin(9*theta)
+xy <- cbind(15+radius*cos(theta),15+radius*sin(theta))
+xy[nrow(xy),] <- xy[1,]
+roi <- sg_roi_polygon(xy, label = "contour")
+initial <- sg_roi_area(roi)
+dat <- data.frame(input = c(.01,.05,.1,.25,.5,1,1.5,2))
+tab <- purrr::map_dfr(dat$input, function(k) {
+  b <- sg_roi_simplify(roi, k)
+  a <- sg_roi_area(b)
+  data.frame(Tolerance = k, Vertices = nrow(sf::st_coordinates(b$geometry)), Area = a,
+             Drift = a - initial)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Express the largest absolute drift as a percentage of the dense reference area. Recover the reference by subtracting signed drift from measured area.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*max(abs(x$Drift)/(x$Area-x$Drift))
+```
+
+The result from the supplied file is **3.76366**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Grid snapping and jumps in measured area](../spatial-imaging/segmantr-sg-roi-snap.qmd)
+- [Centroid, vertex mean and bounding box centre](../spatial-imaging/segmantr-sg-roi-centroid.qmd)
+- [segmantR in the package guide](../../methods.qmd#segmantr) · [source for the example version](https://github.com/CTTIR/segmantR/tree/ff58eaa5cd82db73db9e3c03aa354a833a2e8138) · [R package versions](../../examples/packages.csv)

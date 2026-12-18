@@ -1,0 +1,129 @@
+---
+title: "Match inner and outer labels before measuring fractions (simulation) · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can an incorrect join produce plausible area fractions?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - dplyr
+---
+
+## Can an incorrect join produce plausible area fractions?
+
+The outer regions of six artificial objects are listed in identifier order. Their inner regions arrive in a different order. Dividing one column by the other without a join produces fractions that can look reasonable even when they describe different objects. We retain both orders so the mistake can be reconstructed.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to segmantR::sg_segment_mesmer against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 6 records and the result has 6 rows.
+
+Represent each synthetic object by a small number of measurements whose interpretation is known. A pixel area, a ratio between two areas and a distance from a centre all describe different features of a shape. The example isolates one of those features. Its purpose is to make the numerical consequences of a choice visible before interpreting a model output.
+
+## Read the comparison
+
+The first outer area is 32 and its matching inner area is nine. The ratio is 0.28125. Pairing by position uses fifteen instead, giving 0.46875. Both values lie between zero and one. A simple range check therefore misses the error. The identifier match reveals its origin.
+
+Matched ranges from 0.15 to 0.5. Remainder ranges from 23 to 68. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The exercise assumes a one-to-one pairing of inner and outer labels. Check this relationship before summarising output from a model with multiple compartments. An inner region adjacent to several outer objects may require a spatial matching rule and a review of ambiguous cases.
+
+## Try a change
+
+Shuffle the inner table again. The matched result should remain the same after sorting by object key. Remove one inner region and keep the unmatched outer object in the result. Decide whether an absent counterpart is unknown or genuinely absent before replacing it with zero.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-segment-mesmer/comparison.png" alt="Matched, Positional, Remainder by Key. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Matched, Positional, Remainder by Key"><thead><tr><th scope="col">Key</th><th scope="col">Matched</th><th scope="col">Positional</th><th scope="col">Remainder</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.28125</td><td>0.46875</td><td>23</td></tr>
+<tr><th scope="row">2</th><td>0.2</td><td>0.225</td><td>32</td></tr>
+<tr><th scope="row">3</th><td>0.2083333</td><td>0.25</td><td>57</td></tr>
+<tr><th scope="row">4</th><td>0.5</td><td>0.5</td><td>24</td></tr>
+<tr><th scope="row">5</th><td>0.15</td><td>0.1</td><td>68</td></tr>
+<tr><th scope="row">6</th><td>0.2769231</td><td>0.1846154</td><td>47</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-segment-mesmer/example.R" download="segmantr-sg-segment-mesmer-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-segment-mesmer/observations.csv" download="segmantr-sg-segment-mesmer-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-segment-mesmer/comparison.csv" download="segmantr-sg-segment-mesmer-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-segment-mesmer/comparison.png" download="segmantr-sg-segment-mesmer-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4710)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- segmantR::sg_segment_mesmer
+planned <- quote(segmantR::sg_segment_mesmer(image, compartment = "both", image_mpp = spacing))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Key = 1:6, Outer = c(32,40,72,48,80,65))
+inner <- data.frame(Key = c(3,1,6,4,2,5), Inner = c(15,9,18,24,8,12))
+joined <- dplyr::left_join(dat, inner, by = "Key", relationship = "one-to-one")
+dat <- data.frame(dat, OtherKey = inner$Key, RawInner = inner$Inner)
+tab <- dplyr::transmute(joined, Key, Matched = Inner / Outer,
+                        Positional = inner$Inner / Outer, Remainder = Outer - Inner)
+stopifnot(all(tab$Remainder >= 0), any(tab$Matched != tab$Positional))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Test how a size filter changes object counts (simulation)](segmantr-sg-segment-cellpose.qmd)
+- [Approximate a circular boundary with radial samples (simulation)](segmantr-sg-segment-stardist.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

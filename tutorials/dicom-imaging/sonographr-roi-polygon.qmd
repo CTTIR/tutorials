@@ -1,0 +1,126 @@
+---
+title: "Counting pixel centres inside a closed polygon · sonographR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does a three-by-ten rectangle contain forty-four pixels?"
+categories:
+  - "DICOM Imaging"
+  - sonographR
+  - purrr
+---
+
+## Why does a three-by-ten rectangle contain forty-four pixels?
+
+Place the rectangle corners on integer pixel centres. The polygon rule includes the two boundary columns as well as the intervening columns. A width of three therefore includes four columns. A height of ten includes eleven rows. Their product is forty-four, while the continuous area is thirty square units.
+
+## Inspect the comparison
+
+Use `sonographR::roi_polygon()` to follow the example. BoundaryEffect ranges from 14 to 23. The first rows attaining those limits have Width values 3 and 12, respectively.
+
+Choose **Explore relationships** and put BoundaryEffect on the horizontal axis and PixelCount on the vertical axis. Follow the row slider from 3 to 12. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+For width w the excess is w plus eleven. Check this prediction at the widest rectangle. Shift every vertex by half a pixel in a larger frame and compare counts. The geometric area stays fixed. A binary centre rule, fractional pixel overlap and a continuous polygon integral are three different definitions of support. Choose one before comparing masks from different tools.
+
+## A test for coordinate conventions
+
+A square centred on the diagonal can conceal an exchange of horizontal and vertical axes. Try a rectangular frame with a marked upper corner and an irregular region well away from its centre. Trace that corner through the operation. For a second implementation, distinguish a matrix row from a horizontal image coordinate and specify whether the origin refers to the first centre or the outside edge. Agreement on a symmetric example is a weak test of orientation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 10 rows with the following fields in file order — `width`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore roi_polygon() with sonographR">
+<h3>Explore roi_polygon() with sonographR</h3>
+<img class="example-static" loading="lazy" src="../../examples/sonographr-roi-polygon/comparison.png" alt="PixelCount, Area, BoundaryEffect by Width. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="PixelCount, Area, BoundaryEffect by Width"><thead><tr><th scope="col">Width</th><th scope="col">PixelCount</th><th scope="col">Area</th><th scope="col">BoundaryEffect</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>44</td><td>30</td><td>14</td></tr>
+<tr><th scope="row">4</th><td>55</td><td>40</td><td>15</td></tr>
+<tr><th scope="row">5</th><td>66</td><td>50</td><td>16</td></tr>
+<tr><th scope="row">6</th><td>77</td><td>60</td><td>17</td></tr>
+<tr><th scope="row">7</th><td>88</td><td>70</td><td>18</td></tr>
+<tr><th scope="row">8</th><td>99</td><td>80</td><td>19</td></tr>
+<tr><th scope="row">9</th><td>110</td><td>90</td><td>20</td></tr>
+<tr><th scope="row">10</th><td>121</td><td>100</td><td>21</td></tr>
+<tr><th scope="row">11</th><td>132</td><td>110</td><td>22</td></tr>
+<tr><th scope="row">12</th><td>143</td><td>120</td><td>23</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sonographr-roi-polygon/example.R" download="sonographr-roi-polygon-example.R" class="no-external-icon">R script</a><a href="../../examples/sonographr-roi-polygon/observations.csv" download="sonographr-roi-polygon-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/sonographr-roi-polygon/comparison.csv" download="sonographr-roi-polygon-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sonographr-roi-polygon/comparison.png" download="sonographr-roi-polygon-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(sonographR)
+set.seed(2026)
+dat <- data.frame(width = 3:12)
+tab <- purrr::map_dfr(dat$width, function(w) {
+  xy <- rbind(c(5,5), c(5+w,5), c(5+w,15), c(5,15))
+  mask <- roi_polygon(c(20,30), xy)
+  data.frame(Width = w, PixelCount = sum(mask), Area = 10*w,
+             BoundaryEffect = sum(mask) - 10*w)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Verify the closed-rectangle prediction over the full sweep by comparing counted centres with eleven rows of width plus one.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$PixelCount-11*(x$Width+1)))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Counting triangles on an exposed voxel surface](../dicom-imaging/sonographr-surface-mesh.qmd)
+- [Measuring a colour fraction inside a fixed region](../dicom-imaging/sonographr-colour-signal.qmd)
+- [sonographR in the package guide](../../methods.qmd#sonographr) · [source for the example version](https://github.com/CTTIR/sonographR/tree/b26a45cb12643900dbcc450e86f9ea17e0ff1a54) · [R package versions](../../examples/packages.csv)

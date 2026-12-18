@@ -1,0 +1,131 @@
+---
+title: "Compare two scoring ranges with a fourth category · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What changes when a scale gains a fourth response option?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - dplyr
+---
+
+## What changes when a scale gains a fourth response option?
+
+Four separate ratings are added together. Increasing the number of options on each input from three to four opens up new totals and additional ways of obtaining some familiar totals. The example enumerates all possibilities in a small grid so the effect can be examined without assuming a probability distribution for the ratings.
+
+## Set up the calculation
+
+The calculation uses fracimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to mrust and inspect the object passed to it before running the remaining lines. The input file contains 256 records. The results table has 13 rows, identified by the Score column.
+
+Keep input columns in a fixed order and give each configuration a row. A grid makes it possible to trace a single output back to its contributing values. An observed distribution of scores alone does not provide that information. Where two settings produce the same result, mark whether the inputs were permuted, offsetting contributions cancelled or one component had no effect in that part of the grid.
+
+## Read the comparison
+
+There are 256 ordered input patterns. Forty four yield a total of ten. A pattern such as one, one, four, four reaches the same total as two, two, three, three but spans a wider range. MaximumSpan records the largest possible within-pattern difference. MeanSpan averages that difference over the ordered patterns at each total.
+
+Patterns ranges from 1 to 44. MaximumSpan ranges from 0 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script adds the input columns directly, checks the number of combinations and applies both scoring functions to the common subset. Agreement there tests arithmetic compatibility. It supplies no evidence that two real groups would use the extra response category with equal frequency.
+
+## Try a change
+
+Remove all rows containing a four. Compare the remaining frequency table with the table from the three-option version. For a common total such as eight, count how many of the original patterns disappear. The change in multiplicity shows why identical totals need not represent comparable combinations across instruments.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-mrust/comparison.png" alt="Patterns, MeanSpan, MaximumSpan by Score. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Patterns, MeanSpan, MaximumSpan by Score"><thead><tr><th scope="col">Score</th><th scope="col">Patterns</th><th scope="col">MeanSpan</th><th scope="col">MaximumSpan</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>4</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>10</td><td>1.4</td><td>2</td></tr>
+<tr><th scope="row">7</th><td>20</td><td>2</td><td>3</td></tr>
+<tr><th scope="row">8</th><td>31</td><td>2.322581</td><td>3</td></tr>
+<tr><th scope="row">9</th><td>40</td><td>2.5</td><td>3</td></tr>
+<tr><th scope="row">10</th><td>44</td><td>2.545455</td><td>3</td></tr>
+<tr><th scope="row">11</th><td>40</td><td>2.5</td><td>3</td></tr>
+<tr><th scope="row">12</th><td>31</td><td>2.322581</td><td>3</td></tr>
+<tr><th scope="row">13</th><td>20</td><td>2</td><td>3</td></tr>
+<tr><th scope="row">14</th><td>10</td><td>1.4</td><td>2</td></tr>
+<tr><th scope="row">15</th><td>4</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">16</th><td>1</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-mrust/example.R" download="fracimagr-mrust-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-mrust/observations.csv" download="fracimagr-mrust-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-mrust/comparison.csv" download="fracimagr-mrust-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-mrust/comparison.png" download="fracimagr-mrust-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4163)
+dat <- expand.grid(A = 1:4, B = 1:4, C = 1:4, D = 1:4)
+r <- with(dat, fracimagR::mrust(A, B, C, D))
+stopifnot(all(r$total == rowSums(dat)))
+dat$Score <- r$total
+dat$Span <- apply(dat[1:4], 1, function(x) diff(range(x)))
+tab <- dplyr::summarise(dplyr::group_by(dat, Score), Patterns = dplyr::n(),
+                          MeanSpan = mean(Span), MaximumSpan = max(Span))
+stopifnot(sum(tab$Patterns) == 4^4)
+sub <- dat[apply(dat[1:4], 1, max) <= 3, ]
+other <- with(sub, fracimagR::rust(A, B, C, D))
+stopifnot(all(other$total == sub$Score))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count ties in an additive score with four inputs](fracimagr-rust.qmd)
+- [Isolate a step interaction in an additive score](vascimagr-mess.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,6 +1,7 @@
 ---
 title: Bayesian ANOVA
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Posterior inference on group differences with credible intervals and contrast comparisons
 categories:
   - Bayesian Statistics
@@ -28,29 +29,118 @@ Approximately Normal residuals within groups, homogeneity of variance unless `si
 ## R Implementation
 
 ```r
+# Install logspline for the prior and posterior density comparison.
+stopifnot(requireNamespace("logspline", quietly = TRUE))
+set.seed(2026)
 library(brms); library(bayestestR)
 
 data(PlantGrowth)
 
 fit <- brm(weight ~ group, data = PlantGrowth,
            prior = prior(normal(0, 1), class = "b"),
-           chains = 4, iter = 2000, refresh = 0)
+           sample_prior = "yes", chains = 4, iter = 20000, seed = 2026, refresh = 0)
 
 # Pairwise contrasts
 pairs_summary <- pairs(emmeans::emmeans(fit, ~ group))
 pairs_summary
 
-# Bayes factors for effect
+# Bayes factors for the treatment coefficients relative to the reference
 bayesfactor_parameters(fit)
 ```
 
 ## Output & Results
 
-`emmeans()` returns the posterior marginal mean for each group; `pairs()` returns the posterior of every pairwise difference with an HPD or equal-tailed credible interval. `bayesfactor_parameters()` evaluates the Savage-Dickey density ratio at zero for each contrast, returning a Bayes factor for "non-zero contrast" against the null.
+Check the order of subtraction in the contrast table. The three pairs are control minus treatment one, control minus treatment two and treatment one minus treatment two. Each posterior draw supplies all three contrasts. The fitted treatment coefficients instead compare each treatment with the reference group. The coefficient Bayes factors apply to those two comparisons with the reference. A Bayes factor for the difference between treatments requires the appropriate induced prior on that difference.
 
 ## Interpretation
 
-A reporting sentence: "Posterior contrasts from a Bayesian one-way ANOVA showed `trt1` $-$ `ctrl` $= -0.37$ (95 % credible interval $-0.95$ to $0.21$, $\mathrm{BF}_{10} = 1.1$), `trt2` $-$ `ctrl` $= 0.49$ (95 % CrI 0.04 to 0.94, $\mathrm{BF}_{10} = 4.6$); the data weakly support a treatment-2 effect and are inconclusive about treatment 1." Pair the credible interval with the Bayes factor only when the prior under the alternative is disclosed, since the latter depends sensitively on it.
+The first treatment minus the second had a posterior median around −0.83 in this example. Its 95% highest-density interval lay below zero. Both contrasts involving the control had intervals extending across zero. This configuration is possible because ordering three observed means and comparing them with a common reference are different questions. Subtracting endpoints of separate intervals loses the dependence between the draws. Recompute the contrast in every draw and report how the prior on the coefficients and the chosen reference affect the evidence calculation.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Posterior draws under a normal reference model">
+<h3>Posterior draws under a normal reference model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/bayesian-anova/comparison.png" alt="Mean, Spread, Theory by N. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, Theory by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">Theory</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>1.943939</td><td>0.4171116</td><td>0.4082483</td></tr>
+<tr><th scope="row">10</th><td>2.284582</td><td>0.3039912</td><td>0.3015113</td></tr>
+<tr><th scope="row">15</th><td>2.171178</td><td>0.2520444</td><td>0.25</td></tr>
+<tr><th scope="row">20</th><td>2.266048</td><td>0.2238823</td><td>0.2182179</td></tr>
+<tr><th scope="row">25</th><td>2.269729</td><td>0.1975662</td><td>0.1961161</td></tr>
+<tr><th scope="row">30</th><td>2.223013</td><td>0.1840069</td><td>0.1796053</td></tr>
+<tr><th scope="row">35</th><td>2.165286</td><td>0.1661943</td><td>0.1666667</td></tr>
+<tr><th scope="row">40</th><td>2.104466</td><td>0.1544557</td><td>0.1561738</td></tr>
+<tr><th scope="row">45</th><td>2.069094</td><td>0.1455384</td><td>0.147442</td></tr>
+<tr><th scope="row">50</th><td>2.075542</td><td>0.1435699</td><td>0.140028</td></tr>
+<tr><th scope="row">55</th><td>2.072674</td><td>0.1315761</td><td>0.1336306</td></tr>
+<tr><th scope="row">60</th><td>2.027061</td><td>0.1290527</td><td>0.1280369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bayesian-anova/example.R" download="bayesian-anova-example.R" class="no-external-icon">R script</a><a href="../../examples/bayesian-anova/observations.csv" download="bayesian-anova-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bayesian-anova/comparison.csv" download="bayesian-anova-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bayesian-anova/comparison.png" download="bayesian-anova-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(8444666)
+dat <- data.frame(observation = rnorm(60, 2, 1))
+n <- seq(5, 60, 5)
+estimate <- cumsum(dat$observation)[n] / (n+1)
+draws <- sapply(seq_along(n), function(j)
+  rnorm(1500, estimate[j], 1/sqrt(n[j]+1)))
+tab <- data.frame(N = n, Mean = colMeans(draws),
+                  Spread = apply(draws, 2, sd), Theory = 1/sqrt(n+1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

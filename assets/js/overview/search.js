@@ -24,7 +24,7 @@ export function createSearch({ root, graph, controller, onResults }) {
     if (pagefind || pagefindFailed) return pagefind;
     try {
       // Pagefind ships its runtime as an ES module at /pagefind/pagefind.js.
-      const url = root + "pagefind/pagefind.js";
+      const url = new URL(root + "pagefind/pagefind.js", document.baseURI).href;
       pagefind = await import(/* @vite-ignore */ url);
       if (pagefind.options) {
         await pagefind.options({ excerptLength: 30 });
@@ -47,7 +47,19 @@ export function createSearch({ root, graph, controller, onResults }) {
 
   // The controller drives us via update(); we run the query and
   // notify listeners with the resolved hits.
-  async function update(state /* , currentHits unused */) {
+  let generation = 0;
+  async function update(state) {
+    const request = ++generation;
+    const query = state.query;
+    function fallback() {
+      if (request !== generation) return;
+      const words = query.toLowerCase().split(/\s+/);
+      const order = graph.nodes.filter(n => {
+        const text = [n.title, n.summary, ...n.tags].join(" ").toLowerCase();
+        return words.every(w => text.includes(w));
+      }).map(n => n.id);
+      onResults({ hits: new Set(order), snippets: new Map(), order });
+    }
     if (input.value.trim() !== state.query) input.value = state.query;
     if (!state.query) {
       onResults({ hits: null, snippets: new Map(), order: [] });
@@ -55,13 +67,17 @@ export function createSearch({ root, graph, controller, onResults }) {
     }
     const pf = await ensurePagefind();
     if (!pf) {
-      onResults({ hits: new Set(), snippets: new Map(), order: [] });
+      fallback();
       return;
     }
     try {
-      const search = await pf.search(state.query);
-      const dataPromises = search.results.slice(0, 200).map(r => r.data());
-      const data = await Promise.all(dataPromises);
+      const search = await pf.search(query);
+      const data = [];
+      for (let i = 0; i < search.results.length; i += 32) {
+        if (request !== generation) return;
+        data.push(...await Promise.all(search.results.slice(i, i + 32).map(r => r.data())));
+      }
+      if (request !== generation) return;
       const hits = new Set();
       const snippets = new Map();
       const order = [];
@@ -77,7 +93,7 @@ export function createSearch({ root, graph, controller, onResults }) {
       onResults({ hits, snippets, order });
     } catch (e) {
       console.warn("Pagefind search failed:", e);
-      onResults({ hits: new Set(), snippets: new Map(), order: [] });
+      fallback();
     }
   }
 

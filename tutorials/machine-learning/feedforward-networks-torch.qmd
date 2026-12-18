@@ -1,6 +1,7 @@
 ---
 title: Feedforward Networks in torch
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Building and training deep feedforward networks in R with the torch package
 categories:
   - Machine Learning
@@ -73,11 +74,94 @@ for (epoch in 1:50) {
 
 ## Output & Results
 
-Per-epoch MSE loss should decrease monotonically as the network learns the non-linear regression. The 3-layer MLP with ReLU activations rapidly fits the simulated quadratic-in-$x_2$ structure that linear regression cannot capture.
+In a CPU run with the stated seed, training mean squared error fell from 4.0979 at epoch 10 to 0.3192 at epoch 50. The values in between were 1.4684, 0.7580 and 0.4517 at the printed checkpoints. A gradient step can temporarily increase the objective. Exact values can vary across package versions and devices.
 
 ## Interpretation
 
-A reporting sentence: "A 3-layer feedforward network (16-16-1 hidden units, ReLU activations, Adam optimiser, learning rate 0.01) trained for 50 epochs reduced MSE from 3.1 to 0.04 on the simulated regression with quadratic interactions; predictions closely tracked the noisy targets, with residuals consistent with the irreducible simulation noise level." Always state the architecture, optimiser, learning rate, and training epochs.
+Two hidden layers of 16 units feed a single linear output. The simulated target is a deterministic function of three predictors, including a squared term. Compare the network with a regression including that term using an independently drawn test set. Falling error on the training observations alone cannot tell us which method recovers the response surface more accurately.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Assess fitted curves on an independent sample">
+<h3>Assess fitted curves on an independent sample</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/feedforward-networks-torch/comparison.png" alt="Training, Test by Degree. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Training, Test by Degree"><thead><tr><th scope="col">Degree</th><th scope="col">Training</th><th scope="col">Test</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.418417</td><td>1.60598</td></tr>
+<tr><th scope="row">2</th><td>0.9184103</td><td>1.099582</td></tr>
+<tr><th scope="row">3</th><td>0.899681</td><td>1.10941</td></tr>
+<tr><th scope="row">4</th><td>0.8995681</td><td>1.107248</td></tr>
+<tr><th scope="row">5</th><td>0.8960133</td><td>1.112261</td></tr>
+<tr><th scope="row">6</th><td>0.8952617</td><td>1.123603</td></tr>
+<tr><th scope="row">7</th><td>0.8935557</td><td>1.119108</td></tr>
+<tr><th scope="row">8</th><td>0.8664512</td><td>1.101705</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/feedforward-networks-torch/example.R" download="feedforward-networks-torch-example.R" class="no-external-icon">R script</a><a href="../../examples/feedforward-networks-torch/observations.csv" download="feedforward-networks-torch-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/feedforward-networks-torch/comparison.csv" download="feedforward-networks-torch-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/feedforward-networks-torch/comparison.png" download="feedforward-networks-torch-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(14035577)
+x <- runif(140, -2, 2)
+dat <- data.frame(x, y = 2 + x - x^2 + rnorm(140), train = rep(c(TRUE,FALSE), each = 70))
+fit_curve <- function(k) {
+  model <- lm(y ~ poly(x, k), data = dat[dat$train, ])
+  err <- (predict(model, dat) - dat$y)^2
+  c(Training = sqrt(mean(err[dat$train])), Test = sqrt(mean(err[!dat$train])))
+}
+tab <- data.frame(Degree = 1:8, t(sapply(1:8, fit_curve)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

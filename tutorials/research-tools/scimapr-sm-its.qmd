@@ -1,0 +1,126 @@
+---
+title: "Inspect a segmented trend and its continuation · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How is a continuation of the earlier trend constructed?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## How is a continuation of the earlier trend constructed?
+
+Count simulated works in each year and fit a segmented time trend with a breakpoint in 2020. The calculation returns fitted values for the observed series and a continuation of the pre-break pattern. Compare them on the same response scale. The continuation is an estimate based on a model, even in years where observed counts are available.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_its and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 200 records. The results table has 10 rows, identified by the Year column.
+
+The simulated collection supports several temporal comparisons. A work's publication year, the year of a citation and the year at which a collection is observed play different roles. Rebuild annual totals from the original identifiers before analysing an apparent trend. Short observation windows can leave recent works with less opportunity to accumulate links.
+
+## Read the comparison
+
+Before the breakpoint the two fitted series coincide. In 2024 the fit is about 19.31 and the continuation is about 16.91. The observed count is 21. The modelled gap of roughly 2.40 therefore differs from the difference between the observed count and the continuation. The latter also contains the residual.
+
+Observed ranges from 17 to 31. Gap ranges from 0 to 8.4141. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Rebuild the annual totals from the original work table and match them to the reported years. Then confirm that the gap vanishes before the breakpoint. The exercise uses synthetic years without a real intervention. A divergence between two fitted curves alone cannot demonstrate an intervention effect.
+
+## Try a change
+
+Refit after removing the final year and inspect how the latest shared fitted values change. Compare this with shifting the breakpoint by one year. In short time series a single year can strongly influence the slope. Consider dependence between adjacent observations when estimating uncertainty.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-its/comparison.png" alt="Observed, Fitted, Continued, Gap by Year. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, Fitted, Continued, Gap by Year"><thead><tr><th scope="col">Year</th><th scope="col">Observed</th><th scope="col">Fitted</th><th scope="col">Continued</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">2015</th><td>18</td><td>17.80057</td><td>17.80057</td><td>0</td></tr>
+<tr><th scope="row">2016</th><td>18</td><td>17.69971</td><td>17.69971</td><td>0</td></tr>
+<tr><th scope="row">2017</th><td>17</td><td>17.59943</td><td>17.59943</td><td>0</td></tr>
+<tr><th scope="row">2018</th><td>17</td><td>17.49972</td><td>17.49972</td><td>0</td></tr>
+<tr><th scope="row">2019</th><td>18</td><td>17.40057</td><td>17.40057</td><td>0</td></tr>
+<tr><th scope="row">2020</th><td>31</td><td>25.71607</td><td>17.30198</td><td>8.414089</td></tr>
+<tr><th scope="row">2021</th><td>18</td><td>23.93948</td><td>17.20395</td><td>6.73553</td></tr>
+<tr><th scope="row">2022</th><td>20</td><td>22.28563</td><td>17.10648</td><td>5.17915</td></tr>
+<tr><th scope="row">2023</th><td>22</td><td>20.74603</td><td>17.00955</td><td>3.736475</td></tr>
+<tr><th scope="row">2024</th><td>21</td><td>19.31279</td><td>16.91318</td><td>2.399612</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-its/example.R" download="scimapr-sm-its-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-its/observations.csv" download="scimapr-sm-its-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-its/comparison.csv" download="scimapr-sm-its-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-its/comparison.png" download="scimapr-sm-its-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4643)
+s <- scimapR::sm_example_corpus(n_works = 200L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$works[c("work_id", "year")]
+fit <- scimapR::sm_its(s, intervention_year = 2020, outcome = "count")
+tab <- dplyr::transmute(fit$series, Year = year, Observed = observed, Fitted = fitted,
+                        Continued = counterfactual, Gap = fitted - counterfactual)
+totals <- table(dat$year)
+stopifnot(all(tab$Observed == as.numeric(totals[as.character(tab$Year)])),
+          all(abs(tab$Gap[tab$Year < 2020]) < 1e-8))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Rebuild a difference in differences from yearly counts](scimapr-sm-did.qmd)
+- [Decompose a citation index into three sets](scimapr-sm-metric-disruption.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

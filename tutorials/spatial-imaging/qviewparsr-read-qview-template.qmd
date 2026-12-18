@@ -1,0 +1,122 @@
+---
+title: "Reconcile row counts in a plate template · qviewparsR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many positions in a template carry each kind of information?"
+categories:
+  - Spatial Image Analysis
+  - qviewparsR
+  - dplyr
+---
+
+## How many positions in a template carry each kind of information?
+
+A plate template records positions, names, categories and optional dilution values. Read the small file bundled with the package and use the explicit row and column fields to reconstruct its layout. The purpose is to check the design table before attaching measurements. No laboratory operation is needed to reproduce this example.
+
+## Set up the calculation
+
+The calculation uses qviewparsR with dplyr. Start with the supplied R script in an empty working directory. Find the call to read_qview_template and inspect the object passed to it before running the remaining lines. The input file contains 96 records. The results table has 8 rows, identified by the plate_row column.
+
+Retain the original parent or grid identifier when selecting individual rows. Reconstruct the expected combinations in a separate table before counting the returned records. The package supplies the demonstration data or the formatting rule. The input download contains a compact representation for checking the counts independently. A row total is only one part of a complete reconciliation.
+
+## Read the comparison
+
+Each row contains twelve positions and twelve distinct column numbers. All twelve positions have a name, while ten carry a dilution value. A field that is intentionally absent for one category should be evaluated against the layout definition. Counting all absent values as defective records can overstate the problem.
+
+Positions remains at 12. WithDilution remains at 10. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the uniqueness of the combined well label and sum the positions across rows. The script also compares distinct columns with the number of positions within each row. A separate range check can detect a unique but impossible column number that a duplicate check would miss.
+
+## Try a change
+
+Remove a single position from a copy and duplicate a different position in the same row. The total is still 96 and each row can still have twelve records. Compare the number of distinct column positions and list the missing row and column combination using a complete expected grid.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/qviewparsr-read-qview-template/comparison.png" alt="Positions, Distinct, Named, WithDilution by plate_row. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Positions, Distinct, Named, WithDilution by plate_row"><thead><tr><th scope="col">plate_row</th><th scope="col">Positions</th><th scope="col">Distinct</th><th scope="col">Named</th><th scope="col">WithDilution</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">B</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">C</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">D</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">E</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">F</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">G</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+<tr><th scope="row">H</th><td>12</td><td>12</td><td>12</td><td>10</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/qviewparsr-read-qview-template/example.R" download="qviewparsr-read-qview-template-example.R" class="no-external-icon">R script</a><a href="../../examples/qviewparsr-read-qview-template/observations.csv" download="qviewparsr-read-qview-template-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/qviewparsr-read-qview-template/comparison.csv" download="qviewparsr-read-qview-template-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/qviewparsr-read-qview-template/comparison.png" download="qviewparsr-read-qview-template-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4597)
+file <- system.file("extdata", "example-template.csv", package = "qviewparsR")
+dat <- qviewparsR::read_qview_template(file, verbose = FALSE)
+tab <- dplyr::summarise(dplyr::group_by(dat, plate_row), Positions = dplyr::n(),
+                        Distinct = dplyr::n_distinct(plate_col),
+                        Named = sum(!is.na(sample_id)), WithDilution = sum(!is.na(dilution)))
+stopifnot(!anyDuplicated(dat$well), sum(tab$Positions) == 96, all(tab$Positions == tab$Distinct))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count distinct contributors after a sample query](../research-tools/molpathr-mp-query-samples.qmd)
+- [Check a numerical filter against an independent row count](../research-tools/molpathr-mp-query-variants.qmd)
+- [Translate between zero-based and one-based plate positions](qviewparsr-well-label.qmd)
+- [qviewparsR example and implementation](https://github.com/CTTIR/qviewparsR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

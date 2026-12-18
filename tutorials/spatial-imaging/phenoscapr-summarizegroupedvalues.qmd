@@ -1,0 +1,120 @@
+---
+title: "Weighting an average when group sizes vary · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Should the largest field of view have the largest influence on a summary?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - matrixStats
+---
+
+## Should the largest field of view have the largest influence on a summary?
+
+Each group contains six fields with a measured signal and a positive weight. A simple mean gives each field equal influence. A weighted mean instead describes a distribution in which a field contributes in proportion to its weight. A large field can dominate the latter result even when its signal is unusual.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to SummarizeGroupedValues and inspect the object passed to it before running the remaining lines. The input file contains 30 records. The results table has 5 rows, identified by the Group column.
+
+A useful reporting table has a row for every planned group, even when there are too few observations to estimate a statistic. Give the group identifier its own column. Record the supplied count, the number used and the reason for any reduction. A plot of group statistics can then be checked against the audit table. This becomes important when the smallest groups have the most variable results and are also the most likely to be omitted by a default filter.
+
+## Read the comparison
+
+Read the mean and weighted mean together with the median. The final column is the unweighted fraction reaching five. A weighted average can cross five while fewer than half of the fields reach that value. Thresholding an average and averaging threshold indicators answer distinct questions.
+
+Mean ranges from 3.7217 to 6.1883. Above ranges from 0.33333 to 0.83333. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent check splits the source by the group label, recomputes each weighted mean and looks up the value by name. This protects the comparison from a change of row order. Field weights here are positive integers. A zero total weight would leave the weighted target undefined even if every signal value were observed.
+
+## Try a change
+
+Multiply every weight in a group by ten. Then multiply only the largest weight by ten. Use the resulting changes to explain the normalisation of weights. If weights describe the number of observed objects, state whether your target is a randomly selected field or a randomly selected object.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-summarizegroupedvalues/comparison.png" alt="Mean, Weighted, Median, Above by Group. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Weighted, Median, Above by Group"><thead><tr><th scope="col">Group</th><th scope="col">Mean</th><th scope="col">Weighted</th><th scope="col">Median</th><th scope="col">Above</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>5.638333</td><td>5.492055</td><td>5.82</td><td>0.6666667</td></tr>
+<tr><th scope="row">B</th><td>6.188333</td><td>4.847143</td><td>6.855</td><td>0.8333333</td></tr>
+<tr><th scope="row">C</th><td>4.543333</td><td>4.731077</td><td>5.64</td><td>0.6666667</td></tr>
+<tr><th scope="row">D</th><td>5.2</td><td>5.749016</td><td>4.795</td><td>0.5</td></tr>
+<tr><th scope="row">E</th><td>3.721667</td><td>3.901585</td><td>2.435</td><td>0.3333333</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-summarizegroupedvalues/example.R" download="phenoscapr-summarizegroupedvalues-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-summarizegroupedvalues/observations.csv" download="phenoscapr-summarizegroupedvalues-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-summarizegroupedvalues/comparison.csv" download="phenoscapr-summarizegroupedvalues-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-summarizegroupedvalues/comparison.png" download="phenoscapr-summarizegroupedvalues-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4524)
+dat <- data.frame(id=paste0("f",1:30),g=rep(LETTERS[1:5],each=6),
+                  signal=round(runif(30,0,10),2),weight=sample(1:20,30,TRUE))
+result <- phenoscapR::SummarizeGroupedValues(dat,"g","id","signal",
+                                             weight="weight",threshold=5)
+check <- vapply(split(dat,dat$g),function(d)
+  matrixStats::weightedMean(d$signal,w=d$weight),numeric(1))
+stopifnot(max(abs(check[result$g]-result$weighted_mean))<1e-8)
+tab <- data.frame(Group=result$g,Mean=result$mean,Weighted=result$weighted_mean,
+                  Median=result$median,Above=result$fraction_at_least)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Rank associations inside groups with ties and missing pairs](phenoscapr-correlategroupedranks.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

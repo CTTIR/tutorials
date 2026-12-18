@@ -1,6 +1,7 @@
 ---
 title: Wilcoxon Signed-Rank Test
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Non-parametric paired-sample test based on signed ranks
 categories:
   - Inferential Statistics
@@ -52,6 +53,102 @@ The pre-post comparison on a 7-point ordinal scale gives the Wilcoxon signed-ran
 ## Interpretation
 
 A reporting sentence: "Scores increased significantly from pre-treatment to post-treatment (Wilcoxon signed-rank $V = 35$, $p = 0.003$); median paired difference was $+1.0$ point on the 7-point scale (IQR 0 to 1, range $-1$ to $+3$), and the paired rank-biserial correlation was $-0.72$ (95 % CI $-0.90$ to $-0.40$), classed as a large effect. The non-parametric test was chosen because the differences were ordinal and a parametric paired $t$-test would not be appropriate." Always report median, IQR, and an effect-size measure.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/wilcoxon-signed-rank/comparison.png" alt="X, Y, Difference by Row. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y, Difference by Row"><thead><tr><th scope="col">Row</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-1</td><td>0</td><td>-1</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>0</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>-3</td><td>0</td><td>-3</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>0</td><td>4</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>0</td><td>5</td></tr>
+<tr><th scope="row">6</th><td>-6</td><td>0</td><td>-6</td></tr>
+<tr><th scope="row">7</th><td>7</td><td>0</td><td>7</td></tr>
+<tr><th scope="row">8</th><td>8</td><td>0</td><td>8</td></tr>
+<tr><th scope="row">9</th><td>9</td><td>0</td><td>9</td></tr>
+<tr><th scope="row">10</th><td>10</td><td>0</td><td>10</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/wilcoxon-signed-rank/example.R" download="wilcoxon-signed-rank-example.R" class="no-external-icon">R script</a><a href="../../examples/wilcoxon-signed-rank/observations.csv" download="wilcoxon-signed-rank-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/wilcoxon-signed-rank/comparison.csv" download="wilcoxon-signed-rank-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/wilcoxon-signed-rank/comparison.png" download="wilcoxon-signed-rank-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "signed_rank_wilcoxon"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(id = c("unit1", "unit2", "unit3", "unit4", "unit5",
+"unit6", "unit7", "unit8", "unit9", "unit10"), x = c(-1, 2, -3, 4, 5, -6,
+7, 8, 9, 10), y = c(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)), class = "data.frame", row.names = c(NA,
+-10L)))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+tab <- data.frame(Row = seq_len(nrow(dat)), X = dat$x, Y = dat$y,
+                  Difference = dat$x - dat$y)
+
+# Compare the same test and check its probability.
+second <- broom::tidy(wilcox.test(dat$x, dat$y, paired = TRUE, exact = TRUE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

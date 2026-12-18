@@ -1,0 +1,123 @@
+---
+title: "Counting returning and departing collaborators · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a growing collaboration list still have little continuity?"
+categories:
+  - "Research Tools in R"
+  - scimapR
+  - dplyr
+---
+
+## Can a growing collaboration list still have little continuity?
+
+Choose the most frequent author identifier in a simulated authorship table and build successive periods. Each comparison divides collaborators into newly observed, retained and previously observed but absent. The Jaccard overlap divides the retained set by the union of both periods.
+
+![Counting returning and departing collaborators](../../examples/scimapr-sm-plot-collab-turnover/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `scimapR::sm_plot_collab_turnover()` to follow the example. The first minimum of Overlap is 0.081 at Period 3. The maximum is 0.315 at Period 5. The first minimum of New is 14 at Period 2. The maximum is 28 at Period 4.
+
+Use **Show changes** to subtract the values for Period 2 from every row. At 5 the change in Overlap is 0.121, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+In the first comparison seven retained collaborators share the union with fourteen new and fifteen lost. Seven divided by thirty-six gives the reported overlap up to rounding. Changing the period width can substantially alter who counts as returning. Inspect author identity resolution and the observation window before interpreting a missing collaborator as a permanent departure.
+
+## A corpus is a selected population
+
+The example corpus is simulated and its boundaries are known. With an external collection, record the included years, document types, languages and matching rules. Check whether a change in apparent structure coincides with a change in source coverage. Rebuild the display on a common subset of years and sources before attributing a difference to behaviour. Layout and aggregation choices can amplify small changes in the records.
+
+## Reproduce the result in R
+
+The accompanying extract contains 4 rows with the following fields in file order — `period`, `jaccard_to_prev`, `n_new`, `n_kept`, `n_lost`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_plot_collab_turnover() with scimapR">
+<h3>Explore sm_plot_collab_turnover() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-plot-collab-turnover/comparison.png" alt="New, Kept, Lost, Overlap by Period. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="New, Kept, Lost, Overlap by Period"><thead><tr><th scope="col">Period</th><th scope="col">New</th><th scope="col">Kept</th><th scope="col">Lost</th><th scope="col">Overlap</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>14</td><td>7</td><td>15</td><td>0.194</td></tr>
+<tr><th scope="row">3</th><td>16</td><td>3</td><td>18</td><td>0.081</td></tr>
+<tr><th scope="row">4</th><td>28</td><td>4</td><td>15</td><td>0.085</td></tr>
+<tr><th scope="row">5</th><td>22</td><td>17</td><td>15</td><td>0.315</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-plot-collab-turnover/example.R" download="scimapr-sm-plot-collab-turnover-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-plot-collab-turnover/observations.csv" download="scimapr-sm-plot-collab-turnover-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-plot-collab-turnover/comparison.csv" download="scimapr-sm-plot-collab-turnover-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-plot-collab-turnover/comparison.png" download="scimapr-sm-plot-collab-turnover-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+corpus <- sm_example_corpus(n_works = 200, seed = 42)
+ids <- sort(table(corpus$authorships$author_id), decreasing = TRUE)
+traj <- sm_author_trajectory(corpus, author_id = names(ids)[1])
+p <- sm_plot_collab_turnover(traj)
+dat <- as.data.frame(traj$collaborator_turnover)
+tab <- dplyr::transmute(dat, Period = period, New = n_new, Kept = n_kept,
+                        Lost = n_lost, Overlap = jaccard_to_prev)
+ggplot2::ggsave("detail.png", p, width = 8.5, height = 5.7, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recalculate the Jaccard overlap directly for each transition and find the largest discrepancy. Published trajectory values in this example are rounded.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Kept/(x$New+x$Kept+x$Lost)-x$Overlap))
+```
+
+The result from the supplied file is **0.0004444444**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Breaking a coverage audit down by publication year](../research-tools/scimapr-sm-coverage-breakdowns.qmd)
+- [How a citation network changes with the rank limit](../research-tools/scimapr-sm-plot-citation-network.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)

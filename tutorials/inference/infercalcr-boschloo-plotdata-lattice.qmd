@@ -1,0 +1,129 @@
+---
+title: "Drawing the lattice of two binomial samples"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which totals contribute most to the probability of rejection?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - ggplot2
+  - purrr
+---
+
+## The question
+
+Which totals contribute most to the probability of rejection?
+
+Each tile in the lattice represents one possible pair of counts. The first coordinate ranges from zero to five and the second from zero to seven. The complete grid contains forty-eight cells. Points with the same total lie along a diagonal. The diagonal is useful for understanding how conditional comparisons order tables.
+
+## Setting up the calculation
+
+The infercalcR function `boschloo_plotdata_lattice()` supplies the starting point. The ggplot2 view colours each cell by its exact probability value. For the numerical display, group the same cells by total and sum the alternative mass of the rejected cells only. At a total of seven there are six possible outcomes and two are rejected. At a total of five only one outcome is rejected, yet that diagonal contributes substantial probability.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+There are thirteen diagonals, one for each possible combined total from zero to twelve. The rejected cells together contribute 0.368 under the specified alternative. Compare this with the sum of all forty-eight masses, which must be one.
+
+To recover overall power, sum the Mass column across diagonals. Averaging the fraction of rejected cells would implicitly assign equal probability to outcomes with very different likelihoods. Change the generating probabilities and compare the new contributions with the unchanged geometry of the rejection set.
+
+## A check to try
+
+The totals are useful for another check. For a common generating probability the distribution of their sum is binomial with twelve trials. Add all cell masses within each diagonal and compare them with that distribution. With different probabilities in the two groups the simpler binomial calculation generally fails.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_plotdata_lattice with infercalcR">
+<h3>Explore boschloo_plotdata_lattice with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-plotdata-lattice/comparison.png" alt="Outcomes, Rejected, Mass by Total. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Outcomes, Rejected, Mass by Total"><thead><tr><th scope="col">Total</th><th scope="col">Outcomes</th><th scope="col">Rejected</th><th scope="col">Mass</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>2</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>4</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>5</td><td>1</td><td>0.08777595</td></tr>
+<tr><th scope="row">5</th><td>6</td><td>1</td><td>0.09780749</td></tr>
+<tr><th scope="row">6</th><td>6</td><td>1</td><td>0.06054749</td></tr>
+<tr><th scope="row">7</th><td>6</td><td>2</td><td>0.09174799</td></tr>
+<tr><th scope="row">8</th><td>5</td><td>1</td><td>0.02007953</td></tr>
+<tr><th scope="row">9</th><td>4</td><td>1</td><td>0.01003976</td></tr>
+<tr><th scope="row">10</th><td>3</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">11</th><td>2</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">12</th><td>1</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-plotdata-lattice/example.R" download="infercalcr-boschloo-plotdata-lattice-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-plotdata-lattice/observations.csv" download="infercalcr-boschloo-plotdata-lattice-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-boschloo-plotdata-lattice/comparison.csv" download="infercalcr-boschloo-plotdata-lattice-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-plotdata-lattice/comparison.png" download="infercalcr-boschloo-plotdata-lattice-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- boschloo_plotdata_lattice(5,7,variant = "less",p1 = .2,p2 = .65)$data
+tab <- purrr::map_dfr(split(dat,dat$total), function(g) {
+  data.frame(Total = g$total[1], Outcomes = nrow(g), Rejected = sum(g$in_region),
+             Mass = sum(g$prob_alternative[g$in_region]))
+})
+stopifnot(sum(tab$Outcomes) == 48)
+lattice <- ggplot2::ggplot(dat, ggplot2::aes(x1,x2,fill=boschloo_p)) +
+  ggplot2::geom_tile() + ggplot2::scale_fill_viridis_c() + ggplot2::coord_equal()
+print(lattice)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Ordering fixed-margin tables by a Fisher tail](infercalcr-fisher-ordering-probabilities.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [ggplot2 package documentation](https://cran.r-project.org/package=ggplot2)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

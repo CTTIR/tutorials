@@ -1,0 +1,124 @@
+---
+title: "Choose a coordinate reference for an inclined line · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a fixed segment have two inclinations?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - purrr
+---
+
+## Why can a fixed segment have two inclinations?
+
+A line has a direction only relative to a chosen reference. One reference in this example is fixed by the image. A second is perpendicular to an axis traced through two other points. Move one of the axis points sideways while leaving the line itself alone. Both measurements use exactly the same line endpoints throughout the experiment.
+
+## Set up the calculation
+
+The calculation uses fracimagR with purrr. Start with the supplied R script in an empty working directory. Find the call to pauwels_angle and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 7 rows, identified by the Step column.
+
+Draw the target segment and the reference direction in different colours. Attach the point names directly to the markers. In the first experiment both directions travel together, in the second the reference alone moves and in the third the measured segment moves. Keeping a diagram beside the table is a useful way to spot which coordinates should enter the formula and which should be left out.
+
+## Read the comparison
+
+At zero displacement the horizontal reading is 63 degrees and the local reading is 55 degrees. The difference is already present before any perturbation. As the upper point moves, only the local value changes. This is how a second pair of landmarks can contribute uncertainty to an angle that appears to depend on just two observations.
+
+Horizontal remains at 63. Offset ranges from -30 to 30. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Join the reference points, construct a perpendicular and measure the acute opening to the target line. Alternatively, subtract the acute opening to the reference axis from 90 degrees. Record which horizontal marks were supplied when moving between viewers.
+
+## Try a change
+
+Repeat the trial with the other axis endpoint. A short reference segment is particularly sensitive to a fixed transverse movement. Double the distance between its endpoints along their common direction and repeat the original perturbation. Compare changes in degrees per coordinate unit near zero.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-pauwels-angle/comparison.png" alt="Horizontal, Local, Offset by Step. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Horizontal, Local, Offset by Step"><thead><tr><th scope="col">Step</th><th scope="col">Horizontal</th><th scope="col">Local</th><th scope="col">Offset</th></tr></thead><tbody>
+<tr><th scope="row">-30</th><td>63</td><td>53.11814</td><td>-30</td></tr>
+<tr><th scope="row">-20</th><td>63</td><td>53.74324</td><td>-20</td></tr>
+<tr><th scope="row">-10</th><td>63</td><td>54.37057</td><td>-10</td></tr>
+<tr><th scope="row">0</th><td>63</td><td>55</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>63</td><td>55.63138</td><td>10</td></tr>
+<tr><th scope="row">20</th><td>63</td><td>56.26455</td><td>20</td></tr>
+<tr><th scope="row">30</th><td>63</td><td>56.89939</td><td>30</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-pauwels-angle/example.R" download="fracimagr-pauwels-angle-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-pauwels-angle/observations.csv" download="fracimagr-pauwels-angle-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-pauwels-angle/comparison.csv" download="fracimagr-pauwels-angle-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-pauwels-angle/comparison.png" download="fracimagr-pauwels-angle-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4165)
+path <- system.file("extdata", "phantom", "landmarks_hip_ap.csv", package = "fracimagR")
+dat <- fracimagR::read_landmarks(path)
+baseline <- fracimagR::pauwels_angle(dat)
+tab <- purrr::map_dfr(seq(-30, 30, 10), function(k) {
+  p <- dat
+  i <- p$name == "shaft_proximal"
+  p$x[i] <- p$x[i] + k
+  value <- fracimagR::pauwels_angle(p)
+  data.frame(Step = k, Horizontal = value, Local = fracimagR::pauwels_angle(p, ref = "shaft_perpendicular"), Offset = k)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check an angle under a rigid rotation](fracimagr-garden-alignment-index.qmd)
+- [Vary a landmark while holding its reference axis fixed](fracimagr-radial-inclination.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

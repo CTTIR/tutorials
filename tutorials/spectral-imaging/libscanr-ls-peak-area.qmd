@@ -1,0 +1,126 @@
+---
+title: "How the integration window changes a spectral peak area · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How wide must an integration window be to recover a spectral peak?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - pracma
+---
+
+## How wide must an integration window be to recover a spectral peak?
+
+The signal contains a linear background and a Gaussian peak with integrated area 30. A line through the endpoints of the chosen window estimates the local background. Both endpoints still contain peak signal when the window is narrow. Subtracting the line then removes some of the very signal the calculation aims to capture.
+
+## Set up the calculation
+
+The calculation uses libscanR with pracma. Start with the supplied R script in an empty working directory. Find the call to ls_peak_area and inspect the object passed to it before running the remaining lines. The input file contains 201 records. The results table has 8 rows, identified by the Width column.
+
+The wavelength vector is shared across all spectra in this exercise. Before combining scans from different sources, check the measurement units, channel order and spacing. Two tables with the same number of columns may cover different physical bands. A good diagnostic overlays several curves against their wavelength coordinates and marks the channels used by the calculation. Any interpolation to a common grid should be documented alongside the original grid.
+
+## Read the comparison
+
+The first window recovers less than one unit. By a width of two nanometres the answer is extremely close to 30. Agreement between the package integral and a second trapezoidal calculation verifies the arithmetic at each width. The known generating curve makes it possible to measure the remaining bias separately.
+
+Area ranges from 0.43012 to 30. Shortfall ranges from 2.651e-11 to 29.57. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Reconstruct the local baseline from the first and last observed wavelength inside each interval. A nominal endpoint may fall between samples. Reading the actual endpoints avoids introducing a second interpolation convention. With the chosen sampling pitch all illustrated windows exceed the minimum effective width used by the package.
+
+## Try a change
+
+Add a second peak slightly to the right and repeat the width sweep. A wider window can now include a neighbour. Plot both the estimated area and its change between successive widths. Explain why a stable region can be more useful than automatically taking the largest window.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-peak-area/comparison.png" alt="Area, Ref, Shortfall by Width. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Ref, Shortfall by Width"><thead><tr><th scope="col">Width</th><th scope="col">Area</th><th scope="col">Ref</th><th scope="col">Shortfall</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.4301212</td><td>0.4301212</td><td>29.56988</td></tr>
+<tr><th scope="row">0.2</th><td>3.043459</td><td>3.043459</td><td>26.95654</td></tr>
+<tr><th scope="row">0.4</th><td>14.99946</td><td>14.99946</td><td>15.00054</td></tr>
+<tr><th scope="row">0.6</th><td>25.5143</td><td>25.5143</td><td>4.485696</td></tr>
+<tr><th scope="row">0.8</th><td>29.28928</td><td>29.28928</td><td>0.7107225</td></tr>
+<tr><th scope="row">1</th><td>29.9399</td><td>29.9399</td><td>0.06010168</td></tr>
+<tr><th scope="row">1.5</th><td>29.99999</td><td>29.99999</td><td>8.420889e-06</td></tr>
+<tr><th scope="row">2</th><td>30</td><td>30</td><td>2.651035e-11</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-peak-area/example.R" download="libscanr-ls-peak-area-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-peak-area/observations.csv" download="libscanr-ls-peak-area-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-peak-area/comparison.csv" download="libscanr-ls-peak-area-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-peak-area/comparison.png" download="libscanr-ls-peak-area-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4447)
+dat <- data.frame(nm=seq(499,501,by=.01))
+dat$y <- with(dat,20+3*(nm-500)+30*dnorm(nm,500,.13))
+s <- libscanR::ls_spectrum(dat$nm,dat$y)
+tab <- purrr::map_dfr(c(.1,.2,.4,.6,.8,1,1.5,2),function(width) {
+  area <- libscanR::ls_peak_area(s,500,width)
+  d <- subset(dat,nm>=500-width/2 & nm<=500+width/2)
+  baseline <- approx(range(d$nm),d$y[c(1,nrow(d))],d$nm)$y
+  check <- pracma::trapz(d$nm,d$y-baseline)
+  stopifnot(abs(check-area)<1e-6)
+  data.frame(Width=width,Area=area,Ref=check,Shortfall=30-area)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Recover a spectral subspace with two PCA implementations](libscanr-ls-pca.qmd)
+- [A silhouette comparison for clusters of spectra](libscanr-ls-cluster.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [pracma documentation and references](https://cran.r-project.org/package=pracma)

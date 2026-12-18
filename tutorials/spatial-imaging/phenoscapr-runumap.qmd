@@ -1,0 +1,131 @@
+---
+title: "Testing local fidelity of a spatial UMAP view · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do the nearest points on a UMAP plot also resemble one another in the original feature table?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - uwot
+  - FNN
+---
+
+## The question
+
+Do the nearest points on a UMAP plot also resemble one another in the original feature table?
+
+A scatter plot of two embedding coordinates invites the reader to interpret short distances. In this example 180 simulated objects are assigned spatial coordinates and eight measured features. One feature shifts between the left and right regions and another tracks vertical position. The remaining variation makes the original neighbourhoods ambiguous. The coordinates explain how the features were created but are excluded from the distance calculation.
+
+RunUMAP passes the feature table to uwot with twelve neighbours and a fixed seed. The optional preliminary principal component step is disabled. Embeddings returns the two coordinates in object order. Check that the row keys still match before moving between a reduction and an external table. A sorted table paired with an unsorted embedding can produce plausible looking points and meaningless overlap scores.
+
+Use FNN to obtain an ordered list of nearby objects in each space. For each object take the fraction of names that occur in both lists. A mean over all objects describes typical local fidelity. The lower decile identifies a part of the distribution that can be obscured by the mean. The reference value k divided by 179 is the expected fraction under uniform random selection of k other objects. It grows mechanically with the neighbourhood size.
+
+## Reading the comparison
+
+In the recorded run roughly 39 percent of the two closest neighbours are retained on average. The lower decile is zero. At a search size of twenty-five the mean reaches about 47 percent against a random reference near 14 percent. These comparisons change the evaluation radius on a fixed layout. They do not refit UMAP at every setting.
+
+Repeat the calculation with the t-SNE example, which uses the same simulated features. Prefer paired comparisons on the same row identifiers. If a location repeatedly loses its neighbours, inspect the original feature differences before interpreting its position in a cluster. Retaining local neighbours and reproducing distances between distant groups are separate objectives.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore phenoscapR with uwot and FNN">
+<h3>Explore phenoscapR with uwot and FNN</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-runumap/comparison.png" alt="Retained, Lower, Chance by K. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Retained, Lower, Chance by K"><thead><tr><th scope="col">K</th><th scope="col">Retained</th><th scope="col">Lower</th><th scope="col">Chance</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>0.3888889</td><td>0</td><td>0.01117318</td></tr>
+<tr><th scope="row">4</th><td>0.4527778</td><td>0.25</td><td>0.02234637</td></tr>
+<tr><th scope="row">6</th><td>0.4648148</td><td>0.1666667</td><td>0.03351955</td></tr>
+<tr><th scope="row">8</th><td>0.46875</td><td>0.25</td><td>0.04469274</td></tr>
+<tr><th scope="row">10</th><td>0.48</td><td>0.3</td><td>0.05586592</td></tr>
+<tr><th scope="row">15</th><td>0.4777778</td><td>0.3333333</td><td>0.08379888</td></tr>
+<tr><th scope="row">20</th><td>0.47</td><td>0.3</td><td>0.1117318</td></tr>
+<tr><th scope="row">25</th><td>0.472</td><td>0.32</td><td>0.1396648</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-runumap/example.R" download="phenoscapr-runumap-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-runumap/observations.csv" download="phenoscapr-runumap-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/phenoscapr-runumap/comparison.csv" download="phenoscapr-runumap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-runumap/comparison.png" download="phenoscapr-runumap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+n <- 180L
+coords <- data.frame(x = runif(n), y = runif(n))
+group <- factor(ifelse(coords$x < .45, "left", "right"))
+features <- matrix(rnorm(n * 8), ncol = 8)
+features[,1] <- features[,1] + 2 * (group == "right")
+features[,2] <- features[,2] + 3 * coords$y
+colnames(features) <- paste0("feature", 1:8)
+obj <- CreateSpatialObject(features, coords)
+fit <- RunUMAP(obj, use_pca = FALSE, n_neighbors = 12L, seed = 2026L,
+               n_threads = 1L)
+layout <- Embeddings(fit, "umap")
+dat <- data.frame(features, axis1 = layout[,1], axis2 = layout[,2])
+# k is the size of the audit neighbourhood, with self excluded.
+tab <- purrr::map_dfr(c(2, 4, 6, 8, 10, 15, 20, 25), function(k) {
+  a <- FNN::get.knn(as.matrix(features), k = k)$nn.index
+  b <- FNN::get.knn(as.matrix(layout), k = k)$nn.index
+  fraction <- vapply(seq_len(nrow(a)), function(i)
+    length(intersect(a[i, ], b[i, ]))/k, numeric(1))
+  data.frame(K = k, Retained = mean(fraction), Lower = unname(quantile(fraction,.1)),
+             Chance = k/(nrow(a)-1))
+})
+stopifnot(all(tab$Retained >= 0 & tab$Retained <= 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Checking neighbourhoods in a t-SNE layout](phenoscapr-runtsne.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [uwot package and references](https://cran.r-project.org/package=uwot)
+- [FNN package and references](https://cran.r-project.org/package=FNN)

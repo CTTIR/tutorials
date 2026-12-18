@@ -1,0 +1,126 @@
+---
+title: "Averaging repeated spectra channel by channel · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a packaged shot average equal a direct column mean?"
+categories:
+  - "Spectral Imaging"
+  - libscanR
+  - purrr
+---
+
+## Does a packaged shot average equal a direct column mean?
+
+Generate repeated spectra with a fixed seed and a common wavelength grid. For each requested number of shots, disable outlier removal and compare the package result with the arithmetic mean down each channel. The largest absolute difference across channels is a direct check on orientation and weighting.
+
+## Inspect the comparison
+
+Use `libscanR::ls_average_shots()` to follow the example. The first minimum of Mean is 56.13153 at Shots 8. The maximum is 59.15327 at Shots 4.
+
+Open **Explore relationships** and select Difference vertically. Switch the horizontal choice between row number and Mean. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+A near-zero discrepancy verifies the averaging rule for these inputs. It does not show that the largest peak has stabilised. Examine the mean across channels separately from the maximum. Recompute the comparison after introducing one unusual shot and enabling outlier removal. Any difference now requires an account of which rows contributed. Repeated seeds here serve reproducibility and do not provide independent replicates.
+
+## Separate replication from dimension
+
+A spectrum contains many adjacent channels measured together. They are coordinates of one observation. Replicate shots at a fixed setting describe short-term variation while independent samples address variation across sources. Record the level at which averaging occurs. For a sensitivity check, hold out an entire sample together with its associated shots before estimating any parameters that will later be used to score it.
+
+## Reproduce the result in R
+
+The extract has 10 rows and 2,048 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore ls_average_shots() with libscanR">
+<h3>Explore ls_average_shots() with libscanR</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-average-shots/comparison.png" alt="Peak, Mean, Difference by Shots. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Peak, Mean, Difference by Shots"><thead><tr><th scope="col">Shots</th><th scope="col">Peak</th><th scope="col">Mean</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>102.1878</td><td>58.46875</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>98.15414</td><td>56.46735</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>102.7359</td><td>59.15327</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>100.4772</td><td>57.59099</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>100.1162</td><td>57.62875</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>98.10886</td><td>56.34597</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>97.48861</td><td>56.13153</td><td>0</td></tr>
+<tr><th scope="row">9</th><td>97.52726</td><td>56.1419</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>97.06422</td><td>56.15333</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-average-shots/example.R" download="libscanr-ls-average-shots-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-average-shots/observations.csv" download="libscanr-ls-average-shots-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/libscanr-ls-average-shots/comparison.csv" download="libscanr-ls-average-shots-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-average-shots/comparison.png" download="libscanr-ls-average-shots-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(libscanR)
+set.seed(2026)
+spec <- ls_simulate_spectrum(line_data = ls_demo_peaks(), n_shots = 10, seed = 1)
+dat <- as.data.frame(spec$intensity)
+tab <- purrr::map_dfr(2:10, function(k) {
+  x <- ls_simulate_spectrum(line_data = ls_demo_peaks(), n_shots = k, seed = 1)
+  avg <- ls_average_shots(x, remove_outliers = FALSE)
+  data.frame(Shots = k, Peak = max(avg$intensity), Mean = mean(avg$intensity),
+             Difference = max(abs(colMeans(x$intensity) - as.numeric(avg$intensity))))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the maximum pointwise difference between the direct means and the packaged averages across all shot counts.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Difference)
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [When the quantification limit exceeds the calibration range](../spectral-imaging/libscanr-ls-loq.qmd)
+- [Reconciling a scree plot with cumulative variance](../spectral-imaging/libscanr-ls-plot-scree.qmd)
+- [libscanR in the package guide](../../methods.qmd#libscanr) · [source for the example version](https://github.com/CTTIR/libscanR/tree/4044189d6aa26fc52ba3aa119c078fe9c652879e) · [R package versions](../../examples/packages.csv)

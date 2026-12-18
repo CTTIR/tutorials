@@ -1,0 +1,132 @@
+---
+title: "Check agreement before combining independent votes (simulation) · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can equal agreement percentages produce different kappa values?"
+categories:
+  - Meta-Analysis
+  - revstudR
+  - purrr
+---
+
+## Why can equal agreement percentages produce different kappa values?
+
+Five panels each contain twenty paired decisions. Eighteen pairs agree in every panel. The number of positive agreements changes, while exactly one disagreement points in each direction. This construction keeps observed agreement fixed and gives both reviewers the same positive proportion within a panel.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to revstudR::rs_vote against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 5 records and the result has 5 rows.
+
+A review normally preserves an initial judgement and a later state in separate fields. Examine the distribution of initial responses before using any combined result. When two opinions conflict, the agreement statistic and the final inclusion count answer different questions. The example uses small sets of invented decisions that can be inspected one row at a time.
+
+## Read the comparison
+
+The middle panel has eight joint positive decisions and ten joint negative ones. Expected agreement from the margins is about 0.505 and kappa is about 0.798. In the final panel only one pair is jointly positive. Expected agreement rises to 0.82 and kappa drops to about 0.444, with observed agreement still at ninety percent.
+
+Agreement remains at 0.9. Kappa ranges from 0.44444 to 0.79798. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Keep the independent votes before any discussion. Report the full two by two counts alongside the coefficient. If both reviewers use just one identical category throughout, expected agreement is one and the usual kappa expression has a zero denominator.
+
+## Try a change
+
+Move both disagreements into the same direction. The two positive proportions now differ. Replace the squared terms in the expected agreement calculation with the products of the two reviewers' separate marginal probabilities. Compare the revised coefficient with the original.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-vote/comparison.png" alt="Agreement, Expected, Kappa by Panel. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Agreement, Expected, Kappa by Panel"><thead><tr><th scope="col">Panel</th><th scope="col">Agreement</th><th scope="col">Expected</th><th scope="col">Kappa</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.9</td><td>0.745</td><td>0.6078431</td></tr>
+<tr><th scope="row">2</th><td>0.9</td><td>0.545</td><td>0.7802198</td></tr>
+<tr><th scope="row">3</th><td>0.9</td><td>0.505</td><td>0.7979798</td></tr>
+<tr><th scope="row">4</th><td>0.9</td><td>0.625</td><td>0.7333333</td></tr>
+<tr><th scope="row">5</th><td>0.9</td><td>0.82</td><td>0.4444444</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-vote/example.R" download="revstudr-rs-vote-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-vote/observations.csv" download="revstudr-rs-vote-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-vote/comparison.csv" download="revstudr-rs-vote-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-vote/comparison.png" download="revstudr-rs-vote-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4614)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- revstudR::rs_vote
+planned <- quote(revstudR::rs_vote(client, pid, report = report, stage = "abstract", original = "yes", seed = "yes", kind = "primary", basis = basis, location = location, revision = revision))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(BothYes = c(16,12,8,4,1), BothNo = c(2,6,10,14,17),
+                  OnlyA = 1, OnlyB = 1)
+tab <- purrr::map_dfr(1:nrow(dat), function(i) {
+  v <- dat[i, ]
+  observed <- (v$BothYes + v$BothNo) / 20
+  p <- (v$BothYes + v$OnlyA) / 20
+  chance <- p^2 + (1 - p)^2
+  data.frame(Panel = i, Agreement = observed, Expected = chance,
+             Kappa = (observed - chance) / (1 - chance))
+})
+stopifnot(all(tab$Agreement == .9), all(dat$OnlyA == dat$OnlyB))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Quantify how resolving disagreements changes inclusion (simulation)](revstudr-rs-adjudicate.qmd)
+- [Track verification separately from drafting (simulation)](revstudr-rs-verify-assessment.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

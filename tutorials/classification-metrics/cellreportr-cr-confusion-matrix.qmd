@@ -1,0 +1,128 @@
+---
+title: "A threshold sweep with a confusion matrix at every step · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a threshold move errors from one class to the other?"
+categories:
+  - Classification Metrics
+  - cellreportR
+  - dplyr
+---
+
+## How does a threshold move errors from one class to the other?
+
+Only the decision cut changes across the nine rows. The fitted scores and observed labels remain fixed. Scores equal to the threshold belong to the positive class. Counting correct decisions with a logical comparison gives a direct check on the accuracy reported by the confusion matrix.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_confusion_matrix and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 795 records. The results table has 9 rows, identified by the Cut column.
+
+Evaluation involves a population, a scoring rule and a decision about which observations can be reused. A high value can be entirely consistent with an overly easy evaluation. Identify the unit that will be new at prediction time and keep all observations from that unit together. When selecting a threshold or preparing features, save a record of the data used to make each choice. A later evaluation can then distinguish model development from assessment on fresh observations.
+
+## Read the comparison
+
+The low threshold retains most positives while admitting many false positives. At the high threshold specificity is near one and sensitivity has fallen substantially. A count of total mistakes combines the two kinds of error with equal cost and depends on the class balance of the simulated data.
+
+Sensitivity ranges from 0.62963 to 0.98272. Mistakes ranges from 84 to 155. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference counts the rows on which a threshold decision matches the observed binary value and divides by the total row count. The expression assumes that each row has a known outcome and a finite score. If values are unavailable, record the excluded count and keep the denominator fixed when comparing adjacent cuts.
+
+## Try a change
+
+Reconstruct the table with a cost of four for a false negative and one for a false positive. Compare the preferred thresholds for the two criteria. Reserve different data for estimating the behaviour of the selected rule. The sweep itself uses observations seen during fitting.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-confusion-matrix/comparison.png" alt="Sensitivity, Specificity, Accuracy, Mistakes by Cut. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Sensitivity, Specificity, Accuracy, Mistakes by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">Sensitivity</th><th scope="col">Specificity</th><th scope="col">Accuracy</th><th scope="col">Mistakes</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.982716</td><td>0.6461538</td><td>0.8176101</td><td>145</td></tr>
+<tr><th scope="row">0.2</th><td>0.9703704</td><td>0.7230769</td><td>0.8490566</td><td>120</td></tr>
+<tr><th scope="row">0.3</th><td>0.9481481</td><td>0.774359</td><td>0.8628931</td><td>109</td></tr>
+<tr><th scope="row">0.4</th><td>0.9308642</td><td>0.825641</td><td>0.8792453</td><td>96</td></tr>
+<tr><th scope="row">0.5</th><td>0.9111111</td><td>0.874359</td><td>0.8930818</td><td>85</td></tr>
+<tr><th scope="row">0.6</th><td>0.8691358</td><td>0.9153846</td><td>0.8918239</td><td>86</td></tr>
+<tr><th scope="row">0.7</th><td>0.8419753</td><td>0.9487179</td><td>0.8943396</td><td>84</td></tr>
+<tr><th scope="row">0.8</th><td>0.7654321</td><td>0.9589744</td><td>0.8603774</td><td>111</td></tr>
+<tr><th scope="row">0.9</th><td>0.6296296</td><td>0.9871795</td><td>0.8050314</td><td>155</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-confusion-matrix/example.R" download="cellreportr-cr-confusion-matrix-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-confusion-matrix/observations.csv" download="cellreportr-cr-confusion-matrix-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-confusion-matrix/comparison.csv" download="cellreportr-cr-confusion-matrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-confusion-matrix/comparison.png" download="cellreportr-cr-confusion-matrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4080)
+e <- cellreportR::cr_example_experiment(seed=55,n_cells_per_well=25)
+v <- cellreportR::cr_logistic(e,"marker_2","CompoundA_high","Untreated")
+m <- v$model$model
+dat <- data.frame(y=m$model$resp,p=as.numeric(predict(m,type="response")))
+tab <- purrr::map_dfr(seq(.1,.9,.1),function(cut) {
+  q <- cellreportR::cr_confusion_matrix(v,threshold=cut)
+  counts <- dplyr::count(dat,correct=(p>=cut)==y)
+  ref <- sum(counts$n[counts$correct])/nrow(dat)
+  stopifnot(abs(ref-q$accuracy)<1e-8)
+  data.frame(Cut=cut,Sensitivity=q$sensitivity,Specificity=q$specificity,
+             Accuracy=ref,Mistakes=q$fp+q$fn)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A held-out group check for spectral classifiers](../spectral-imaging/hyperspectr-hs-grouped-evaluate.qmd)
+- [Why the apparent area under a fitted ROC curve can be optimistic](cellreportr-cr-auc.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

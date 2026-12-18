@@ -1,0 +1,122 @@
+---
+title: "Separating object counts from instance agreement · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a segmentation contain the right number of objects and still miss a match?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - EBImage
+---
+
+## The question
+
+Can a segmentation contain the right number of objects and still miss a match?
+
+The reference array contains two isolated ten by ten squares on the first slice. One stays in place. The other moves to the right by up to eight pixels without changing size. The total foreground area and number of connected objects therefore remain constant. This gives a controlled way to separate object detection from localisation.
+
+Use EBImage to count connected regions on the occupied slice after converting all positive labels to foreground. The instance_agreement function also uses the individual labels to match objects at a chosen intersection-over-union threshold. The two squares are separated far enough to avoid ties. Counting connected components would answer a different question if two labelled objects touched.
+
+At a displacement of three pixels the moving square still shares seventy pixels with its reference. The union contains 130, so the ratio is about 0.538. At four pixels the fraction falls to sixty divided by 140, or roughly 0.429. The threshold of one half lies between those values. The reported number of matches drops from two to one even though the count from EBImage stays at two.
+
+## Reading the comparison
+
+The quality column combines overlap among accepted pairs with penalties for missed and extra objects. After the moving square loses its match, only the unchanged square contributes to the numerator. The mean best Dice score still changes as the second square moves. At offset eight it is 0.6, the mean of one perfect pair and a second pair with Dice 0.2. The two summaries describe different consequences of boundary errors.
+
+Try a second displacement in the other direction while holding the threshold fixed. Then change the threshold with the geometry unchanged. Report these analyses separately so a reader can distinguish a change of decision rule from a change in the image. For a multi-image evaluation, retain image identifiers and describe how empty images and unmatched objects enter the final average.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore fracimagR with EBImage">
+<h3>Explore fracimagR with EBImage</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-instance-agreement/comparison.png" alt="Count, Matches, Quality, BestDice by Shift. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Matches, Quality, BestDice by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Count</th><th scope="col">Matches</th><th scope="col">Quality</th><th scope="col">BestDice</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2</td><td>2</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>2</td><td>2</td><td>0.9090909</td><td>0.95</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>2</td><td>0.8333333</td><td>0.9</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>2</td><td>0.7692308</td><td>0.85</td></tr>
+<tr><th scope="row">4</th><td>2</td><td>1</td><td>0.5</td><td>0.8</td></tr>
+<tr><th scope="row">5</th><td>2</td><td>1</td><td>0.5</td><td>0.75</td></tr>
+<tr><th scope="row">6</th><td>2</td><td>1</td><td>0.5</td><td>0.7</td></tr>
+<tr><th scope="row">7</th><td>2</td><td>1</td><td>0.5</td><td>0.65</td></tr>
+<tr><th scope="row">8</th><td>2</td><td>1</td><td>0.5</td><td>0.6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-instance-agreement/example.R" download="fracimagr-instance-agreement-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-instance-agreement/observations.csv" download="fracimagr-instance-agreement-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/fracimagr-instance-agreement/comparison.csv" download="fracimagr-instance-agreement-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-instance-agreement/comparison.png" download="fracimagr-instance-agreement-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+dat <- data.frame(shift = 0:8)
+a <- array(0L, c(42, 30, 2))
+a[3:12, 4:13, 1] <- 1L
+a[24:33, 6:15, 1] <- 2L
+count <- function(x) max(EBImage::bwlabel(EBImage::Image(1*(x[,,1] > 0))))
+tab <- purrr::map_dfr(dat$shift, function(s) {
+  b <- a
+  b[b == 2] <- 0L
+  b[(24:33)+s, 6:15, 1] <- 2L
+  m <- instance_agreement(a, b, iou_threshold = .5, pixdim = c(1,1,1))
+  stopifnot(count(b) == m$n_pred)
+  data.frame(Shift = s, Count = count(b), Matches = m$tp,
+             Quality = m$pq, BestDice = m$mean_best_dice)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Drawing a disagreement mask from two outlines](../spatial-imaging/segmantr-sg-roi-symdiff.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [EBImage on Bioconductor](https://bioconductor.org/packages/EBImage/)

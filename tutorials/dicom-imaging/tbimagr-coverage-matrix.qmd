@@ -1,0 +1,122 @@
+---
+title: "Auditing image coverage by scheduled visit · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many series contribute at each visit and which modalities are available?"
+categories:
+  - "DICOM Imaging"
+  - tbimagR
+  - purrr
+---
+
+## How many series contribute at each visit and which modalities are available?
+
+Validate the example registry and reshape it into one row per subject and one column per session. A cell can be missing or contain a modality label. Count observed cells first. Separately search each cell for the CT and MR codes so that a combined visit can contribute to both totals.
+
+## Inspect the comparison
+
+Use `tbimagR::coverage_matrix()` to follow the example. WithMR ranges from 0 to 2. The first rows attaining those limits have Visit values ses-01 and ses-03, respectively. The first minimum of Observed is 2 at Visit ses-03. The maximum is 3 at Visit ses-01. The top value occurs 2 times.
+
+Use **Show changes** to subtract the values for Visit ses-01 from every row. At ses-03 the change in WithMR is 2, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The final visit has fewer recorded entries than the earlier visits. Inspect the missing cell in the wide table before interpreting a change in modality mix. A missing entry cannot tell us whether the visit was scheduled. Reconcile against a schedule if the goal is completion rates. Counting files instead would give disproportionate weight to visits with many slices.
+
+## Count the intended unit
+
+One registry row may describe a series, several series can belong to a visit, and a participant can appear at several visits. Draw a small cross-tabulation by subject and visit before counting coverage. Inspect duplicate keys and decide which differences represent genuinely distinct acquisitions. Coverage is a property of the resulting registry. Image readability, field of view and alignment need their own checks before a matched measurement can be calculated.
+
+## Reproduce the result in R
+
+The accompanying extract contains 3 rows with the following fields in file order — `ses-01`, `ses-02`, `ses-03`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore coverage_matrix() with tbimagR">
+<h3>Explore coverage_matrix() with tbimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-coverage-matrix/comparison.png" alt="Observed, WithCT, WithMR by Visit. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, WithCT, WithMR by Visit"><thead><tr><th scope="col">Visit</th><th scope="col">Observed</th><th scope="col">WithCT</th><th scope="col">WithMR</th></tr></thead><tbody>
+<tr><th scope="row">ses-01</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">ses-02</th><td>3</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">ses-03</th><td>2</td><td>0</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-coverage-matrix/example.R" download="tbimagr-coverage-matrix-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-coverage-matrix/observations.csv" download="tbimagr-coverage-matrix-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/tbimagr-coverage-matrix/comparison.csv" download="tbimagr-coverage-matrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-coverage-matrix/comparison.png" download="tbimagr-coverage-matrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(tbimagR)
+set.seed(2026)
+reg <- validate_registry(
+  system.file("extdata", "example_registry.csv", package = "tbimagR")
+)
+
+wide <- coverage_matrix(reg)
+dat <- as.data.frame(wide[-1])
+tab <- purrr::imap_dfr(dat, function(values, visit) {
+  data.frame(Visit = visit, Observed = sum(!is.na(values)),
+             WithCT = sum(grepl("CT", values)), WithMR = sum(grepl("MRT", values)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare the total number of recorded visits with the total number of modality indications. An excess of indications can arise at combined visits.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$WithCT+x$WithMR-x$Observed)
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Looking up header values without relying on row order](../dicom-imaging/tbimagr-dicom-value.qmd)
+- [Reorienting a volume without moving a landmark](../dicom-imaging/tbimagr-reorient-ras.qmd)
+- [tbimagR in the package guide](../../methods.qmd#tbimagr) · [source for the example version](https://github.com/CTTIR/tbimagR/tree/4bfbbf8a2d40a8972edc33e949a17f34f3be7892) · [R package versions](../../examples/packages.csv)

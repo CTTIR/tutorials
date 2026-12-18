@@ -1,6 +1,7 @@
 ---
 title: "Welch's t-Test"
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Two-sample t-test that does not assume equal variances; R's default"
 categories:
   - Inferential Statistics
@@ -65,23 +66,109 @@ cohens_d(x ~ group, data = df)
 
 ## Output & Results
 
-```
-# Welch
-estimate1 = 100.8, estimate2 = 106.7, t = -1.77, df = 58.9, p = 0.082
-
-# Student (for comparison)
-estimate1 = 100.8, estimate2 = 106.7, t = -1.56, df = 63,  p = 0.124
-
-Cohen's d | 95% CI
--------------------
--0.40     | [-0.93, 0.14]
-```
-
-Welch's df (58.9) is smaller than Student's (63) because the variances differ; the Welch p-value is consequently smaller in this case, though both fail to reject.
+The first sample mean is 8.38 units below the second. Welch’s test gives a statistic of minus 2.81 on about 59.7 degrees of freedom, with p = 0.00664 and a 95 percent interval from minus 14.3 to minus 2.42. The equal-variance analysis gives p = 0.0182.
 
 ## Interpretation
 
-Reporting "Welch's t(58.9) = -1.77, p = 0.082" makes the Welch variant explicit. Cohen's $d$ uses a pooled SD by default; for very unequal variances the "Glass's delta" alternative uses only one group's SD.
+The direction is the same under both models because both use the same difference in means. The uncertainty changes with the variance assumption. Here the unequal-variance interval is narrower, a reminder that Welch’s method need not produce a larger p-value.
+
+Compare the separate contributions to the estimated variance of the difference by dividing each sample variance by its group size. The smaller group can dominate uncertainty when it also has greater variability. Welch’s degrees of freedom reflect this imbalance and can be fractional. Preserve the fractional value for computation and round it only for display.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/welch-t-test/comparison.png" alt="X, Y by Quantile. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y by Quantile"><thead><tr><th scope="col">Quantile</th><th scope="col">X</th><th scope="col">Y</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>4.7</td><td>3.8</td></tr>
+<tr><th scope="row">0.1</th><td>4.84</td><td>3.88</td></tr>
+<tr><th scope="row">0.2</th><td>5.02</td><td>4.08</td></tr>
+<tr><th scope="row">0.3</th><td>5.26</td><td>4.44</td></tr>
+<tr><th scope="row">0.4</th><td>5.68</td><td>4.86</td></tr>
+<tr><th scope="row">0.5</th><td>5.95</td><td>5.1</td></tr>
+<tr><th scope="row">0.6</th><td>6.18</td><td>5.26</td></tr>
+<tr><th scope="row">0.7</th><td>6.46</td><td>5.66</td></tr>
+<tr><th scope="row">0.8</th><td>6.86</td><td>5.94</td></tr>
+<tr><th scope="row">0.9</th><td>7.16</td><td>6.14</td></tr>
+<tr><th scope="row">1</th><td>7.3</td><td>6.7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/welch-t-test/example.R" download="welch-t-test-example.R" class="no-external-icon">R script</a><a href="../../examples/welch-t-test/observations.csv" download="welch-t-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/welch-t-test/comparison.csv" download="welch-t-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/welch-t-test/comparison.png" download="welch-t-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "t_means_two_independent_welch"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(x = c(5.2, 6.1, 4.9, 7.3, 5.8, 6.5, 7.1, 4.7), y = c(3.8, 5.9, 4.2,
+5.1, 6.7, 4.8, 3.9, 5.3, 6))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- stack(inputs[c("x", "y")])
+probs <- seq(0, 1, .1)
+tab <- data.frame(Quantile = probs, X = quantile(inputs$x, probs),
+                  Y = quantile(inputs$y, probs))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(t.test(inputs$x, inputs$y, var.equal = FALSE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

@@ -1,0 +1,127 @@
+---
+title: "Subpixel motion and rasterisation of rectangles · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a translated rectangle acquire extra pixels?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - sf
+---
+
+## How can a translated rectangle acquire extra pixels?
+
+An ideal rectangle is 7.4 units wide and eight units high. Move it horizontally by fractions of a pixel without changing either dimension. A planar calculation gives area 59.2 at every location. A raster assigns membership to a finite set of pixel centres and can gain or lose an entire column at once.
+
+## Set up the calculation
+
+The calculation uses segmantR with sf. Start with the supplied R script in an empty working directory. Find the call to sg_roi_mask and inspect the object passed to it before running the remaining lines. The example uses plain Cartesian coordinates. Keep the coordinate columns in their original order when importing the CSV. The input file contains 10 records. The results table has 10 rows, identified by the Offset column.
+
+A simple way to inspect the geometry is to draw the integer grid twice. In the first drawing mark a point at each selected pixel centre. In the second outline the complete unit square around each selected point. Keep both drawings at the same scale. The perimeter, enclosed area and number of selected points are related quantities with different units. Recording the convention at the outset prevents a later comparison from quietly switching between them.
+
+## Read the comparison
+
+On this grid the occupied area jumps between 56 and 64. Both results are compatible with the same continuous shape. A plot against offset reveals a step even though the input moves smoothly. This pattern is especially visible for small regions and axis-aligned edges.
+
+Planar remains at 59.2. Error ranges from -3.2 to 4.8. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Multiply the largest plausible horizontal discrepancy of one pixel column by the fixed height of eight. This gives an eight-unit bound for this particular sweep. A tilted shape can intersect additional rows and columns. Transferring the bound to an arbitrary outline would require a separate perimeter argument or an empirical shift experiment.
+
+## Try a change
+
+Repeat after multiplying the coordinates and the grid dimensions by four. Convert the raster count back to the original area units by dividing by sixteen. Compare the largest discrepancy across the two sweeps. State the boundary convention when reporting either measurement.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-mask/comparison.png" alt="Planar, Grid, Error by Offset. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Planar, Grid, Error by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Planar</th><th scope="col">Grid</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>59.2</td><td>56</td><td>-3.2</td></tr>
+<tr><th scope="row">0.1</th><td>59.2</td><td>56</td><td>-3.2</td></tr>
+<tr><th scope="row">0.2</th><td>59.2</td><td>64</td><td>4.8</td></tr>
+<tr><th scope="row">0.3</th><td>59.2</td><td>64</td><td>4.8</td></tr>
+<tr><th scope="row">0.4</th><td>59.2</td><td>64</td><td>4.8</td></tr>
+<tr><th scope="row">0.5</th><td>59.2</td><td>64</td><td>4.8</td></tr>
+<tr><th scope="row">0.6</th><td>59.2</td><td>56</td><td>-3.2</td></tr>
+<tr><th scope="row">0.7</th><td>59.2</td><td>56</td><td>-3.2</td></tr>
+<tr><th scope="row">0.8</th><td>59.2</td><td>56</td><td>-3.2</td></tr>
+<tr><th scope="row">0.9</th><td>59.2</td><td>56</td><td>-3.2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-mask/example.R" download="segmantr-sg-roi-mask-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-mask/observations.csv" download="segmantr-sg-roi-mask-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-mask/comparison.csv" download="segmantr-sg-roi-mask-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-mask/comparison.png" download="segmantr-sg-roi-mask-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4692)
+dat <- data.frame(shift=seq(0,.9,.1))
+tab <- purrr::map_dfr(dat$shift,function(u) {
+  p <- cbind(c(3,10.4,10.4,3,3)+u,c(4,4,12,12,4))
+  ref <- sf::st_area(sf::st_polygon(list(p)))
+  box <- segmantR::sg_roi_rect(3+u,4,10.4+u,12,label="target")
+  mask <- segmantR::sg_roi_mask(box,dims=c(20,20))
+  area <- sum(as.integer(mask)>0)
+  data.frame(Offset=u,Planar=as.numeric(ref),Grid=area,Error=area-as.numeric(ref))
+})
+stopifnot(max(abs(tab$Error))<=8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A boundary band is a set of pixels](../spectral-imaging/hyperannotatr-at-mask-boundary.qmd)
+- [A polygon area check for pixel labels](segmantr-sg-mask-to-polygons.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [sf documentation and references](https://cran.r-project.org/package=sf)

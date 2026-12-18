@@ -1,0 +1,120 @@
+---
+title: "Track the span of a density contour across resolutions · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does a density contour change when the grid becomes finer?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - purrr
+---
+
+## Why does a density contour change when the grid becomes finer?
+
+Draw six hundred points from an elongated cloud. Estimate a density contour repeatedly inside the same coordinate limits. Hold the smoothing setting at two grid units while increasing the number of bins. The experiment changes both the numerical resolution and the physical distance represented by the smoothing kernel.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with purrr. Start with the supplied R script in an empty working directory. Find the call to DensityLevelContour and inspect the object passed to it before running the remaining lines. The input file contains 600 records. The results table has 5 rows, identified by the Bins column.
+
+The location of a label, the outline of a dense group and the limits of the plotting region are three choices made after computing coordinates. Change one at a time and inspect the same points under both settings. A group can look more compact because an outer point was cropped, because the density was smoothed or because a different label moved the eye towards the centre.
+
+## Read the comparison
+
+The first contour spans about 7.81 horizontal units and 4.94 vertical units. At the finest grid its vertical span falls to about 3.17. The returned path has more vertices, but the location of the contour has changed as well. A denser outline alone does not establish a more accurate estimate.
+
+Vertices ranges from 113 to 221. SpanY ranges from 3.1698 to 4.9371. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The path consists of vertices joined within separate pieces. Count those pieces before measuring a span. A wide span of two disconnected islands also includes the gap between them. To estimate enclosed area, preserve the piece identifiers and close each valid boundary separately.
+
+## Try a change
+
+Scale the smoothing parameter in proportion to the number of bins so that its width in data coordinates stays approximately constant. Compare the new spans with the original sequence. Draw all paths on common limits before deciding how much visual variation is due to the grid.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-densitylevelcontour/comparison.png" alt="Vertices, Pieces, SpanX, SpanY by Bins. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Vertices, Pieces, SpanX, SpanY by Bins"><thead><tr><th scope="col">Bins</th><th scope="col">Vertices</th><th scope="col">Pieces</th><th scope="col">SpanX</th><th scope="col">SpanY</th></tr></thead><tbody>
+<tr><th scope="row">25</th><td>113</td><td>1</td><td>7.806474</td><td>4.937125</td></tr>
+<tr><th scope="row">35</th><td>129</td><td>1</td><td>7.473584</td><td>4.081391</td></tr>
+<tr><th scope="row">45</th><td>161</td><td>1</td><td>7.183542</td><td>3.580762</td></tr>
+<tr><th scope="row">55</th><td>189</td><td>1</td><td>6.987725</td><td>3.348771</td></tr>
+<tr><th scope="row">65</th><td>221</td><td>1</td><td>7.01588</td><td>3.169789</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-densitylevelcontour/example.R" download="phenoscapr-densitylevelcontour-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-densitylevelcontour/observations.csv" download="phenoscapr-densitylevelcontour-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-densitylevelcontour/comparison.csv" download="phenoscapr-densitylevelcontour-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-densitylevelcontour/comparison.png" download="phenoscapr-densitylevelcontour-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4482)
+dat <- data.frame(x = rnorm(600, sd = 1.4), y = rnorm(600, sd = 0.6), group = "A")
+tab <- purrr::map_dfr(c(25, 35, 45, 55, 65), function(n) {
+  path <- phenoscapR::DensityLevelContour(dat, limits = c(-6, 6, -6, 6),
+                                         bins = n, sigma = 2, level = 0.9)
+  stopifnot(all(is.finite(path$x)), all(is.finite(path$y)))
+  data.frame(Bins = n, Vertices = nrow(path), Pieces = length(unique(path$piece)),
+             SpanX = diff(range(path$x)), SpanY = diff(range(path$y)))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Place group labels with coordinate medians](phenoscapr-clusterlabelpositions.qmd)
+- [Quantify what a cropped embedding hides](phenoscapr-embeddinglimits.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

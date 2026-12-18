@@ -1,0 +1,135 @@
+---
+title: "Count how often two sources appear together · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do we count a pair that appears in several bibliographies?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - igraph
+---
+
+## How do we count a pair that appears in several bibliographies?
+
+Consider two papers that never refer to one another. Later authors can still cite them together. Start with a binary table whose rows are citing articles and whose columns are cited sources. The dot product of two columns counts the bibliographies containing both sources. That is the weight of an undirected co-citation link.
+
+## Set up the calculation
+
+The calculation uses scimapR with igraph. Start with the supplied R script in an empty working directory. Find the call to sm_network_cocitation and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 928 records. The results table has 12 rows, identified by the Paper column.
+
+Keep a single work-by-source table for the three network questions. The original links have direction. Multiplying along the work dimension puts cited papers together, while multiplying along the source dimension puts citing papers together. Record which identifiers label each axis before interpreting a node. Restricting the collection to recent publications also changes which links can be observed.
+
+## Read the comparison
+
+The leading paper has 69 partners in the retained graph. Its weighted total reaches 194 because many pairings recur. The package uses a minimum weight of two by default. A manual calculation that retains every pair seen once creates extra neighbours and frequently looks like a data import problem.
+
+Partners ranges from 48 to 69. ByMatrix ranges from 130 to 194. Select a row in the chart to read the values together. Compare the two values for the same row before comparing different rows. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Repeated listings of a source within one bibliography count once. Deduplicate the work and source key before tabulation. Then set the diagonal to zero to discard each paper's co-occurrences with itself. Finally apply the minimum weight before computing the row sums.
+
+## Try a change
+
+Set min_weight to one and remove the matching filter on the cross-product. Compare the increase in degree with the increase in strength for a source common to both runs. Every newly admitted edge has unit weight, so both increments should agree.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-network-cocitation/comparison.png" alt="Partners, Instances, ByMatrix by Paper. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Partners, Instances, ByMatrix by Paper"><thead><tr><th scope="col">Paper</th><th scope="col">Partners</th><th scope="col">Instances</th><th scope="col">ByMatrix</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>69</td><td>194</td><td>194</td></tr>
+<tr><th scope="row">2</th><td>68</td><td>193</td><td>193</td></tr>
+<tr><th scope="row">3</th><td>62</td><td>168</td><td>168</td></tr>
+<tr><th scope="row">4</th><td>60</td><td>177</td><td>177</td></tr>
+<tr><th scope="row">5</th><td>60</td><td>161</td><td>161</td></tr>
+<tr><th scope="row">6</th><td>58</td><td>152</td><td>152</td></tr>
+<tr><th scope="row">7</th><td>56</td><td>146</td><td>146</td></tr>
+<tr><th scope="row">8</th><td>54</td><td>139</td><td>139</td></tr>
+<tr><th scope="row">9</th><td>53</td><td>150</td><td>150</td></tr>
+<tr><th scope="row">10</th><td>51</td><td>136</td><td>136</td></tr>
+<tr><th scope="row">11</th><td>49</td><td>130</td><td>130</td></tr>
+<tr><th scope="row">12</th><td>48</td><td>135</td><td>135</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-network-cocitation/example.R" download="scimapr-sm-network-cocitation-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-network-cocitation/observations.csv" download="scimapr-sm-network-cocitation-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-network-cocitation/comparison.csv" download="scimapr-sm-network-cocitation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-network-cocitation/comparison.png" download="scimapr-sm-network-cocitation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4655)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$references[c("work_id", "cited_work_id")]
+g <- scimapR::sm_network_cocitation(s)
+d <- igraph::degree(g, mode = "all")
+idx <- head(order(-d, igraph::V(g)$name), 12)
+dat <- unique(dat)
+B <- table(dat$work_id, dat$cited_work_id)
+together <- crossprod(unclass(B))
+diag(together) <- 0
+together[together < 2] <- 0
+key <- igraph::V(g)$name[idx]
+tab <- data.frame(Paper = seq_along(idx), Partners = d[idx],
+                  Instances = igraph::strength(g)[idx],
+                  ByMatrix = rowSums(together)[key])
+stopifnot(all(tab$Instances == tab$ByMatrix))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Follow citation direction through a collection](scimapr-sm-network-citation.qmd)
+- [Compare bibliographies by shared references](scimapr-sm-network-coupling.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [igraph documentation and references](https://cran.r-project.org/package=igraph)

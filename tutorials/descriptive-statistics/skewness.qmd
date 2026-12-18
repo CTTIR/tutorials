@@ -1,6 +1,7 @@
 ---
 title: Skewness
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Measuring the asymmetry of a distribution: sample estimators, interpretation, and typical values in applied data"
 categories:
   - Descriptive Statistics
@@ -59,6 +60,92 @@ Log-transforming the right-skewed sample drops skewness from 2.1 to approximatel
 ## Interpretation
 
 Report skewness for any variable whose histogram departs from symmetry. When $|g_1| > 1$, the mean is pulled away from the centre of mass; the median is a better point summary, or the variable should be transformed.
+
+Add a single unusually high observation to a symmetric sample and recompute skewness. The cubed deviations amplify its effect. Compare the result with the distance from the median to each quartile and mark the new point on a dot plot. A change driven by one observation calls for checking its provenance before choosing a transformation for the entire variable.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare centre and spread after a change in one reading">
+<h3>Compare centre and spread after a change in one reading</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/skewness/comparison.png" alt="Mean, Median, SD, IQR by Extra. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Median, SD, IQR by Extra"><thead><tr><th scope="col">Extra</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">SD</th><th scope="col">IQR</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.83412</td><td>1.757156</td><td>0.6727951</td><td>0.8618563</td></tr>
+<tr><th scope="row">2</th><td>1.853728</td><td>1.788882</td><td>0.6624925</td><td>0.8196974</td></tr>
+<tr><th scope="row">3</th><td>1.873336</td><td>1.788882</td><td>0.681436</td><td>0.9034406</td></tr>
+<tr><th scope="row">4</th><td>1.892944</td><td>1.788882</td><td>0.7273441</td><td>0.9034406</td></tr>
+<tr><th scope="row">5</th><td>1.912551</td><td>1.788882</td><td>0.7955624</td><td>0.9034406</td></tr>
+<tr><th scope="row">6</th><td>1.932159</td><td>1.788882</td><td>0.880923</td><td>0.9034406</td></tr>
+<tr><th scope="row">7</th><td>1.951767</td><td>1.788882</td><td>0.9789519</td><td>0.9034406</td></tr>
+<tr><th scope="row">8</th><td>1.971375</td><td>1.788882</td><td>1.086225</td><td>0.9034406</td></tr>
+<tr><th scope="row">9</th><td>1.990983</td><td>1.788882</td><td>1.200265</td><td>0.9034406</td></tr>
+<tr><th scope="row">10</th><td>2.010591</td><td>1.788882</td><td>1.31932</td><td>0.9034406</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/skewness/example.R" download="skewness-example.R" class="no-external-icon">R script</a><a href="../../examples/skewness/observations.csv" download="skewness-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/skewness/comparison.csv" download="skewness-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/skewness/comparison.png" download="skewness-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(15516918)
+dat <- data.frame(value = rlnorm(50, .5, .35))
+extra <- seq(1, 10)
+describe <- function(z) {
+  y <- c(dat$value, z)
+  c(Mean = mean(y), Median = median(y), SD = sd(y), IQR = IQR(y))
+}
+tab <- data.frame(Extra = extra, t(vapply(extra, describe, numeric(4))))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

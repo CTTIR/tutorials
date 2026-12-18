@@ -1,0 +1,124 @@
+---
+title: "Find incomplete links between two tables · molpathR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a full table still contain unmatched parent keys?"
+categories:
+  - Research Tools in R
+  - molpathR
+  - purrr
+---
+
+## Can a full table still contain unmatched parent keys?
+
+The package example links thirty six sample rows to a parent table. Replace the first few parent identifiers in a copy with a value that does not occur in the parent table. No rows are removed and every affected entry still contains text. A completeness check based on the number of filled fields alone would miss this change.
+
+## Set up the calculation
+
+The calculation uses molpathR with purrr. Start with the supplied R script in an empty working directory. Find the call to mp_validate_db and inspect the object passed to it before running the remaining lines. The input file contains 36 records. The results table has 5 rows, identified by the Replaced column.
+
+Count the records independently of the messages returned by an import or validation routine. A single issue can affect many records. A single record can also make several dependent checks impossible. Keep the original table unchanged, create each altered case in memory and compare it with the initial result. The examples supply either the relevant extract or the full table and the script reconstructs the remaining objects.
+
+## Read the comparison
+
+The unchanged copy passes the database check. Replacing just one key changes the overall result, and replacing four leaves 32 linked rows. The reported validity indicator has only two possible states. It flags a problem without telling us how many records will disappear in an inner join.
+
+Linked ranges from 32 to 36. Valid ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Perform a membership test against the parent keys and count negative results. Compare that number with the controlled replacements. Also test the uniqueness of parent identifiers. A matching key that occurs several times can multiply rows during a join even when every child has a match.
+
+## Try a change
+
+Make one unavailable identifier genuinely missing and compare the reported issues with those for an unknown text value. Then count distinct unmatched identifiers as well as affected rows. Several rows can share a single invalid key, which can make the number of unique problems much smaller than the number of affected observations.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/molpathr-mp-validate-db/comparison.png" alt="Linked, Missing, Valid by Replaced. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Linked, Missing, Valid by Replaced"><thead><tr><th scope="col">Replaced</th><th scope="col">Linked</th><th scope="col">Missing</th><th scope="col">Valid</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>36</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>35</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>34</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>33</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>32</td><td>4</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/molpathr-mp-validate-db/example.R" download="molpathr-mp-validate-db-example.R" class="no-external-icon">R script</a><a href="../../examples/molpathr-mp-validate-db/observations.csv" download="molpathr-mp-validate-db-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/molpathr-mp-validate-db/comparison.csv" download="molpathr-mp-validate-db-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/molpathr-mp-validate-db/comparison.png" download="molpathr-mp-validate-db-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4459)
+db <- molpathR::mp_example_db(n_patients = 20, seed = 1)
+dat <- data.frame(Key = seq_len(nrow(db$samples)),
+                  Parent = match(db$samples$patient_id, db$patients$patient_id))
+tab <- purrr::map_dfr(0:4, function(k) {
+  copy <- db
+  if (k > 0) copy$samples$patient_id[seq_len(k)] <- "unmatched"
+  linked <- copy$samples$patient_id %in% copy$patients$patient_id
+  ok <- tryCatch(isTRUE(molpathR::mp_validate_db(copy)$valid), error = function(e) FALSE)
+  data.frame(Replaced = k, Linked = sum(linked), Missing = sum(!linked), Valid = as.integer(ok))
+})
+stopifnot(all(tab$Replaced == tab$Missing), tab$Valid[1] == 1)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure the effect of missing coordinates on validation](../spatial-imaging/cellspecr-cs-validate.qmd)
+- [Test a CSV round trip with missing numerical entries](harbour-hb-read-csv.qmd)
+- [Find broken identifiers inside a table collection](harbour-hb-validate-dtable.qmd)
+- [molpathR example and implementation](https://github.com/CTTIR/molpathR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

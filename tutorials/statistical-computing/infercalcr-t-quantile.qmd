@@ -1,0 +1,122 @@
+---
+title: "Selecting a Student critical multiplier"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How large is the multiplier for a two-sided interval based on twelve observations?"
+categories:
+  - Statistical Computing
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+How large is the multiplier for a two-sided interval based on twelve observations?
+
+When estimating one mean from twelve independent normal observations, estimating the mean itself leaves eleven residual degrees of freedom. For a central interval with coverage 0.95, split the remaining probability equally between the tails. The upper endpoint uses the quantile at 0.975.
+
+## Setting up the calculation
+
+The infercalcR function `t_quantile()` supplies the starting point. The quantile is a multiplier in standard error units. To obtain the interval half-width, multiply by the sample standard deviation divided by the square root of twelve. The normal comparison uses a smaller multiplier. The difference is especially visible toward the upper end of the probability grid.
+
+Keep probabilities strictly between zero and one for this comparison. The limiting quantiles can be infinite even for a perfectly valid distribution. A useful numerical check is to pass each returned boundary to the cumulative distribution with the original parameters. The recovered probability should match the requested one. Compare with the input on the probability scale as well as examining absolute error in the original measurement units.
+
+## What the table shows
+
+There are 7 settings in the comparison. At Input 0.95 the calculation gives Result 1.7959, Check 1.7959, Alternative 1.6449. Across the full grid the largest absolute difference between Result and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+A one-sided upper bound with coverage 0.95 uses the 0.95 row instead. Choosing 0.975 for that purpose would make the bound more conservative. If an analysis uses a Welch approximation, replace eleven by the actual estimated degrees of freedom, retaining its fractional part.
+
+## A check to try
+
+At the highest displayed probability the multiplier is about 3.106, compared with about 2.576 under a normal reference. In a sample with standard error two this difference alone widens each half of a central interval by about 1.06 units. The relevant comparison is on the scale of the measurement.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore t_quantile with infercalcR">
+<h3>Explore t_quantile with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-t-quantile/comparison.png" alt="Result, Check, Alternative by Input. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Result, Check, Alternative by Input"><thead><tr><th scope="col">Input</th><th scope="col">Result</th><th scope="col">Check</th><th scope="col">Alternative</th></tr></thead><tbody>
+<tr><th scope="row">0.8</th><td>0.87553</td><td>0.87553</td><td>0.8416212</td></tr>
+<tr><th scope="row">0.85</th><td>1.087666</td><td>1.087666</td><td>1.036433</td></tr>
+<tr><th scope="row">0.9</th><td>1.36343</td><td>1.36343</td><td>1.281552</td></tr>
+<tr><th scope="row">0.95</th><td>1.795885</td><td>1.795885</td><td>1.644854</td></tr>
+<tr><th scope="row">0.975</th><td>2.200985</td><td>2.200985</td><td>1.959964</td></tr>
+<tr><th scope="row">0.99</th><td>2.718079</td><td>2.718079</td><td>2.326348</td></tr>
+<tr><th scope="row">0.995</th><td>3.105807</td><td>3.105807</td><td>2.575829</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-t-quantile/example.R" download="infercalcr-t-quantile-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-t-quantile/observations.csv" download="infercalcr-t-quantile-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-t-quantile/comparison.csv" download="infercalcr-t-quantile-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-t-quantile/comparison.png" download="infercalcr-t-quantile-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(input = c(.8,.85,.9,.95,.975,.99,.995))
+tab <- purrr::map_dfr(dat$input, function(x) {
+  value <- t_quantile(x, df = 11)
+  reference <- qt(x, 11)
+  data.frame(Input = x, Result = value, Check = reference,
+             Alternative = qnorm(x))
+})
+stopifnot(max(abs(tab$Result - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Upper-tail probabilities with eight degrees of freedom](infercalcr-t-probability.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

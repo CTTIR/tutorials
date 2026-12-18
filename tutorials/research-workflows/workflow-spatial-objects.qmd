@@ -1,0 +1,328 @@
+---
+title: "From image objects to spatial neighbours"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Start with a drawn grid of labelled shapes and several invented intensity channels."
+categories:
+  - Research Workflows
+  - workflow
+  - phenoloom
+  - segmantR
+  - cellspecR
+---
+
+## The question
+
+Start with a drawn grid of labelled shapes and several invented intensity channels. Keep the true centres and labels for independent checks.
+
+## A worked route
+
+Sixteen labelled squares contain forty-nine pixels each. The mask is created with segmantR and the object table retains the true centres. A simulated channel tends to be higher on the left. gatekeepR applies a fixed cutoff of one half. The exercise deliberately separates spatial position from the signal used to assign a label.
+
+phenoscapR estimates the mean distance to the three nearest neighbours. The full sf distance matrix supplies an independent check. At radius twenty-one a corner has two neighbours, while an interior point has four. Permuting labels five hundred times preserves the total number of high objects. The resulting average similarity is a position-specific reference. Any clustering of the summaries remains exploratory on this single image.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# A labelled grid, a feature table and a neighbourhood check
+set.seed(2026)
+labels <- matrix(0L, 80, 80)
+centres <- expand.grid(x = seq(10, 70, 20), y = seq(10, 70, 20))
+for(i in 1:nrow(centres)) {
+  p <- centres[i, ]
+  labels[p$y + (-3:3), p$x + (-3:3)] <- i
+}
+mask <- segmantR::new_sg_mask(labels)
+dat <- transform(centres, area = as.vector(table(labels)[-1]),
+                 value = ifelse(x <= 30, .7, .3) + rnorm(16, 0, .1))
+stopifnot(all(dat$area == 49), max(mask$labels) == nrow(dat))
+calls <- gatekeepR::gk_fixed_threshold_calls(
+    matrix(dat$value, ncol = 1, dimnames = list(as.character(1:16), "signal")),
+    c(signal = .5), c(signal = TRUE))
+dat$high <- calls[, 1] == "HIGH"
+d <- data.table::data.table(sample_id = "one", cell_id = 1:16, x = dat$x, y = dat$y)
+nn <- phenoscapR::nearest_neighbours(d, k = 3)
+distances <- as.matrix(sf::st_distance(sf::st_as_sf(dat, coords = c("x", "y"))))
+diag(distances) <- Inf
+check <- apply(distances, 1, function(x) mean(sort(x)[1:3]))
+stopifnot(max(abs(nn$nn_distance - check)) < 1e-6)
+edges <- distances <= 21
+score <- function(h) rowSums(edges * outer(h,h,"=="))/rowSums(edges)
+ref <- replicate(500, score(sample(dat$high)))
+tab <- data.frame(Object = 1:16, Distance = check, Degree = rowSums(edges),
+  Similar = score(dat$high), Expected = rowMeans(ref))
+print(kmeans(tab[c("Distance","Degree","Similar")], 2)$cluster)
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Evaluating image masks across a collection](../machine-learning/mask-aggregation.qmd)
+
+Compare connected components with a split at touching boundaries. Score the recovered masks and count merged objects separately.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Add a bridge between two objects and count the remaining connected regions"}
+
+```r
+count <- function(m) max(EBImage::bwlabel(EBImage::Image(1*(m>0))))
+bridge <- labels
+bridge[10,14:26] <- 1
+print(c(before=count(labels),after=count(bridge)))
+stopifnot(count(labels)==16,count(bridge)==15)
+```
+
+:::
+
+### 2 · [Summary by Group](../descriptive-statistics/summary-by-group.qmd)
+
+Construct a table with one row per object. Validate coordinates, unique identifiers and feature totals against the image.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Rebuild centroids from pixel addresses in row-column order"}
+
+```r
+addresses <- which(labels>0,arr.ind=TRUE)
+objects <- aggregate(addresses,list(id=labels[addresses]),mean)
+stopifnot(all(objects$col==dat$x),all(objects$row==dat$y))
+```
+
+:::
+
+### 3 · [Cutpoint Selection](../clinical-biostatistics/cutpoint-selection.qmd)
+
+Estimate a threshold on the designated subset. Mark an uninformative channel as unavailable and inspect the effect on downstream labels.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Derive one threshold on the upper rows and mark a constant channel unavailable"}
+
+```r
+train <- dat$y <= 30
+cut <- median(dat$value[train])
+x <- cbind(signal=dat$value,constant=rep(1,nrow(dat)))
+rownames(x) <- paste0("object",seq_len(nrow(x)))
+states <- gatekeepR::gk_fixed_threshold_calls(x,c(signal=cut,constant=1),
+                                              c(signal=TRUE,constant=FALSE))
+print(table(states[!train,1],states[!train,2]))
+```
+
+:::
+
+### 4 · [Distance and Dissimilarity Measures](../multivariate/distance-measures.qmd)
+
+Compare distances to the nearest neighbours with a fixed-radius graph. Count isolated objects and inspect the image edges.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Compare the topology at three radii before normalising by degree"}
+
+```r
+print(sapply(c(19,21,29),function(radius) {
+  degree <- rowSums(distances <= radius)
+  c(isolated=sum(degree==0),average=mean(degree))
+}))
+```
+
+:::
+
+### 5 · [Permutation Tests](../inference/permutation-tests.qmd)
+
+Shuffle labels within each image while holding positions fixed. Compare observed neighbour counts with this reference distribution.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Retain the joint permutation for the image-level comparison"}
+
+```r
+null <- colMeans(ref)
+observed <- mean(tab$Similar)
+print(c(observed=observed, expected=mean(null),
+        tail=(1+sum(null>=observed))/(length(null)+1)))
+```
+
+:::
+
+### 6 · [Cluster Validation: Silhouette](../multivariate/cluster-validation-silhouette.qmd)
+
+Summarise local compositions, fit neighbourhood groups and compare them with the known layout. Check stability across images.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Compare two radii with a fixed two-group clustering rule"}
+
+```r
+neighbour_group <- function(radius) {
+  link <- distances <= radius
+  share <- as.vector(link %*% as.numeric(dat$high))/rowSums(link)
+  kmeans(matrix(share,ncol=1),centers=2,nstart=10)$cluster
+}
+print(sapply(c(21,29),function(radius)
+  mclust::adjustedRandIndex(neighbour_group(radius),dat$x <= 30)))
+```
+
+:::
+
+## Inspect the calculation
+
+Distance ranges from 20 for 2 to 22.761 for 16. Degree ranges from 2 for 1 to 4 for 11. Similar ranges from 0.25 for 6 to 1 for 16. Expected ranges from 0.45533 for 9 to 0.49067 for 15.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 12">
+<h3>Run the worked example for path 12</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-spatial-objects/comparison.png" alt="Distance, Degree, Similar, Expected by Object. Values are listed in the following table.">
+<details><summary>Results table · 16 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Distance, Degree, Similar, Expected by Object"><thead><tr><th scope="col">Object</th><th scope="col">Distance</th><th scope="col">Degree</th><th scope="col">Similar</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>22.76142</td><td>2</td><td>1</td><td>0.47</td></tr>
+<tr><th scope="row">2</th><td>20</td><td>3</td><td>0.3333333</td><td>0.4593333</td></tr>
+<tr><th scope="row">3</th><td>20</td><td>3</td><td>0.6666667</td><td>0.4633333</td></tr>
+<tr><th scope="row">4</th><td>22.76142</td><td>2</td><td>1</td><td>0.489</td></tr>
+<tr><th scope="row">5</th><td>20</td><td>3</td><td>0.6666667</td><td>0.4833333</td></tr>
+<tr><th scope="row">6</th><td>20</td><td>4</td><td>0.25</td><td>0.483</td></tr>
+<tr><th scope="row">7</th><td>20</td><td>4</td><td>1</td><td>0.469</td></tr>
+<tr><th scope="row">8</th><td>20</td><td>3</td><td>1</td><td>0.4786667</td></tr>
+<tr><th scope="row">9</th><td>20</td><td>3</td><td>1</td><td>0.4553333</td></tr>
+<tr><th scope="row">10</th><td>20</td><td>4</td><td>0.5</td><td>0.469</td></tr>
+<tr><th scope="row">11</th><td>20</td><td>4</td><td>0.75</td><td>0.4825</td></tr>
+<tr><th scope="row">12</th><td>20</td><td>3</td><td>1</td><td>0.4766667</td></tr>
+<tr><th scope="row">13</th><td>22.76142</td><td>2</td><td>1</td><td>0.457</td></tr>
+<tr><th scope="row">14</th><td>20</td><td>3</td><td>0.6666667</td><td>0.4726667</td></tr>
+<tr><th scope="row">15</th><td>20</td><td>3</td><td>0.6666667</td><td>0.4906667</td></tr>
+<tr><th scope="row">16</th><td>22.76142</td><td>2</td><td>1</td><td>0.481</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-spatial-objects/example.R" download="workflow-spatial-objects-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-spatial-objects/observations.csv" download="workflow-spatial-objects-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-spatial-objects/comparison.csv" download="workflow-spatial-objects-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-spatial-objects/comparison.png" download="workflow-spatial-objects-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# A labelled grid, a feature table and a neighbourhood check
+set.seed(2026)
+labels <- matrix(0L, 80, 80)
+centres <- expand.grid(x = seq(10, 70, 20), y = seq(10, 70, 20))
+for(i in 1:nrow(centres)) {
+  p <- centres[i, ]
+  labels[p$y + (-3:3), p$x + (-3:3)] <- i
+}
+mask <- segmantR::new_sg_mask(labels)
+dat <- transform(centres, area = as.vector(table(labels)[-1]),
+                 value = ifelse(x <= 30, .7, .3) + rnorm(16, 0, .1))
+stopifnot(all(dat$area == 49), max(mask$labels) == nrow(dat))
+calls <- gatekeepR::gk_fixed_threshold_calls(
+    matrix(dat$value, ncol = 1, dimnames = list(as.character(1:16), "signal")),
+    c(signal = .5), c(signal = TRUE))
+dat$high <- calls[, 1] == "HIGH"
+d <- data.table::data.table(sample_id = "one", cell_id = 1:16, x = dat$x, y = dat$y)
+nn <- phenoscapR::nearest_neighbours(d, k = 3)
+distances <- as.matrix(sf::st_distance(sf::st_as_sf(dat, coords = c("x", "y"))))
+diag(distances) <- Inf
+check <- apply(distances, 1, function(x) mean(sort(x)[1:3]))
+stopifnot(max(abs(nn$nn_distance - check)) < 1e-6)
+edges <- distances <= 21
+score <- function(h) rowSums(edges * outer(h,h,"=="))/rowSums(edges)
+ref <- replicate(500, score(sample(dat$high)))
+tab <- data.frame(Object = 1:16, Distance = check, Degree = rowSums(edges),
+  Similar = score(dat$high), Expected = rowMeans(ref))
+print(kmeans(tab[c("Distance","Degree","Similar")], 2)$cluster)
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Add a bridge between two objects and count the remaining connected regions
+  count <- function(m) max(EBImage::bwlabel(EBImage::Image(1*(m>0))))
+  bridge <- labels
+  bridge[10,14:26] <- 1
+  print(c(before=count(labels),after=count(bridge)))
+  stopifnot(count(labels)==16,count(bridge)==15)
+
+  # 2. Rebuild centroids from pixel addresses in row-column order
+  addresses <- which(labels>0,arr.ind=TRUE)
+  objects <- aggregate(addresses,list(id=labels[addresses]),mean)
+  stopifnot(all(objects$col==dat$x),all(objects$row==dat$y))
+
+  # 3. Derive one threshold on the upper rows and mark a constant channel unavailable
+  train <- dat$y <= 30
+  cut <- median(dat$value[train])
+  x <- cbind(signal=dat$value,constant=rep(1,nrow(dat)))
+  rownames(x) <- paste0("object",seq_len(nrow(x)))
+  states <- gatekeepR::gk_fixed_threshold_calls(x,c(signal=cut,constant=1),
+                                                c(signal=TRUE,constant=FALSE))
+  print(table(states[!train,1],states[!train,2]))
+
+  # 4. Compare the topology at three radii before normalising by degree
+  print(sapply(c(19,21,29),function(radius) {
+    degree <- rowSums(distances <= radius)
+    c(isolated=sum(degree==0),average=mean(degree))
+  }))
+
+  # 5. Retain the joint permutation for the image-level comparison
+  null <- colMeans(ref)
+  observed <- mean(tab$Similar)
+  print(c(observed=observed, expected=mean(null),
+          tail=(1+sum(null>=observed))/(length(null)+1)))
+
+  # 6. Compare two radii with a fixed two-group clustering rule
+  neighbour_group <- function(radius) {
+    link <- distances <= radius
+    share <- as.vector(link %*% as.numeric(dat$high))/rowSums(link)
+    kmeans(matrix(share,ncol=1),centers=2,nstart=10)$cluster
+  }
+  print(sapply(c(21,29),function(radius)
+    mclust::adjustedRandIndex(neighbour_group(radius),dat$x <= 30)))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separating object counts from instance agreement · fracimagR](../dicom-imaging/fracimagr-instance-agreement.qmd)
+- [Compute Nearest Neighbour Distances · phenoscapR](../spatial-imaging/phenoscapr-nearest-neighbours.qmd)
+- [Neighbourhood composition across a spatial boundary · phenoscapR](../spatial-imaging/phenoscapr-cellularneighbourhoods.qmd)
+- [Distance and Dissimilarity Measures](../multivariate/distance-measures.qmd)
+- [Workflow directory](../../workflows.qmd#path-12)

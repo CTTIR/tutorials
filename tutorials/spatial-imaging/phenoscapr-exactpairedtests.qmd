@@ -1,0 +1,122 @@
+---
+title: "Leaving out one pair in an exact signed test · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which observation changes a sign test and a signed-rank test differently?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Which observation changes a sign test and a signed-rank test differently?
+
+Nine paired differences include a zero, repeated magnitudes and a relatively large negative value. Recompute the exact comparisons after omitting each identifier. A sign statistic records direction. A signed-rank statistic gives more influence to larger absolute differences and requires an appropriate symmetry assumption for its usual location interpretation.
+
+## Inspect the comparison
+
+Use `phenoscapR::ExactPairedTests()` to follow the example. Sign ranges from 0.125 to 0.453125. The first rows attaining those limits have Excluded values 2 and 1, respectively. The top value occurs 6 times.
+
+Open **Explore relationships** and select Nonzero vertically. Switch the horizontal choice between row number and Sign. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Omitting zero can leave the effective number of pairs unchanged. Compare removal of minus eight with removal of minus one. The directional balance can agree after either omission even though the rank totals differ. These dependent calculations are sensitivity checks. Choosing the most favourable omission after seeing the table would change the meaning of the probability.
+
+## Choose the unit before resampling
+
+A sensitivity calculation can be organised around whole units. Remove a complete independent unit, rebuild the statistic and keep its identifier next to the result. Inspect the distribution of changes rather than retaining only the most dramatic one. If units contribute unequal numbers of records, compare a calculation with equal unit weights to a record-weighted calculation. That comparison distinguishes influence due to size from influence due to unusual values.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `id`, `difference`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore ExactPairedTests() with phenoscapR">
+<h3>Explore ExactPairedTests() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-exactpairedtests/comparison.png" alt="Nonzero, SignedRank, Sign by Excluded. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Nonzero, SignedRank, Sign by Excluded"><thead><tr><th scope="col">Excluded</th><th scope="col">Nonzero</th><th scope="col">SignedRank</th><th scope="col">Sign</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>7</td><td>0.171875</td><td>0.453125</td></tr>
+<tr><th scope="row">2</th><td>7</td><td>0.0625</td><td>0.125</td></tr>
+<tr><th scope="row">3</th><td>7</td><td>0.125</td><td>0.453125</td></tr>
+<tr><th scope="row">4</th><td>8</td><td>0.0859375</td><td>0.2890625</td></tr>
+<tr><th scope="row">5</th><td>7</td><td>0.171875</td><td>0.453125</td></tr>
+<tr><th scope="row">6</th><td>7</td><td>0.09375</td><td>0.453125</td></tr>
+<tr><th scope="row">7</th><td>7</td><td>0.046875</td><td>0.125</td></tr>
+<tr><th scope="row">8</th><td>7</td><td>0.171875</td><td>0.453125</td></tr>
+<tr><th scope="row">9</th><td>7</td><td>0.171875</td><td>0.453125</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-exactpairedtests/example.R" download="phenoscapr-exactpairedtests-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-exactpairedtests/observations.csv" download="phenoscapr-exactpairedtests-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-exactpairedtests/comparison.csv" download="phenoscapr-exactpairedtests-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-exactpairedtests/comparison.png" download="phenoscapr-exactpairedtests-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(id = 1:9, difference = c(-4,1,-2,0,-8,-1,2,-3,-5))
+a <- ExactPairedTests(dat, "difference", id = "id", omit = "each")
+tab <- dplyr::transmute(a, Excluded = omitted, Nonzero = n_nonzero,
+                       SignedRank = p_value, Sign = sign_p_value)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the largest absolute difference between the two exact probabilities across omissions. The difference is descriptive and has no calibration as a separate test.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$SignedRank-x$Sign))
+```
+
+The result from the supplied file is **0.359375**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Comparing class abundance across independent samples](../spatial-imaging/phenoscapr-differentialabundance.qmd)
+- [Fixing the direction of a paired contrast](../spatial-imaging/phenoscapr-paireddifferences.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

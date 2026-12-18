@@ -1,0 +1,133 @@
+---
+title: "Working with an editable power plot"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can the two sampling distributions be compared at exactly the same statistic values?"
+categories:
+  - Sample Size & Power
+  - inferguidR
+  - ggplot2
+  - purrr
+---
+
+## The question
+
+How can the two sampling distributions be compared at exactly the same statistic values?
+
+For a standardised difference of 0.5, solve a balanced two-sample design at eighty percent power. The plotting function produces a ggplot object. Modify its title through ggplot2 without refitting the design. Keep the solved specification alongside the figure so that the sample sizes remain traceable.
+
+## Setting up the calculation
+
+The inferguidR function `plot_power()` supplies the starting point. The two density curves are evaluated on different numerical grids. Comparing their first rows would place two unrelated statistic values side by side. Instead select a set of positions lying within both grids and interpolate each curve at those positions. The common interval in this example is wide enough for a grid from minus 1.5 to four.
+
+A two-sided calculation allocates the nominal error probability to both tails. Hold that choice fixed when moving from a prospective design to the final analysis. Specify whether the reported size counts observations in one group or in both. The distinction becomes important when comparing a solved total with a function that expects a per-group argument. A paired design uses a different unit again, with each complete pair contributing one difference.
+
+## What the table shows
+
+Across the 12 displayed settings, Null ranges from 0.00020127 to 0.39815. Inspect the row for X 0 in the results table. Its values are Null 0.39815, Alternative 0.0072982. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+Inspect where the alternative density overtakes the null density. This crossing does not define the critical value. The latter follows from the nominal level and the declared tails. To recover power, integrate the alternative beyond the rejection limits or use the solved design. A single plotted height gives no tail probability.
+
+## A check to try
+
+Interpolation introduces a small approximation even when both sets of plotting coordinates are correct. Double the requested number of points and evaluate the same comparison grid. If the estimated densities change appreciably, report the analytical distribution values for quantitative work and reserve the interpolated points for plotting.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore plot_power with inferguidR">
+<h3>Explore plot_power with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-plot-power/comparison.png" alt="Null, Alternative by X. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Null, Alternative by X"><thead><tr><th scope="col">X</th><th scope="col">Null</th><th scope="col">Alternative</th></tr></thead><tbody>
+<tr><th scope="row">-1.5</th><td>0.1294088</td><td>4.022809e-05</td></tr>
+<tr><th scope="row">-1</th><td>0.2410137</td><td>0.0002667927</td></tr>
+<tr><th scope="row">-0.5</th><td>0.351062</td><td>0.001567929</td></tr>
+<tr><th scope="row">0</th><td>0.3981515</td><td>0.007298157</td></tr>
+<tr><th scope="row">0.5</th><td>0.351062</td><td>0.02659101</td></tr>
+<tr><th scope="row">1</th><td>0.2410137</td><td>0.07545464</td></tr>
+<tr><th scope="row">1.5</th><td>0.1294088</td><td>0.1659625</td></tr>
+<tr><th scope="row">2</th><td>0.0547378</td><td>0.2826944</td></tr>
+<tr><th scope="row">2.5</th><td>0.01841337</td><td>0.3737226</td></tr>
+<tr><th scope="row">3</th><td>0.004985658</td><td>0.385342</td></tr>
+<tr><th scope="row">3.5</th><td>0.001100997</td><td>0.31224</td></tr>
+<tr><th scope="row">4</th><td>0.0002012738</td><td>0.2007848</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-plot-power/example.R" download="inferguidr-plot-power-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-plot-power/observations.csv" download="inferguidr-plot-power-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/inferguidr-plot-power/comparison.csv" download="inferguidr-plot-power-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-plot-power/comparison.png" download="inferguidr-plot-power-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+sp <- analysis_spec("t_means_two_independent","a_priori",
+                    inputs=list(d=.5,alpha=.05,power=.8,allocation_ratio=1),
+                    options=list(tails="two"))
+fit <- solve_design(sp)
+g <- plot_power(fit)
+print(g+ggplot2::labs(title="Planned separation at the selected sample size"))
+dat <- power_plot_data(fit,points=301)$data
+tab <- purrr::map_dfr(seq(-1.5,4,.5), function(at) {
+  get <- function(group) {
+    z <- dat[dat$hypothesis==group,]
+    approx(z$x,z$y,xout=at)$y
+  }
+  data.frame(X=at,Null=get("H0"),Alternative=get("H1"))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Checking the numerical data underneath a power figure](inferguidr-power-plot-data.qmd)
+- [inferguidR source and examples](https://github.com/CTTIR/inferguidR)
+- [ggplot2 package documentation](https://cran.r-project.org/package=ggplot2)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

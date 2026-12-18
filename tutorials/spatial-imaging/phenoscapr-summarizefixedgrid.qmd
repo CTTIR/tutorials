@@ -1,0 +1,124 @@
+---
+title: "Track unknown indicators within spatial bins · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should a spatial bin report an unknown indicator?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - dplyr
+---
+
+## How should a spatial bin report an unknown indicator?
+
+Place twenty points along a line and allocate them to equal five-unit grid cells. Each point has a positive, negative or unavailable indicator. The example uses half-unit offsets so no point lies exactly on a bin boundary. This isolates the treatment of unknown values from choices about assigning boundary points.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to SummarizeFixedGrid and inspect the object passed to it before running the remaining lines. The input file contains 20 records. The results table has 4 rows, identified by the Bin column.
+
+Keep the table of individual measurements separate from the table used to draw the final figure. Derive counts and denominators before reducing the data to a mean, a fraction or a ribbon. A reverse pivot can test a reshape that preserves individual values. Once a group has been reduced to summary statistics, that information cannot in general be reconstructed from the displayed points.
+
+## Read the comparison
+
+Every bin contains three positives. Bins zero and two have two known negatives, so the positive share among observed indicators is 0.6. Bins one and three have one negative and one unknown, which raises the observed share to 0.75. The displayed calculation deliberately labels this conditional estimate KnownShare.
+
+Positive remains at 3. KnownShare ranges from 0.6 to 0.75. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The package marks incomplete bins and can leave their unconditional fraction unavailable. The secondary calculation explicitly excludes unknowns from the denominator. Verify that positive, negative and unavailable counts sum to five. A bin with no known indicators needs a missing result for its conditional share.
+
+## Try a change
+
+For each incomplete bin calculate a lower bound with all unknowns assigned negative and an upper bound with all unknowns assigned positive. Compare these bounds to the conditional estimate. Then move the grid origin half a bin and inspect how the pattern of missingness changes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-summarizefixedgrid/comparison.png" alt="Positive, Negative, Missing, KnownShare by Bin. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Positive, Negative, Missing, KnownShare by Bin"><thead><tr><th scope="col">Bin</th><th scope="col">Positive</th><th scope="col">Negative</th><th scope="col">Missing</th><th scope="col">KnownShare</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>3</td><td>2</td><td>0</td><td>0.6</td></tr>
+<tr><th scope="row">1</th><td>3</td><td>1</td><td>1</td><td>0.75</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>2</td><td>0</td><td>0.6</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>1</td><td>1</td><td>0.75</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-summarizefixedgrid/example.R" download="phenoscapr-summarizefixedgrid-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-summarizefixedgrid/observations.csv" download="phenoscapr-summarizefixedgrid-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-summarizefixedgrid/comparison.csv" download="phenoscapr-summarizefixedgrid-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-summarizefixedgrid/comparison.png" download="phenoscapr-summarizefixedgrid-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4523)
+dat <- data.frame(cell_id = sprintf("C%02d", 1:20), sample_id = "s",
+                  frame_id = "grid", x = 1:20 - .5, y = 2,
+                  signal = rep(c(TRUE, FALSE, TRUE, TRUE, NA), 4))
+dat$signal[c(5, 15)] <- FALSE
+settings <- data.frame(setting_id = "g", size_um = 5, offset_x_um = 0, offset_y_um = 0)
+frames <- data.frame(sample_id = "s", frame_id = "grid", unit = "um")
+m <- phenoscapR::AssignFixedGrid(dat[1:5], settings, frames)
+z <- phenoscapR::SummarizeFixedGrid(m, dat[c("sample_id", "cell_id", "signal")],
+                                   settings, indicators = "signal")
+tab <- dplyr::transmute(z$indicators, Bin = grid_x, Positive = n_true, Negative = n_false,
+                        Missing = n_unavailable, KnownShare = n_true / (n_true + n_false))
+stopifnot(all(tab$Positive + tab$Negative + tab$Missing == 5))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify that reshaping preserves paired measurements](phenoscapr-plotdatalonger.qmd)
+- [Cross-check group means before drawing a figure](phenoscapr-plotdatasummarise.qmd)
+- [Build a quantile ribbon from repeated traces](phenoscapr-plotquantilecurves.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

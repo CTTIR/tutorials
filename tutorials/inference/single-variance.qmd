@@ -1,0 +1,130 @@
+---
+title: "Chi-squared test of one variance against a known value"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A production process promises a fixed amount of variation."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - chi2
+  - chi-squared-distribution
+---
+
+## The question
+
+A production process promises a fixed amount of variation. Repeated independent readings can be used to check a proposed population variance. Subtract the sample mean before squaring the deviations. Estimating that mean uses one degree of freedom, so the scaled sum of squares uses the sample size minus one.
+
+## Design and assumptions
+
+Before comparing dispersion, check whether a multiplicative change in scale is plausible. A change of measurement units multiplies a variance by the square of the conversion factor. Mixing units within one sample can create an artificial increase that persists under several different spread statistics.
+
+The one-sample variance entry is advisory in the current infercalcR catalogue. This calculation uses the reference distribution directly in base R. For twenty-five observations there are twenty-four degrees of freedom. Divide the sum of squared deviations by the proposed variance before computing the two tails.
+
+## Reconstruct the comparison
+
+Holding the readings fixed while changing the reference variance produces a sequence of plausible and implausible values. Inverting the equal-tail tests gives a confidence interval. The construction depends strongly on normal sampling. A bootstrap interval can explore sensitivity to departures, though a very small sample gives limited information about the tails.
+
+For an independent check, consult `stats::pchisq`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+At a proposed variance of two, the statistic is about 57.99 and the two-sided probability is 0.00024. At five it is about 23.20 with a probability near 0.984. Each row uses the same simulated values. They have a sample variance close to 4.83, which explains the sharp fall in disagreement as the reference moves towards five.
+
+ChiSquare ranges from 19.331 for 6 to 77.325 for 1.5. P ranges from 3.2271e-07 for 1.5 to 0.98369 for 5.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Check a reference variance with base R">
+<h3>Check a reference variance with base R</h3>
+<img class="example-static" loading="lazy" src="../../examples/single-variance/comparison.png" alt="ChiSquare, P by NullVariance. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="ChiSquare, P by NullVariance"><thead><tr><th scope="col">NullVariance</th><th scope="col">ChiSquare</th><th scope="col">P</th></tr></thead><tbody>
+<tr><th scope="row">1.5</th><td>77.32548</td><td>3.227085e-07</td></tr>
+<tr><th scope="row">2</th><td>57.99411</td><td>0.000243848</td></tr>
+<tr><th scope="row">2.5</th><td>46.39529</td><td>0.007934159</td></tr>
+<tr><th scope="row">3</th><td>38.66274</td><td>0.05923635</td></tr>
+<tr><th scope="row">3.5</th><td>33.13949</td><td>0.2023286</td></tr>
+<tr><th scope="row">4</th><td>28.99705</td><td>0.4404836</td></tr>
+<tr><th scope="row">4.5</th><td>25.77516</td><td>0.7293427</td></tr>
+<tr><th scope="row">5</th><td>23.19764</td><td>0.983686</td></tr>
+<tr><th scope="row">5.5</th><td>21.08877</td><td>0.7330335</td></tr>
+<tr><th scope="row">6</th><td>19.33137</td><td>0.5318114</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/single-variance/example.R" download="single-variance-example.R" class="no-external-icon">R script</a><a href="../../examples/single-variance/observations.csv" download="single-variance-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/single-variance/comparison.csv" download="single-variance-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/single-variance/comparison.png" download="single-variance-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(602)
+dat <- data.frame(value = rnorm(25, sd = 2.2))
+v <- var(dat$value)
+df <- nrow(dat) - 1
+grid <- seq(1.5, 6, by = .5)
+stat <- df * v / grid
+tail_area <- pchisq(stat, df)
+p <- 2 * pmin(tail_area, 1 - tail_area)
+tab <- data.frame(NullVariance = grid, ChiSquare = stat, P = p)
+stopifnot(all(p >= 0 & p <= 1))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+print(DescTools::VarCI(dat$value, conf.level = .95))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+A plan for a variance ratio needs the anticipated variance under the alternative and a reference justified independently of the sample. With a fixed reference, changing measurement units requires updating both variances. Re-estimating the reference from a second sample would lead to a two-sample problem.
+
+## Further reading
+
+- [The Chi-Squared Distribution](../probability/chi-squared-distribution.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

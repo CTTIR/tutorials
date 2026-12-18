@@ -1,0 +1,135 @@
+---
+title: "Checking a reference request and propagating scale error (simulation) · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does uncertainty in a multiplier affect the reported signal?"
+categories:
+  - "Spectral Imaging"
+  - hypervideoR
+  - dplyr
+---
+
+## How does uncertainty in a multiplier affect the reported signal?
+
+A generic array carries no instrument reference. The first call deliberately requests a reference block with incomplete information and checks that the package rejects it. Read the resulting message. The following numerical example is independent and uses a synthetic count, a known scale and two assigned standard deviations.
+
+## Inspect the comparison
+
+Use `hypervideoR::hv_reference_block()` to follow the example. Look for Count 10 and 90 in the table. These give the low and high values of Combined, respectively 0.01414214 and 0.09055385. Look for Count 10 and 90 in the table. These give the low and high values of Scaled, respectively 0.1 and 0.9. Select Count 50 to see how the values line up in a single case. Its readings are Scaled 0.5, FromCount 0.01, FromScale 0.05, Combined 0.0509902.
+
+Use **Show changes** to subtract the values for Count 10 from every row. At 90 the change in Combined is 0.07641172, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+For a product, the first-order contribution from the count is its uncertainty multiplied by scale. The contribution from the scale grows in proportion to count. The two terms are equal at ten counts. Their squares add under independence. A shared calibration error would couple observations and would not average away across pixels. This exercise cannot produce or verify a calibrated reference block.
+
+## Follow the record through the calculation
+
+Keep a record of what was actually observed, which conversion was attempted and where a derived value came from. A missing measurement, a value excluded by a rule and a measured zero require distinct representations. Test the handling of one deliberately incomplete input in a copy. Then inspect both the numerical result and any accompanying state information before deciding which observations can enter an average.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `count`, `scale`, `sd_count`, `sd_scale`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+The expected refusal in the first part is handled in the script. Check its message before using the separate arithmetic example. An arbitrary error would also stop the request, so failure alone cannot identify its cause.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hv_reference_block() with hypervideoR">
+<h3>Explore hv_reference_block() with hypervideoR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-reference-block/comparison.png" alt="Scaled, FromCount, FromScale, Combined by Count. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Scaled, FromCount, FromScale, Combined by Count"><thead><tr><th scope="col">Count</th><th scope="col">Scaled</th><th scope="col">FromCount</th><th scope="col">FromScale</th><th scope="col">Combined</th></tr></thead><tbody>
+<tr><th scope="row">10</th><td>0.1</td><td>0.01</td><td>0.01</td><td>0.01414214</td></tr>
+<tr><th scope="row">20</th><td>0.2</td><td>0.01</td><td>0.02</td><td>0.02236068</td></tr>
+<tr><th scope="row">30</th><td>0.3</td><td>0.01</td><td>0.03</td><td>0.03162278</td></tr>
+<tr><th scope="row">40</th><td>0.4</td><td>0.01</td><td>0.04</td><td>0.04123106</td></tr>
+<tr><th scope="row">50</th><td>0.5</td><td>0.01</td><td>0.05</td><td>0.0509902</td></tr>
+<tr><th scope="row">60</th><td>0.6</td><td>0.01</td><td>0.06</td><td>0.06082763</td></tr>
+<tr><th scope="row">70</th><td>0.7</td><td>0.01</td><td>0.07</td><td>0.07071068</td></tr>
+<tr><th scope="row">80</th><td>0.8</td><td>0.01</td><td>0.08</td><td>0.08062258</td></tr>
+<tr><th scope="row">90</th><td>0.9</td><td>0.01</td><td>0.09</td><td>0.09055385</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-reference-block/example.R" download="hypervideor-hv-reference-block-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-reference-block/observations.csv" download="hypervideor-hv-reference-block-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hypervideor-hv-reference-block/comparison.csv" download="hypervideor-hv-reference-block-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-reference-block/comparison.png" download="hypervideor-hv-reference-block-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hypervideoR)
+set.seed(2026)
+# A generic array cannot provide the required instrument evidence.
+h <- hv_open(hv_source(array(1:16, c(4,4,1))))
+rejected <- tryCatch({
+  hv_reference_block(h, reference = list(), certificate = "",
+                     materials = character(), uncertainty = list())
+  FALSE
+}, error = function(e) {message(conditionMessage(e)); TRUE},
+finally = hv_close(h))
+stopifnot(rejected)
+# Separate propagation exercise for synthetic calibration data.
+dat <- data.frame(count = seq(10,90,10), scale = .01,
+                  sd_count = 1, sd_scale = .001)
+tab <- dplyr::transmute(dat, Count = count, Scaled = count * scale,
+  FromCount = scale * sd_count, FromScale = count * sd_scale,
+  Combined = sqrt(FromCount^2 + FromScale^2))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find where the two contributions to standard uncertainty match most closely. This locates the transition between the two dominant sources.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Count[which.min(abs(x$FromCount-x$FromScale))]
+```
+
+The result from the supplied file is **10**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Balancing included, excluded and unknown samples](../spectral-imaging/hypervideor-hv-quality-report.qmd)
+- [Validating a response map before summarising peak time](../spectral-imaging/hypervideor-hv-validate-response.qmd)
+- [hypervideoR in the package guide](../../methods.qmd#hypervideor) · [source for the example version](https://github.com/CTTIR/hypervideoR/tree/88ad721e9bd5390191cf1e4fcd9b2fad3dd28245) · [R package versions](../../examples/packages.csv)

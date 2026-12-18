@@ -1,0 +1,128 @@
+---
+title: "Assurance when the effect is uncertain"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How often might a planned comparison succeed if the effect used for the calculation is only a central guess?"
+categories:
+  - Sample Size & Power
+  - inferguidR
+  - pwr
+---
+
+## How often might a planned comparison succeed if the effect used for the calculation is only a central guess?
+
+Start with a two-sided comparison of two independent means at a five percent significance level. Use a standardised mean difference of one half, equal allocation and a target power of eighty percent. The design solver in inferguidR returns a total sample size. Divide by two before passing it to a function that expects the number in each arm.
+
+## Building the comparison
+
+With 64 observations per group, the pwr calculation gives about 0.801 power at the specified effect. This conditional probability changes with the true effect. A design distribution allows us to average those conditional probabilities over a range of values considered plausible before collecting the observations.
+
+Build a grid from 0.05 to 0.95 and assign normal density weights centred at one half. The weighted mean renormalises the weights on the finite grid. This represents a discrete approximation with explicit truncation. Wider settings put more mass on effects for which power is low, while the gain for large effects is bounded by one.
+
+## Reading the results
+
+At a spread parameter of 0.025 the weighted success probability is about 0.799. At 0.25 it is about 0.702. The final column measures the mass of scenarios in which conditional power falls below target. It differs from the overall probability of failing to reject because a trial can also succeed under a low-power scenario.
+
+The spread parameter is the standard deviation of the untruncated normal used for weighting. The actual standard deviation of the displayed grid distribution is lower when appreciable mass lies outside its limits.
+
+## A further experiment
+
+Try introducing a point mass at zero and extending the grid to include effects of either sign. A two-sided rejection in the opposite direction may be scientifically unhelpful. Define success accordingly before recomputing the average. Justify the design distribution separately from the testing procedure and show how conclusions respond to a wider range or a smaller central effect.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Assurance when the effect is uncertain">
+<h3>Assurance when the effect is uncertain</h3>
+<img class="example-static" loading="lazy" src="../../examples/assurance-uncertain-effect/comparison.png" alt="AtCentre, Assurance, BelowTarget by Spread. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="AtCentre, Assurance, BelowTarget by Spread"><thead><tr><th scope="col">Spread</th><th scope="col">AtCentre</th><th scope="col">Assurance</th><th scope="col">BelowTarget</th></tr></thead><tbody>
+<tr><th scope="row">0.025</th><td>0.8014596</td><td>0.7991613</td><td>0.4202115</td></tr>
+<tr><th scope="row">0.05</th><td>0.8014596</td><td>0.7925624</td><td>0.4601058</td></tr>
+<tr><th scope="row">0.075</th><td>0.8014596</td><td>0.7824551</td><td>0.4734038</td></tr>
+<tr><th scope="row">0.1</th><td>0.8014596</td><td>0.7698974</td><td>0.4800528</td></tr>
+<tr><th scope="row">0.125</th><td>0.8014596</td><td>0.7560217</td><td>0.484038</td></tr>
+<tr><th scope="row">0.15</th><td>0.8014596</td><td>0.7420889</td><td>0.4866697</td></tr>
+<tr><th scope="row">0.175</th><td>0.8014596</td><td>0.7293092</td><td>0.4884945</td></tr>
+<tr><th scope="row">0.2</th><td>0.8014596</td><td>0.7183652</td><td>0.4897928</td></tr>
+<tr><th scope="row">0.225</th><td>0.8014596</td><td>0.7093629</td><td>0.490735</td></tr>
+<tr><th scope="row">0.25</th><td>0.8014596</td><td>0.7020914</td><td>0.4914322</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/assurance-uncertain-effect/example.R" download="assurance-uncertain-effect-example.R" class="no-external-icon">R script</a><a href="../../examples/assurance-uncertain-effect/observations.csv" download="assurance-uncertain-effect-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/assurance-uncertain-effect/comparison.csv" download="assurance-uncertain-effect-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/assurance-uncertain-effect/comparison.png" download="assurance-uncertain-effect-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(851)
+spec <- inferguidR::analysis_spec("t_means_two_independent","a_priori",
+ inputs=list(alpha=.05,power=.8,d=.5,allocation_ratio=1),options=list(tails="two"))
+plan <- inferguidR::solve_design(spec)
+stopifnot(plan$status$code=="ok")
+n <- plan$solved$n_total/2
+dat <- data.frame(effect=seq(.05,.95,.01))
+assess <- function(s) {
+ weight <- dnorm(dat$effect,.5,s)
+ p <- vapply(dat$effect,function(d)
+  pwr::pwr.t.test(n=n,d=d,sig.level=.05,type="two.sample")$power,numeric(1))
+ data.frame(Spread=s,AtCentre=p[46],Assurance=weighted.mean(p,weight),
+            BelowTarget=weighted.mean(p<.8,weight))
+}
+tab <- do.call(rbind,lapply(seq(.025,.25,.025),assess))
+print(n)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Power Analysis: Introduction](power-analysis-introduction.qmd)
+- [Recruitment targets under random attrition](attrition-risk.qmd)
+- [inferguidR package documentation](https://cttir.github.io/inferguidR/reference/)
+- [pwr package documentation](https://cran.r-project.org/package=pwr)

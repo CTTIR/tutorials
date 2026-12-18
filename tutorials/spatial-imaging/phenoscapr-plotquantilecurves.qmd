@@ -1,0 +1,132 @@
+---
+title: "Build a quantile ribbon from repeated traces · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do we turn repeated measurements into a median curve and ribbon?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - dplyr
+---
+
+## How do we turn repeated measurements into a median curve and ribbon?
+
+Construct two series with 21 simulated observations at each of eleven steps. At each step calculate the median and the first and third quartiles. Draw a ribbon between the outer quantiles. Its width represents the middle half of the observed distribution at that position, irrespective of how precisely the median has been estimated.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to PlotQuantileCurves and inspect the object passed to it before running the remaining lines. The input file contains 462 records. The results table has 11 rows, identified by the Step column.
+
+Keep the table of individual measurements separate from the table used to draw the final figure. Derive counts and denominators before reducing the data to a mean, a fraction or a ribbon. A reverse pivot can test a reshape that preserves individual values. Once a group has been reduced to summary statistics, that information cannot in general be reconstructed from the displayed points.
+
+## Read the comparison
+
+The two series begin with considerable overlap. At the final step their medians are about 20.48 and 10.50. The Spread columns report the vertical thickness of each ribbon. A ribbon around pointwise summaries cannot tell us whether the same individual remains near the median from one step to the next.
+
+MedianA ranges from 0.4283 to 20.481. SpreadB ranges from 2.9907 to 6.2697. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the order of all three quantiles and ensure the two series have matching step positions. The script prints the full ribbon graphic in R, then exports a separate numerical comparison of its centres and widths. To study uncertainty in a repeated design, resample entire units together.
+
+## Try a change
+
+Add a fixed random offset to every observation of the same unit. Repeat the quantile calculation and draw a few individual traces behind the ribbon. Compare that display with a second simulation in which the same amount of variation is independent across steps.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotquantilecurves/comparison.png" alt="MedianA, MedianB, SpreadA, SpreadB by Step. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="MedianA, MedianB, SpreadA, SpreadB by Step"><thead><tr><th scope="col">Step</th><th scope="col">MedianA</th><th scope="col">MedianB</th><th scope="col">SpreadA</th><th scope="col">SpreadB</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1.769388</td><td>1.210639</td><td>4.65494</td><td>6.269655</td></tr>
+<tr><th scope="row">1</th><td>0.4283044</td><td>1.131028</td><td>4.525254</td><td>4.959563</td></tr>
+<tr><th scope="row">2</th><td>3.46316</td><td>0.9052367</td><td>3.627466</td><td>3.649646</td></tr>
+<tr><th scope="row">3</th><td>5.683147</td><td>2.668796</td><td>4.244462</td><td>2.990671</td></tr>
+<tr><th scope="row">4</th><td>10.17243</td><td>4.556494</td><td>5.943564</td><td>3.360504</td></tr>
+<tr><th scope="row">5</th><td>10.29316</td><td>4.925898</td><td>3.817763</td><td>4.199932</td></tr>
+<tr><th scope="row">6</th><td>11.7066</td><td>5.806997</td><td>3.997313</td><td>3.462991</td></tr>
+<tr><th scope="row">7</th><td>12.70951</td><td>6.200318</td><td>2.293255</td><td>5.304564</td></tr>
+<tr><th scope="row">8</th><td>14.81856</td><td>8.252317</td><td>2.921748</td><td>3.370822</td></tr>
+<tr><th scope="row">9</th><td>18.84861</td><td>9.615761</td><td>3.451228</td><td>3.718417</td></tr>
+<tr><th scope="row">10</th><td>20.4807</td><td>10.5063</td><td>5.192298</td><td>4.510132</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotquantilecurves/example.R" download="phenoscapr-plotquantilecurves-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotquantilecurves/observations.csv" download="phenoscapr-plotquantilecurves-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-plotquantilecurves/comparison.csv" download="phenoscapr-plotquantilecurves-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotquantilecurves/comparison.png" download="phenoscapr-plotquantilecurves-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4510)
+dat <- expand.grid(step = 0:10, unit = 1:21, series = c("A", "B"))
+dat$value <- with(dat, step * ifelse(series == "A", 2, 1) + rnorm(nrow(dat), 0, 3))
+q <- dplyr::summarise(dplyr::group_by(dat, series, step),
+                       median = median(value), lower = quantile(value, .25),
+                       upper = quantile(value, .75), .groups = "drop")
+p <- phenoscapR::PlotQuantileCurves(q, x = "step", lower = "lower", upper = "upper",
+                                  colours = c(A = "#287579", B = "#A04E31"))
+print(p)
+a <- q[q$series == "A", ]
+b <- q[q$series == "B", ]
+stopifnot(all(q$lower <= q$median), all(q$median <= q$upper), all(a$step == b$step))
+tab <- data.frame(Step = a$step, MedianA = a$median, MedianB = b$median,
+                  SpreadA = a$upper - a$lower, SpreadB = b$upper - b$lower)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify that reshaping preserves paired measurements](phenoscapr-plotdatalonger.qmd)
+- [Cross-check group means before drawing a figure](phenoscapr-plotdatasummarise.qmd)
+- [Track unknown indicators within spatial bins](phenoscapr-summarizefixedgrid.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

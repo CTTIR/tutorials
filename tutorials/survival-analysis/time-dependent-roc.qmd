@@ -1,6 +1,7 @@
 ---
 title: Time-Dependent ROC
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: ROC curves and AUC evaluated at specific follow-up times for survival predictions
 categories:
   - Survival Analysis
@@ -35,24 +36,115 @@ Non-informative censoring (or correctly conditional on covariates if `weighting 
 ```r
 library(timeROC); library(survival)
 
-data(lung)
+lung <- transform(survival::lung, status = as.integer(status == 2))
+lung <- lung[complete.cases(lung[, c("time", "status", "age", "sex", "ph.ecog")]), ]
 fit <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = lung)
 lp <- predict(fit, type = "lp")
 
 tROC <- timeROC(T = lung$time, delta = lung$status, marker = lp,
                 times = c(180, 365, 730), cause = 1,
-                weighting = "marginal")
+                weighting = "marginal", iid = TRUE)
 tROC
+confint(tROC, conf.level = .95, CB = FALSE)$CI_AUC
 plot(tROC, time = 365, col = "steelblue")
 ```
 
 ## Output & Results
 
-`timeROC` returns time-specific AUCs with their standard errors at each requested horizon, along with empirical sensitivity-specificity pairs that can be plotted as a ROC curve. The plot shows the ROC curve at one selected time; running over multiple times reveals how discrimination evolves through follow-up.
+The timeROC function needs one time, event indicator and marker per row. One performance score is missing in the source data. The complete-case selection is made once before fitting, so all three inputs refer to the same 227 observations. The original codes 1 and 2 are recoded to 0 for censoring and 1 for an event. Marginal weights estimate the censoring distribution without conditioning on covariates.
+
+The reported AUC at 365 days is 64.74 percent with a pointwise 95 percent interval from 56.53 to 72.95 percent. At 730 days it is 69.34 percent with an interval from 54.42 to 84.25 percent. The intervals use the influence function requested by setting the iid argument.
 
 ## Interpretation
 
-A reporting sentence: "The Cox linear predictor's time-dependent AUC was 0.72 (95 % CI 0.65 to 0.79) at one year and 0.69 (95 % CI 0.62 to 0.76) at two years; discrimination remained stable across the two-year window relevant to clinical decision-making." Always report AUCs at clinically meaningful horizons, not just the global C-index, because discrimination can change substantially across follow-up.
+Only 13 observed survivors remain at the second horizon, compared with 65 at one year. The wider interval is consequential. A higher point estimate alone gives little evidence of a change in discrimination. The marker was fitted and evaluated on the same records, so these numbers describe apparent performance and the intervals treat the fitted marker as given. Use held-out predictions for a generalisation study. For probability error on the same complete cases, compare the [Brier score example](brier-score-survival.qmd), which uses a simpler model.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A probability threshold and its two error rates">
+<h3>A probability threshold and its two error rates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/time-dependent-roc/comparison.png" alt="Recall, Specificity, Precision by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recall, Specificity, Precision by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">Recall</th><th scope="col">Specificity</th><th scope="col">Precision</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.9918033</td><td>0.1464646</td><td>0.4172414</td></tr>
+<tr><th scope="row">0.2</th><td>0.9672131</td><td>0.3989899</td><td>0.4978903</td></tr>
+<tr><th scope="row">0.3</th><td>0.8770492</td><td>0.5505051</td><td>0.5459184</td></tr>
+<tr><th scope="row">0.4</th><td>0.7704918</td><td>0.6868687</td><td>0.6025641</td></tr>
+<tr><th scope="row">0.5</th><td>0.647541</td><td>0.8131313</td><td>0.6810345</td></tr>
+<tr><th scope="row">0.6</th><td>0.5163934</td><td>0.8888889</td><td>0.7411765</td></tr>
+<tr><th scope="row">0.7</th><td>0.3688525</td><td>0.9292929</td><td>0.7627119</td></tr>
+<tr><th scope="row">0.8</th><td>0.1557377</td><td>0.9747475</td><td>0.7916667</td></tr>
+<tr><th scope="row">0.9</th><td>0.06557377</td><td>0.989899</td><td>0.8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/time-dependent-roc/example.R" download="time-dependent-roc-example.R" class="no-external-icon">R script</a><a href="../../examples/time-dependent-roc/observations.csv" download="time-dependent-roc-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/time-dependent-roc/comparison.csv" download="time-dependent-roc-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/time-dependent-roc/comparison.png" download="time-dependent-roc-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(14007716)
+x <- rnorm(320)
+prob <- plogis(1.3*x - .5)
+dat <- data.frame(score = prob, label = rbinom(length(x), 1, prob))
+cuts <- seq(.1, .9, .1)
+evaluate <- function(cut) {
+  yes <- dat$score >= cut
+  pos <- dat$label == 1
+  c(Recall = mean(yes[pos]), Specificity = mean(!yes[!pos]),
+    Precision = mean(pos[yes]))
+}
+tab <- data.frame(Cutoff = cuts, t(sapply(cuts, evaluate)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

@@ -1,0 +1,129 @@
+---
+title: "Uniform cumulative probabilities with unicdf"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A pointer stops at a position between two and seven."
+categories:
+  - Statistical Computing
+  - infercalcR
+  - distribution
+  - unicdf
+---
+
+## The question
+
+A pointer stops at a position between two and seven. Equal-length subintervals inside that span have equal probability. The width is five, so the density is one fifth per unit. A particular coordinate still has probability zero in this continuous model.
+
+## Inputs and scale
+
+A cumulative value gives the probability of an observation at or below a threshold. Read the input column as possible upper limits. For two limits in increasing order, subtract the first probability from the second. The difference covers observations strictly above the lower limit and at or below the upper one.
+
+The argument order for unicdf is x, a, b. The first argument changes across eleven rows. The remaining model choices stay fixed. The script calls the calculator separately for each input and compares its numeric return with the reference expression in R. Reordering parameters or substituting a variance for a scale can produce a smooth curve for a different model.
+
+## Numerical comparison
+
+At input 4.5, the calculator returns 0.5 and the comparison gives 0.5. At the first grid point, 2.1, the calculator gives 0.02. At the last, 6.9, it gives 0.98. These are pointwise checks. The chart uses equally spaced rows, so use the recorded input values when calculating a rate of change.
+
+The largest absolute difference across the displayed inputs is 3.3307e-16. The script uses unrounded values to check agreement at an absolute tolerance of one hundred-thousandth. Near zero, relative differences can look large even when an absolute difference is negligible. For other scales choose a tolerance that reflects the required precision of the application.
+
+## Independent checks
+
+Move both endpoints by the same amount and translate every coordinate along with them. Density and cumulative probabilities are preserved at corresponding points, while the shifted quantiles follow the new origin.
+
+Read down the cumulative column in order of increasing threshold. Every change must be nonnegative and all values should lie between zero and one. For a very small upper-tail probability, direct survival calculations in a reference package can retain information that subtracting a rounded cumulative value from one loses.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore unicdf across the input grid">
+<h3>Explore unicdf across the input grid</h3>
+<img class="example-static" loading="lazy" src="../../examples/calculator-unicdf/comparison.png" alt="Calculator, Reference, Difference by Input. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Calculator, Reference, Difference by Input"><thead><tr><th scope="col">Input</th><th scope="col">Calculator</th><th scope="col">Reference</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">2.1</th><td>0.02</td><td>0.02</td><td>0</td></tr>
+<tr><th scope="row">2.58</th><td>0.116</td><td>0.116</td><td>0</td></tr>
+<tr><th scope="row">3.06</th><td>0.212</td><td>0.212</td><td>-8.326673e-17</td></tr>
+<tr><th scope="row">3.54</th><td>0.308</td><td>0.308</td><td>-1.110223e-16</td></tr>
+<tr><th scope="row">4.02</th><td>0.404</td><td>0.404</td><td>-1.665335e-16</td></tr>
+<tr><th scope="row">4.5</th><td>0.5</td><td>0.5</td><td>0</td></tr>
+<tr><th scope="row">4.98</th><td>0.596</td><td>0.596</td><td>0</td></tr>
+<tr><th scope="row">5.46</th><td>0.692</td><td>0.692</td><td>-2.220446e-16</td></tr>
+<tr><th scope="row">5.94</th><td>0.788</td><td>0.788</td><td>-2.220446e-16</td></tr>
+<tr><th scope="row">6.42</th><td>0.884</td><td>0.884</td><td>-3.330669e-16</td></tr>
+<tr><th scope="row">6.9</th><td>0.98</td><td>0.98</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/calculator-unicdf/example.R" download="calculator-unicdf-example.R" class="no-external-icon">R script</a><a href="../../examples/calculator-unicdf/observations.csv" download="calculator-unicdf-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/calculator-unicdf/comparison.csv" download="calculator-unicdf-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/calculator-unicdf/comparison.png" download="calculator-unicdf-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+x <- seq(2.1,6.9, length.out = 11)
+evaluate <- function(value) {
+  call <- sprintf("unicdf(%.15g, 2,7)", value)
+  ans <- distribution_calculator(call)
+  stopifnot(ans$status$code == "ok")
+  ans$value
+}
+dat <- data.frame(input = x)
+calculated <- vapply(dat$input, evaluate, numeric(1))
+reference <- punif(x, 2,7)
+gap <- calculated - reference
+tab <- data.frame(Input = x, Calculator = calculated,
+                  Reference = reference, Difference = gap)
+stopifnot(max(abs(gap)) < 1e-5)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [The Cumulative Distribution Function](../probability/cumulative-distribution-function.qmd)
+- [Calculator functions and source](https://github.com/CTTIR/infercalcR/blob/main/R/calc-functions.R)

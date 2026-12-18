@@ -1,0 +1,128 @@
+---
+title: "Numerical impulse from an uneven force trace · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does an irregular sampling interval affect accumulated impulse?"
+categories:
+  - Research Tools in R
+  - pressR
+  - pracma
+---
+
+## How does an irregular sampling interval affect accumulated impulse?
+
+The table builds a force trace one observation at a time. A single sensor has a known active area. The package converts the pressure readings to force and accumulates the products of interval width and average endpoint force. The dimensions are force multiplied by time.
+
+## Set up the calculation
+
+The calculation uses pressR with pracma. Start with the supplied R script in an empty working directory. Find the call to pr_calc_impulse and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 9 rows, identified by the Time column.
+
+A cumulative sum can be checked locally by taking first differences. Each increment should match the contribution of the corresponding time interval. If the total disagrees with a reference, locate the first interval with a nonzero discrepancy and inspect the two endpoint values. Keep the time column at full precision. Rounded times can turn two nearby observations into an apparent duplicate and make a valid interval disappear from the reconstructed series.
+
+## Read the comparison
+
+The first interval rises from zero to one over 0.01 seconds. The trapezoid contributes 0.005 while the left rectangle contributes zero. During a falling interval the left rectangle tends to contribute too much. A long falling interval can outweigh several short rising intervals and reverse the sign of the running discrepancy.
+
+Force ranges from 0 to 2.8. Left ranges from 0 to 1.49. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The numerical cross-check receives force from the same package and integrates it with a second implementation. It verifies time integration, leaving the pressure-to-force conversion as a separate task. For kilopascals and square centimetres a reading of one over an area of two corresponds to 0.2 newtons. That provides a convenient manual check.
+
+## Try a change
+
+Insert the midpoint of the longest interval with its linearly interpolated force. Check that the accumulated trapezoidal area is unchanged. Redo the conversion with twice the sensor area and predict which columns should double. Keep the pressure input fixed for that second comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-impulse/comparison.png" alt="Force, Impulse, Left by Time. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Force, Impulse, Left by Time"><thead><tr><th scope="col">Time</th><th scope="col">Force</th><th scope="col">Impulse</th><th scope="col">Left</th></tr></thead><tbody>
+<tr><th scope="row">0.01</th><td>1</td><td>0.005</td><td>0</td></tr>
+<tr><th scope="row">0.03</th><td>2</td><td>0.035</td><td>0.02</td></tr>
+<tr><th scope="row">0.05</th><td>2.8</td><td>0.083</td><td>0.06</td></tr>
+<tr><th scope="row">0.15</th><td>1.4</td><td>0.293</td><td>0.34</td></tr>
+<tr><th scope="row">0.4</th><td>1.6</td><td>0.668</td><td>0.69</td></tr>
+<tr><th scope="row">0.5</th><td>1.8</td><td>0.838</td><td>0.85</td></tr>
+<tr><th scope="row">0.75</th><td>1</td><td>1.188</td><td>1.3</td></tr>
+<tr><th scope="row">0.9</th><td>0.4</td><td>1.293</td><td>1.45</td></tr>
+<tr><th scope="row">1</th><td>0</td><td>1.313</td><td>1.49</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-impulse/example.R" download="pressr-pr-calc-impulse-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-impulse/observations.csv" download="pressr-pr-calc-impulse-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-impulse/comparison.csv" download="pressr-pr-calc-impulse-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-impulse/comparison.png" download="pressr-pr-calc-impulse-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4546)
+dat <- data.frame(t=c(0,.01,.03,.05,.15,.4,.5,.75,.9,1),
+                  pressure=c(0,5,10,14,7,8,9,5,2,0))
+lay <- pressR::pr_layout_from_index_map(matrix(1L,1),sensor_area_cm2=2)
+tab <- purrr::map_dfr(2:nrow(dat),function(n) {
+  d <- head(dat,n)
+  x <- pressR::pr_trial(matrix(d$pressure,ncol=1),d$t,lay)
+  f <- pressR::pr_calc_force(x)
+  impulse <- pressR::pr_calc_impulse(x)
+  check <- pracma::trapz(d$t,f)
+  stopifnot(abs(impulse-check)<1e-9)
+  data.frame(Time=tail(d$t,1),Force=tail(f,1),Impulse=impulse,
+             Left=as.numeric(sum(head(f,-1)*diff(d$t))))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Time above a threshold on an irregular grid](pressr-pr-calc-contact-time.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [pracma documentation and references](https://cran.r-project.org/package=pracma)

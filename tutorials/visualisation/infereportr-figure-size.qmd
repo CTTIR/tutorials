@@ -1,0 +1,123 @@
+---
+title: "Choosing a figure size from the available page width · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many pixels are needed for a figure of a given physical width?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - units
+---
+
+## How many pixels are needed for a figure of a given physical width?
+
+Start from the width available to the reader. A journal column, a full slide and a margin illustration have different shapes. For a raster export, converting the width to inches and multiplying by the requested pixels per inch gives the continuous pixel requirement. Round upward to avoid falling below the intended resolution.
+
+## Set up the calculation
+
+The calculation uses infereportR with units. Start with the supplied R script in an empty working directory. Find the call to figure_size and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Slot column.
+
+The final drawing occupies a rectangle on a physical surface. An image file also has a grid of pixels, and a text rendering has a grid of characters. These coordinate systems are linked by the intended output size. A change to the grid alone may leave the physical size untouched. A change to the physical size may preserve all the numbers in the file while making the labels unreadable. Evaluate the proof at the dimensions requested by the publication.
+
+## Read the comparison
+
+A width of 85 millimetres at 300 pixels per inch requires 1,004 pixels. A margin illustration needs only 615 at the same density. The numerical difference says little about readability. Text, symbols and the spacing between labels must be checked at the final physical size.
+
+Width ranges from 52 to 174. Pixels ranges from 615 to 2056. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Consider an export request of 300 pixels per inch as a lower bound. Rounding down after conversion can leave the realised density a fraction below the target. For a print workflow with fixed page margins, the width should already exclude unused white space and any gutter between panels. Save both dimensions and the units with the output.
+
+## Try a change
+
+Render a figure at the column dimensions, then print it at half width without changing the source. Compare the effective density and the apparent text size. Discuss which features would benefit from a vector export and which still require a different layout.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-figure-size/comparison.png" alt="Width, Height, Ratio, Pixels by Slot. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Width, Height, Ratio, Pixels by Slot"><thead><tr><th scope="col">Slot</th><th scope="col">Width</th><th scope="col">Height</th><th scope="col">Ratio</th><th scope="col">Pixels</th></tr></thead><tbody>
+<tr><th scope="row">journal_column</th><td>85</td><td>70</td><td>1.214286</td><td>1004</td></tr>
+<tr><th scope="row">journal_page</th><td>174</td><td>100</td><td>1.74</td><td>2056</td></tr>
+<tr><th scope="row">slide_full</th><td>134</td><td>44</td><td>3.045455</td><td>1583</td></tr>
+<tr><th scope="row">slide_side</th><td>86</td><td>44</td><td>1.954545</td><td>1016</td></tr>
+<tr><th scope="row">slide_half</th><td>64</td><td>44</td><td>1.454545</td><td>756</td></tr>
+<tr><th scope="row">margin</th><td>52</td><td>40</td><td>1.3</td><td>615</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-figure-size/example.R" download="infereportr-figure-size-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-figure-size/observations.csv" download="infereportr-figure-size-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-figure-size/comparison.csv" download="infereportr-figure-size-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-figure-size/comparison.png" download="infereportr-figure-size-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4411)
+dat <- data.frame(slot=c("journal_column","journal_page","slide_full",
+                         "slide_side","slide_half","margin"),dpi=300)
+tab <- purrr::map_dfr(seq_len(nrow(dat)),function(i) {
+  s <- infereportR::figure_size(dat$slot[i])
+  stopifnot(s$units=="mm")
+  width <- units::set_units(s$width,mm)
+  pixels <- ceiling(as.numeric(units::set_units(width,inch))*dat$dpi[i])
+  data.frame(Slot=dat$slot[i],Width=s$width,Height=s$height,
+             Ratio=s$width/s$height,Pixels=pixels)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Aspect ratio in a character grid](infereportr-char-size.qmd)
+- [Match physical dimensions across reporting packages](cellreportr-cr-figure-size.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [units documentation and references](https://cran.r-project.org/package=units)

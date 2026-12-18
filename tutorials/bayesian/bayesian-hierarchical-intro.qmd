@@ -1,6 +1,7 @@
 ---
 title: Bayesian Hierarchical Models
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Partial pooling through prior structure for grouped / multilevel data
 categories:
   - Bayesian Statistics
@@ -49,17 +50,103 @@ d <- data.frame(hospital = factor(1:n_hosp),
 
 fit <- brm(events | trials(trials) ~ 1 + (1 | hospital),
            data = d, family = binomial,
-           chains = 4, iter = 2000, refresh = 0)
+           chains = 4, iter = 2000, control = list(adapt_delta = .99), seed = 2026, refresh = 0)
 summary(fit)
 ```
 
 ## Output & Results
 
-`summary(fit)` returns the population-level intercept (overall log-odds), the between-hospital SD on the logit scale, and per-hospital posterior summaries via `ranef(fit)`. The shrinkage of small-hospital estimates toward the population mean is most visible when you plot raw event proportions against posterior means alongside hospital sample size.
+Each simulated group supplies an event count and its own denominator. The fitted group intercepts share a normal distribution on the logit scale. Read the population intercept and group standard deviation before inspecting individual predictions. Group-specific deviations are centred on the fitted population intercept. A group with little information usually moves closer to that centre than its raw proportion would suggest.
 
 ## Interpretation
 
-A reporting sentence: "A Bayesian binomial hierarchical model estimated the population baseline at $\mathrm{logit}^{-1}(-1.4) = 0.20$ (95 % credible interval 0.16 to 0.24); the between-hospital standard deviation on the logit scale was 0.51 (95 % CrI 0.34 to 0.74), and small-hospital posterior means were drawn substantially toward the population baseline." Always report cluster-specific and overall estimates; one without the other misses the central insight of the hierarchical fit.
+The example run gave a population intercept near −1.64 and a group standard deviation near 0.92 on the logit scale. Applying the inverse logit to −1.64 gives about 0.16 for a group at zero deviation. The average probability across new groups requires integration over the group distribution. A participant-weighted event rate additionally gives larger groups more influence. These are three meaningful quantities and they can differ even with a well-fitted model. Compare a small and a large group with similar raw proportions to see where partial pooling matters most.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Posterior draws under a normal reference model">
+<h3>Posterior draws under a normal reference model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/bayesian-hierarchical-intro/comparison.png" alt="Mean, Spread, Theory by N. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, Theory by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">Theory</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>1.845487</td><td>0.4266075</td><td>0.4082483</td></tr>
+<tr><th scope="row">10</th><td>2.141401</td><td>0.2920664</td><td>0.3015113</td></tr>
+<tr><th scope="row">15</th><td>2.231257</td><td>0.246031</td><td>0.25</td></tr>
+<tr><th scope="row">20</th><td>2.142776</td><td>0.2146185</td><td>0.2182179</td></tr>
+<tr><th scope="row">25</th><td>2.122142</td><td>0.1942081</td><td>0.1961161</td></tr>
+<tr><th scope="row">30</th><td>2.138279</td><td>0.1785178</td><td>0.1796053</td></tr>
+<tr><th scope="row">35</th><td>2.205321</td><td>0.1695312</td><td>0.1666667</td></tr>
+<tr><th scope="row">40</th><td>2.261902</td><td>0.1550795</td><td>0.1561738</td></tr>
+<tr><th scope="row">45</th><td>2.299817</td><td>0.1494425</td><td>0.147442</td></tr>
+<tr><th scope="row">50</th><td>2.230374</td><td>0.1400484</td><td>0.140028</td></tr>
+<tr><th scope="row">55</th><td>2.255675</td><td>0.1283378</td><td>0.1336306</td></tr>
+<tr><th scope="row">60</th><td>2.255952</td><td>0.1292195</td><td>0.1280369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bayesian-hierarchical-intro/example.R" download="bayesian-hierarchical-intro-example.R" class="no-external-icon">R script</a><a href="../../examples/bayesian-hierarchical-intro/observations.csv" download="bayesian-hierarchical-intro-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bayesian-hierarchical-intro/comparison.csv" download="bayesian-hierarchical-intro-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bayesian-hierarchical-intro/comparison.png" download="bayesian-hierarchical-intro-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(5279319)
+dat <- data.frame(observation = rnorm(60, 2, 1))
+n <- seq(5, 60, 5)
+estimate <- cumsum(dat$observation)[n] / (n+1)
+draws <- sapply(seq_along(n), function(j)
+  rnorm(1500, estimate[j], 1/sqrt(n[j]+1)))
+tab <- data.frame(N = n, Mean = colMeans(draws),
+                  Spread = apply(draws, 2, sd), Theory = 1/sqrt(n+1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

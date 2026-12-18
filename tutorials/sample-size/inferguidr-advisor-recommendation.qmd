@@ -1,0 +1,136 @@
+---
+title: "From a design interview to a sample size range · inferguidR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much does the planning approximation matter for two independent proportions?"
+categories:
+  - "Sample Size & Power"
+  - inferguidR
+  - pwr
+---
+
+## How much does the planning approximation matter for two independent proportions?
+
+Replay the design answers for fixed group sizes, independent units, a binary outcome and a two-sided comparison. The recommendation identifies a central exact procedure. The next calculation is a preliminary budget check. It compares an arcsine difference from pwr to the normal approximation in the standard power function, with a first rate of one quarter.
+
+## Inspect the comparison
+
+Use `inferguidR::advisor_recommendation()` to follow the example. Look for Second 0.6 and 0.3 in the table. These give the low and high values of Direct, respectively 31 and 1251. The first minimum of Arcsine is 30 at Second 0.6. The maximum is 1250 at Second 0.3.
+
+Follow Direct and Arcsine together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Second before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Both results refer to a single arm and are rounded upward. For close rates a small change in the assumed difference can move the budget by hundreds. Choose an attainable total, then evaluate the exact planned test at the resulting integer allocation. That step is essential before calling the design adequate. If the observations are paired, the relevant inputs include discordance probabilities and the entire independent-arm comparison changes.
+
+## The sampling design comes before the tail rule
+
+Separate the design totals from quantities observed after sampling. Fixing both group sizes still allows the total number of successes to vary. Conditioning on that extra total produces a smaller reference set. This distinction connects the observed table to the planning problem. To compare power across designs, apply the rejection rule to every possible table and weight the accepted and rejected outcomes under the proposed rates. The count of possible outcomes alone contains no information about how often they arise.
+
+## Planning around a boundary
+
+Define the rejection criterion and desired power before rounding a proposed design. For integer group sizes evaluate the chosen design and the next smaller feasible one under the same assumptions. Keep an unrounded calculation only as an intermediate result. If participants can be lost before analysis, distinguish the number recruited from the number contributing an outcome and document how attrition enters each arm.
+
+## Reproduce the result in R
+
+The accompanying extract contains 7 rows with the following fields in file order — `first`, `second`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore advisor_recommendation() with inferguidR">
+<h3>Explore advisor_recommendation() with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-advisor-recommendation/comparison.png" alt="Arcsine, Direct by Second. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Arcsine, Direct by Second"><thead><tr><th scope="col">Second</th><th scope="col">Arcsine</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">0.3</th><td>1250</td><td>1251</td></tr>
+<tr><th scope="row">0.35</th><td>328</td><td>329</td></tr>
+<tr><th scope="row">0.4</th><td>152</td><td>152</td></tr>
+<tr><th scope="row">0.45</th><td>88</td><td>89</td></tr>
+<tr><th scope="row">0.5</th><td>58</td><td>58</td></tr>
+<tr><th scope="row">0.55</th><td>41</td><td>41</td></tr>
+<tr><th scope="row">0.6</th><td>30</td><td>31</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-advisor-recommendation/example.R" download="inferguidr-advisor-recommendation-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-advisor-recommendation/observations.csv" download="inferguidr-advisor-recommendation-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/inferguidr-advisor-recommendation/comparison.csv" download="inferguidr-advisor-recommendation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-advisor-recommendation/comparison.png" download="inferguidr-advisor-recommendation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+s <- advisor_replay(c(q.aim = "compare", q.stage = "planning",
+  q.outcome_type = "binary", q.unit = "individuals",
+  q.structure = "independent", q.independence_check = "no",
+  q.n_factors = "one", q.n_groups = "two", q.covariates = "no",
+  q.binary_margins = "group_sizes_fixed", q.direction = "two_sided",
+  q.missingness = "none"))
+rec <- advisor_recommendation(s)
+print(rec$preferred$analysis_variant_id)
+print(rec$planning$planning_compatibility)
+# A separate normal approximation for a preliminary sensitivity check.
+dat <- data.frame(first = .25, second = seq(.30, .60, .05))
+tab <- purrr::map_dfr(dat$second, function(p) {
+  approx <- pwr::pwr.2p.test(h = pwr::ES.h(.25, p), power = .8)$n
+  direct <- power.prop.test(p1 = .25, p2 = p, power = .8)$n
+  data.frame(Second = p, Arcsine = ceiling(approx), Direct = ceiling(direct))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure the largest absolute difference in planned participants per arm. The design-level discrepancy for two equal arms would be twice as large.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Direct-x$Arcsine))
+```
+
+The result from the supplied file is **1**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Unequal allocation in a small exact design](../sample-size/inferguidr-boschloo-plotdata-allocation.qmd)
+- [Connecting an ROC curve to the fraction selected](../classification-metrics/inferguidr-plot-classification.qmd)
+- [inferguidR in the package guide](../../methods.qmd#inferguidr) · [source for the example version](https://github.com/CTTIR/inferguidR/tree/54c6deb8b4f05c752c54f6e6c2ef4c78b5ecdd16) · [R package versions](../../examples/packages.csv)

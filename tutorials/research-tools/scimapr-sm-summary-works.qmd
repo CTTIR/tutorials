@@ -1,0 +1,124 @@
+---
+title: "Trace the influence of a citation outlier · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How far can a single extreme count move a collection summary?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - matrixStats
+---
+
+## How far can a single extreme count move a collection summary?
+
+Take a simulated collection of one hundred works and increase only its largest citation count. The mean includes the whole increase. The median depends on the central order statistics. A trimmed mean removes a fixed fraction at both ends of the ordered list. Each summary represents a different feature of the same collection.
+
+## Set up the calculation
+
+The calculation uses scimapR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to sm_summary_works and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 100 records. The results table has 4 rows, identified by the Added column.
+
+A collection summary can change when a source corrects a record, a new observation is added or an analyst draws a new sample. Save the original table with a stable identifier and change only one of these mechanisms at a time. This makes it possible to trace a difference in a headline statistic to a particular update, or to quantify the variation expected from resampling the same set of records.
+
+## Read the comparison
+
+Adding four hundred citations to one work increases the mean by four. The median stays at 12.5. The ten percent trimmed mean and the scaled median absolute deviation also remain unchanged. The original maximum stays at the end of the list, outside the range that determines these robust summaries.
+
+Mean ranges from 15.37 to 19.37. Spread remains at 9.6369. Select a row in the chart to read the values together. Compare the two values for the same row before comparing different rows. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The direct count sum must agree with the total returned by the summary function. To check a trimmed mean manually, sort the values, exclude ten observations from each end and average the remaining eighty. The trimming proportion refers to each tail separately.
+
+## Try a change
+
+Move the same four hundred additional citations into the middle of the distribution in increments of ten. Re-sort after each change. Record the first increment that moves the median and compare its effect with a single increase at the original maximum.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-summary-works/comparison.png" alt="Mean, Median, Trimmed, Spread by Added. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Median, Trimmed, Spread by Added"><thead><tr><th scope="col">Added</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">Trimmed</th><th scope="col">Spread</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>15.37</td><td>12.5</td><td>13.975</td><td>9.6369</td></tr>
+<tr><th scope="row">25</th><td>15.62</td><td>12.5</td><td>13.975</td><td>9.6369</td></tr>
+<tr><th scope="row">100</th><td>16.37</td><td>12.5</td><td>13.975</td><td>9.6369</td></tr>
+<tr><th scope="row">400</th><td>19.37</td><td>12.5</td><td>13.975</td><td>9.6369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-summary-works/example.R" download="scimapr-sm-summary-works-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-summary-works/observations.csv" download="scimapr-sm-summary-works-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-summary-works/comparison.csv" download="scimapr-sm-summary-works-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-summary-works/comparison.png" download="scimapr-sm-summary-works-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4665)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$works[c("work_id", "cited_by_count")]
+top <- which.max(dat$cited_by_count)
+tab <- do.call(rbind, lapply(c(0, 25, 100, 400), function(delta) {
+  trial <- s
+  trial$works$cited_by_count[top] <- dat$cited_by_count[top] + delta
+  m <- scimapR::sm_summary_works(trial)
+  z <- trial$works$cited_by_count
+  stopifnot(m$total_citations == sum(z))
+  data.frame(Added = delta, Mean = m$mean_citations, Median = m$median_citations,
+             Trimmed = mean(z, trim = 0.1), Spread = matrixStats::colMads(matrix(z)))
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Bootstrap a median in a skewed citation sample](scimapr-sm-metric-summary.qmd)
+- [Distinguish changed fields from changed works](scimapr-sm-diff-corpora.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

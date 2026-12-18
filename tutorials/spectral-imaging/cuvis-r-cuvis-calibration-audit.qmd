@@ -1,0 +1,128 @@
+---
+title: "Audit the availability of calibration references (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Are both reference measurements available for each frame?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - dplyr
+---
+
+## Are both reference measurements available for each frame?
+
+A single reference total tells you little about which frames are ready to compare. The example records the presence of a dark and a white reference for eight positions. A one in the input table means that a record is present. We compare a rule requiring the first record with a stricter teaching rule that requires both in the same position.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_calibration_audit against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 8 records and the result has 8 rows.
+
+Separate the availability of the numerical input from a judgement about its suitability for processing. The same file can contain records collected under different conditions. This exercise uses a short row for each configuration or observation. The simulated columns have explicit meanings, so every retained row can be traced back to the condition that made it eligible.
+
+## Read the comparison
+
+Five positions have the dark reference. Only positions two, three and five have both. The seventh has neither. The product of two binary indicators is a convenient way to express the intersection. Counting missing components separately distinguishes a frame with one potential remedy from a frame with no references at all.
+
+DarkOnlyRule ranges from 0 to 1. Missing ranges from 0 to 2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The audit of a real session has to check source identity, mode and the meaning of each reference. This table tests presence only. Completeness is necessary for the chosen rule but cannot establish that the calibration values are correct.
+
+## Try a change
+
+Shift the white-reference column down one row and repeat the count. Its total may remain unchanged while the joint coverage moves. Give each reference its own time column and decide how close in time the pair must be for the intended comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-calibration-audit/comparison.png" alt="DarkOnlyRule, BothNeeded, Missing by Slot. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="DarkOnlyRule, BothNeeded, Missing by Slot"><thead><tr><th scope="col">Slot</th><th scope="col">DarkOnlyRule</th><th scope="col">BothNeeded</th><th scope="col">Missing</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>0</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>0</td><td>2</td></tr>
+<tr><th scope="row">8</th><td>0</td><td>0</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-calibration-audit/example.R" download="cuvis-r-cuvis-calibration-audit-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-calibration-audit/observations.csv" download="cuvis-r-cuvis-calibration-audit-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-calibration-audit/comparison.csv" download="cuvis-r-cuvis-calibration-audit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-calibration-audit/comparison.png" download="cuvis-r-cuvis-calibration-audit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4129)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_calibration_audit
+planned <- quote(cuvis.r::cuvis_calibration_audit(session, slots = 1:8, modes = c("raw", "reflectance")))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Slot = 1:8, Dark = c(1,1,1,0,1,1,0,0), White = c(0,1,1,1,1,0,0,1))
+tab <- dplyr::transmute(dat, Slot, DarkOnlyRule = Dark,
+                        BothNeeded = Dark * White, Missing = 2 - Dark - White)
+stopifnot(all(tab$BothNeeded == (tab$Missing == 0)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare readiness rules before processing a measurement (simulation)](cuvis-r-cuvis-can-process.qmd)
+- [Estimate the effect of using a shared reference (simulation)](cuvis-r-cuvis-processing-context.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

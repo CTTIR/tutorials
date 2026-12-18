@@ -1,0 +1,125 @@
+---
+title: "A paired comparison of blended probability scores"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does the uncertainty in an AUC difference change as two predictions become similar?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - pROC
+  - purrr
+---
+
+## The question
+
+How does the uncertainty in an AUC difference change as two predictions become similar?
+
+One score is a logistic transformation of a simulated covariate. A second adds independent noise before transformation. The comparison model is a weighted average of these two probabilities. At weight zero the second score stands alone. At a weight near one the two predictions are almost the same.
+
+## Setting up the calculation
+
+The infercalcR function `compare_classifiers()` supplies the starting point. The observed labels are shared, so the two AUC estimates are correlated. The paired comparison includes a standard error for their difference. An independent pROC calculation verifies both areas with the same control and event convention. Checking the marginal areas alone would leave the covariance calculation untested.
+
+Keep rank information separate from a probability interpretation. Applying the same strictly increasing transformation to all scores preserves their order. A fixed numerical threshold may select a different group after that transformation. If a score is used as a probability, inspect calibration as well as ranking and document the population on which the scale was fitted. For comparisons on the same observations preserve their pairing throughout.
+
+## What the table shows
+
+Across the 7 displayed settings, Original ranges from 0.76793 to 0.76793. Inspect the row for Weight 0 in the results table. Its values are Original 0.76793, Blend 0.73699, Gap 0.030942, SE 0.03295. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+The estimated gap changes sign on this grid. Treating the best observed weight as a selected model and reporting the same comparison would reuse evaluation data. Choose a blend on training data or through nested resampling. Use fresh paired scores to assess its performance.
+
+## A check to try
+
+A weighted mean of probabilities generally has different ranks from a weighted mean of their log odds. The AUC measures the induced ordering. Repeat the experiment on the log-odds scale and check the number of positive and negative pairs whose order changes. These comparisons explain why the AUC curve can have small steps.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore compare_classifiers with infercalcR">
+<h3>Explore compare_classifiers with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-compare-classifiers/comparison.png" alt="Original, Blend, Gap, SE by Weight. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Original, Blend, Gap, SE by Weight"><thead><tr><th scope="col">Weight</th><th scope="col">Original</th><th scope="col">Blend</th><th scope="col">Gap</th><th scope="col">SE</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.7679325</td><td>0.7369902</td><td>0.03094233</td><td>0.03294997</td></tr>
+<tr><th scope="row">0.15</th><td>0.7679325</td><td>0.7512111</td><td>0.01672136</td><td>0.02928545</td></tr>
+<tr><th scope="row">0.3</th><td>0.7679325</td><td>0.7616815</td><td>0.006250977</td><td>0.02519282</td></tr>
+<tr><th scope="row">0.45</th><td>0.7679325</td><td>0.7704329</td><td>-0.002500391</td><td>0.0204471</td></tr>
+<tr><th scope="row">0.6</th><td>0.7679325</td><td>0.7746523</td><td>-0.0067198</td><td>0.01536785</td></tr>
+<tr><th scope="row">0.75</th><td>0.7679325</td><td>0.7774652</td><td>-0.009532739</td><td>0.01010503</td></tr>
+<tr><th scope="row">0.9</th><td>0.7679325</td><td>0.774496</td><td>-0.006563526</td><td>0.004616828</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-compare-classifiers/example.R" download="infercalcr-compare-classifiers-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-compare-classifiers/observations.csv" download="infercalcr-compare-classifiers-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-compare-classifiers/comparison.csv" download="infercalcr-compare-classifiers-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-compare-classifiers/comparison.png" download="infercalcr-compare-classifiers-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+x <- rnorm(160)
+dat <- data.frame(y = rbinom(160,1,plogis(x)), a = plogis(x), b = plogis(x+rnorm(160)))
+tab <- purrr::map_dfr(seq(0, .9, .15), function(w) {
+  d <- transform(dat, blend = w*a + (1-w)*b)
+  s <- classification_spec(d, truth="y",positive_label=1, scores=c("a","blend"),
+                           score_scale="probability",cutoff=.5)
+  z <- compare_classifiers(s)
+  auc <- function(p) as.numeric(pROC::auc(d$y,p,levels=0:1,direction="<",quiet=TRUE))
+  stopifnot(abs(z$auc_a - auc(d$a))<1e-9, abs(z$auc_b - auc(d$blend))<1e-9)
+  data.frame(Weight=w,Original=z$auc_a,Blend=z$auc_b,Gap=z$difference,SE=z$se)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Comparing ROC curves on the same observations](../machine-learning/paired-roc-comparison.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [pROC package documentation](https://cran.r-project.org/package=pROC)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

@@ -1,0 +1,128 @@
+---
+title: "Verify that reshaping preserves paired measurements · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can we reconstruct a wide table after stacking paired values?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - tidyr
+---
+
+## Can we reconstruct a wide table after stacking paired values?
+
+Create ten records with two measurement conditions. Deliberately erase one value in the second condition. Convert the table to one row per identifier and condition, retaining the empty entry, then rebuild the wide form with a different package. This tests whether the reshape preserves both the measurement and the reason a pair is incomplete.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with tidyr. Start with the supplied R script in an empty working directory. Find the call to PlotDataLonger and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 10 rows, identified by the ID column.
+
+Keep the table of individual measurements separate from the table used to draw the final figure. Derive counts and denominators before reducing the data to a mean, a fraction or a ribbon. A reverse pivot can test a reshape that preserves individual values. Once a group has been reduced to summary statistics, that information cannot in general be reconstructed from the displayed points.
+
+## Read the comparison
+
+Record R04 has one observed value. All ten identifiers still have an entry in the first condition, so every Expected value matches its Restored counterpart. Looking only at that first comparison would overlook the missing second measurement. The last two columns make the incomplete pair explicit.
+
+Expected ranges from 1 to 10. Complete ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reverse pivot can change the order of identifiers. Match by the original key before comparing output columns. The second comparison tests the entire vector, including the missing position. Also verify the number of stacked rows if an absent combination must remain distinct from an explicit missing value.
+
+## Try a change
+
+Duplicate one identifier before reshaping. Count rows for each identifier and condition before attempting the reverse pivot. A key with more than one candidate value needs an explicit rule, such as a separate replicate column. Averaging the values silently would prevent an exact reconstruction.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdatalonger/comparison.png" alt="Expected, Restored, Observed, Complete by ID. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Expected, Restored, Observed, Complete by ID"><thead><tr><th scope="col">ID</th><th scope="col">Expected</th><th scope="col">Restored</th><th scope="col">Observed</th><th scope="col">Complete</th></tr></thead><tbody>
+<tr><th scope="row">R01</th><td>1</td><td>1</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R02</th><td>2</td><td>2</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R03</th><td>3</td><td>3</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R04</th><td>4</td><td>4</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">R05</th><td>5</td><td>5</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R06</th><td>6</td><td>6</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R07</th><td>7</td><td>7</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R08</th><td>8</td><td>8</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R09</th><td>9</td><td>9</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">R10</th><td>10</td><td>10</td><td>2</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdatalonger/example.R" download="phenoscapr-plotdatalonger-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdatalonger/observations.csv" download="phenoscapr-plotdatalonger-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-plotdatalonger/comparison.csv" download="phenoscapr-plotdatalonger-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdatalonger/comparison.png" download="phenoscapr-plotdatalonger-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4501)
+dat <- data.frame(id = sprintf("R%02d", 1:10), low = 1:10, high = 2 * (1:10))
+dat$high[4] <- NA
+stacked <- phenoscapR::PlotDataLonger(dat, "id", c("low", "high"),
+                                      conditions = c("low", "high"), drop_na = FALSE)
+wide <- tidyr::pivot_wider(stacked, names_from = condition, values_from = value)
+wide <- wide[match(dat$id, wide$id), ]
+stopifnot(all(wide$low == dat$low), identical(wide$high, dat$high))
+tab <- data.frame(ID = dat$id, Expected = dat$low, Restored = wide$low,
+                  Observed = rowSums(!is.na(wide[c("low", "high")])),
+                  Complete = as.integer(complete.cases(wide)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Cross-check group means before drawing a figure](phenoscapr-plotdatasummarise.qmd)
+- [Build a quantile ribbon from repeated traces](phenoscapr-plotquantilecurves.qmd)
+- [Track unknown indicators within spatial bins](phenoscapr-summarizefixedgrid.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [tidyr documentation and references](https://cran.r-project.org/package=tidyr)

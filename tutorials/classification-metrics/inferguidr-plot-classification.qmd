@@ -1,0 +1,136 @@
+---
+title: "Connecting an ROC curve to the fraction selected · inferguidR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What proportion of a population would cross each point on a score scale?"
+categories:
+  - "Classification Metrics"
+  - inferguidR
+  - pROC
+---
+
+## What proportion of a population would cross each point on a score scale?
+
+Each simulated observation contributes a score and one event indicator. Fix the direction of the score in pROC. Then inspect a set of thresholds on the original probability scale alongside the classification display. The axes of the ROC curve describe two conditional rates. Neither axis gives the fraction selected in the complete sample.
+
+![Connecting an ROC curve to the fraction selected](../../examples/inferguidr-plot-classification/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `inferguidR::plot_classification()` to follow the example. Look for Cutoff 0.9 and 0.1 in the table. These give the low and high values of FPR, respectively 0.009433962 and 0.9811321. TPR ranges from 0.02702703 to 1. The first rows attaining those limits have Cutoff values 0.9 and 0.1, respectively. The top value occurs 2 times. Select Cutoff 0.5 to see how the values line up in a single case. Its readings are FPR 0.3018868, TPR 0.7432432, Fraction 0.4833333.
+
+Use **Show changes** to subtract the values for Cutoff 0.1 from every row. At 0.9 the change in FPR is -0.9716981, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Multiply the true positive rate by the event proportion and the false positive rate by its complement. Their sum recovers the selected fraction. Try another event proportion while holding both rates fixed to see why identical ROC points can imply different volumes. A change in the distribution of scores within a class would also change those rates. Record the threshold and its inequality with any operating point.
+
+## From scores to decisions
+
+A score transformation that preserves order can leave the entire ROC curve unchanged while moving every numerical cutoff. Square each score as a diagnostic and transform the chosen cutoff by the same rule. The predicted classes should be identical. Keeping the original cutoff instead demonstrates the cost of transferring a number between incompatible scales. If probability calibration matters, inspect observed rates in score intervals on a new sample as well.
+
+## Reproduce the result in R
+
+The accompanying extract contains 180 rows with the following fields in file order — `y`, `score`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore plot_classification() with inferguidR">
+<h3>Explore plot_classification() with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-plot-classification/comparison.png" alt="FPR, TPR, Fraction by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="FPR, TPR, Fraction by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">FPR</th><th scope="col">TPR</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.9811321</td><td>1</td><td>0.9888889</td></tr>
+<tr><th scope="row">0.2</th><td>0.8773585</td><td>1</td><td>0.9277778</td></tr>
+<tr><th scope="row">0.3</th><td>0.6698113</td><td>0.9459459</td><td>0.7833333</td></tr>
+<tr><th scope="row">0.4</th><td>0.5188679</td><td>0.8513514</td><td>0.6555556</td></tr>
+<tr><th scope="row">0.5</th><td>0.3018868</td><td>0.7432432</td><td>0.4833333</td></tr>
+<tr><th scope="row">0.6</th><td>0.1603774</td><td>0.5945946</td><td>0.3388889</td></tr>
+<tr><th scope="row">0.7</th><td>0.08490566</td><td>0.3378378</td><td>0.1888889</td></tr>
+<tr><th scope="row">0.8</th><td>0.01886792</td><td>0.1891892</td><td>0.08888889</td></tr>
+<tr><th scope="row">0.9</th><td>0.009433962</td><td>0.02702703</td><td>0.01666667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-plot-classification/example.R" download="inferguidr-plot-classification-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-plot-classification/observations.csv" download="inferguidr-plot-classification-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/inferguidr-plot-classification/comparison.csv" download="inferguidr-plot-classification-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-plot-classification/comparison.png" download="inferguidr-plot-classification-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+# One binary observation and a continuous score per unit.
+x <- rnorm(180)
+dat <- data.frame(y = rbinom(180, 1, plogis(x - .5)), score = plogis(x))
+spec <- classification_spec(dat, truth = "y", positive_label = 1,
+                            scores = "score", cutoff = .5,
+                            score_scale = "probability")
+r <- evaluate_cutoff(spec)
+view <- plot_classification(r, "roc")
+roc <- pROC::roc(dat$y, dat$score, direction = "<", quiet = TRUE)
+tab <- purrr::map_dfr(seq(.1,.9,.1), function(cut) {
+  stopifnot(as.numeric(pROC::auc(roc)) > .5)
+  yes <- dat$score >= cut
+  data.frame(Cutoff = cut, FPR = mean(yes[dat$y == 0]),
+             TPR = mean(yes[dat$y == 1]), Fraction = mean(yes))
+})
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Estimate the event fraction from the mixture equation wherever the two conditional rates differ. The median avoids choosing a particular threshold as the reference.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+with(x, median((Fraction-FPR)[TPR != FPR]/(TPR-FPR)[TPR != FPR]))
+```
+
+The result from the supplied file is **0.4111111**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Reading a power curve in total participants](../sample-size/inferguidr-plot-design-sweep.qmd)
+- [Unequal allocation in a small exact design](../sample-size/inferguidr-boschloo-plotdata-allocation.qmd)
+- [inferguidR in the package guide](../../methods.qmd#inferguidr) · [source for the example version](https://github.com/CTTIR/inferguidR/tree/54c6deb8b4f05c752c54f6e6c2ef4c78b5ecdd16) · [R package versions](../../examples/packages.csv)

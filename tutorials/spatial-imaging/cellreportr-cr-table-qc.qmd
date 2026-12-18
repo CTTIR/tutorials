@@ -1,0 +1,131 @@
+---
+title: "Read cumulative and stepwise removal in a quality table · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much of a sample has been removed after several filters?"
+categories:
+  - Spatial Image Analysis
+  - cellreportR
+  - ggplot2
+---
+
+## How much of a sample has been removed after several filters?
+
+A sequence of filters changes the denominator at each step. The example creates an artificial experiment with the package generator and applies three increasingly restrictive conditions to the same numerical field. The downloadable extract records the before and after counts and the number removed at every step. The script rebuilds the complete experiment.
+
+## Set up the calculation
+
+The calculation uses cellreportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to cr_table_qc and inspect the object passed to it before running the remaining lines. The input file contains 3 records. The results table has 3 rows, identified by the Step column.
+
+Choose one mark in the figure and identify the observations behind it. A mark might represent an individual reading, a paired difference, a summary across observations or a count after a selection step. State the denominator and the unit of analysis in the caption. The data extract allows you to check that interpretation with arithmetic before changing any of the plotting options.
+
+## Read the comparison
+
+![](../../examples/cellreportr-cr-table-qc/detail.png){fig-alt="Bars show cumulative removal while dots show the percentage removed from the current input." width="100%"}
+
+Bars show cumulative removal while dots show the percentage removed from the current input. The first values coincide because both calculations start with the same count. By the third step only thirteen more records are removed, yet the total proportion removed has risen to about 6.43 percent. Adding the three local percentages would mix denominators.
+
+Remaining ranges from 3611 to 3649. Cumulative ranges from 5.4418 to 6.4265. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Subtract the after count from the before count at every step. Then compare the sum of those differences with the initial count minus the final count. The check assumes no new records entered between stages and no rows were duplicated by an intermediate join.
+
+## Try a change
+
+Run just the strongest threshold on a fresh copy. These nested filters should leave the same final count. Reverse the order of the three operations and inspect how the apparent contribution of each step changes. This is one reason to report the order of a filtering sequence.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-table-qc/comparison.png" alt="Remaining, Removed, Local, Cumulative by Step. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Remaining, Removed, Local, Cumulative by Step"><thead><tr><th scope="col">Step</th><th scope="col">Remaining</th><th scope="col">Removed</th><th scope="col">Local</th><th scope="col">Cumulative</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3649</td><td>210</td><td>5.441824</td><td>5.441824</td></tr>
+<tr><th scope="row">2</th><td>3624</td><td>25</td><td>0.6851192</td><td>6.089661</td></tr>
+<tr><th scope="row">3</th><td>3611</td><td>13</td><td>0.3587196</td><td>6.426535</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-table-qc/example.R" download="cellreportr-cr-table-qc-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-table-qc/observations.csv" download="cellreportr-cr-table-qc-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-table-qc/comparison.csv" download="cellreportr-cr-table-qc-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-table-qc/comparison.png" download="cellreportr-cr-table-qc-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4115)
+obj <- cellreportR::cr_example_experiment(seed = 41, n_cells_per_well = 40)
+obj <- cellreportR::cr_filter_cells(obj, area > 60)
+obj <- cellreportR::cr_filter_cells(obj, area > 90)
+obj <- cellreportR::cr_filter_cells(obj, area > 120)
+q <- cellreportR::cr_table_qc(obj)
+dat <- as.data.frame(q[c("cells_before", "cells_after", "cells_removed")])
+tab <- data.frame(Step = seq_len(nrow(dat)), Remaining = dat$cells_after,
+                  Removed = dat$cells_removed,
+                  Local = 100 * dat$cells_removed / dat$cells_before,
+                  Cumulative = 100 * (1 - dat$cells_after / dat$cells_before[1]))
+stopifnot(all(dat$cells_before - dat$cells_after == dat$cells_removed))
+g <- ggplot2::ggplot(tab, ggplot2::aes(Step, Cumulative)) +
+  ggplot2::geom_col(fill = "#087671", width = .6) +
+  ggplot2::geom_point(ggplot2::aes(y = Local), size = 4, colour = "#A53B25") +
+  ggplot2::labs(y = "Removed (%)", subtitle = "Bars show cumulative removal. Dots use each step's starting count.") +
+  ggplot2::theme_minimal(base_size = 14)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read bias and limits separately in a paired comparison](../time-series/gaitr-plot-gait-agreement.qmd)
+- [Show interval width and individual observations together](phenoscapr-plotintervalforest.qmd)
+- [Separate individual trajectories from the mean at each visit](../dicom-imaging/scimagr-plot-spaghetti.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

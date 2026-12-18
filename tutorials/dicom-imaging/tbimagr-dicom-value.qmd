@@ -1,0 +1,125 @@
+---
+title: "Looking up header values without relying on row order · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much physical distance separates the first and last sample centres?"
+categories:
+  - "DICOM Imaging"
+  - tbimagR
+  - purrr
+---
+
+## How much physical distance separates the first and last sample centres?
+
+Construct five small keyword and value tables shaped like parsed headers. Rows and Columns are deliberately out of order. A teaching field named StepMM represents a single isotropic spacing already decoded into millimetres. Real DICOM Pixel Spacing contains an ordered pair that must be parsed separately.
+
+## Inspect the comparison
+
+Use `tbimagR::dicom_value()` to follow the example. SpanXmm ranges from 190.5 to 255.5. The first rows attaining those limits have Grid values B and E, respectively.
+
+Choose **Explore relationships** and put SpanXmm on the horizontal axis and SpanYmm on the vertical axis. Follow the row slider from A to E. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+There is one fewer interval than there are centres. Multiply the number of intervals along each direction by its corresponding step. A footprint that includes half a pixel on each side would be one step wider. The missing thickness lookup should yield a missing value. Guessing thickness from in-plane spacing would introduce an unsupported third dimension. This example starts after header parsing.
+
+## Three pieces of image geometry
+
+Separate the position of the first sample, the spacing between samples and the direction of each axis. A homogeneous coordinate transform combines all three. Its translation acts on locations while its linear part acts on displacement vectors. Apply the transform to two adjacent centres and subtract the results. The difference should reproduce a column of the linear part. The check is useful even for a one-slice image.
+
+## Reproduce the result in R
+
+The accompanying extract contains 5 rows with the following fields in file order — `series`, `rows`, `columns`, `spacing`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore dicom_value() with tbimagR">
+<h3>Explore dicom_value() with tbimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-dicom-value/comparison.png" alt="SpanXmm, SpanYmm by Grid. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="SpanXmm, SpanYmm by Grid"><thead><tr><th scope="col">Grid</th><th scope="col">SpanXmm</th><th scope="col">SpanYmm</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>254</td><td>126</td></tr>
+<tr><th scope="row">B</th><td>190.5</td><td>190.5</td></tr>
+<tr><th scope="row">C</th><td>255</td><td>159</td></tr>
+<tr><th scope="row">D</th><td>239.25</td><td>191.25</td></tr>
+<tr><th scope="row">E</th><td>255.5</td><td>159.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-dicom-value/example.R" download="tbimagr-dicom-value-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-dicom-value/observations.csv" download="tbimagr-dicom-value-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/tbimagr-dicom-value/comparison.csv" download="tbimagr-dicom-value-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-dicom-value/comparison.png" download="tbimagr-dicom-value-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(tbimagR)
+set.seed(2026)
+dat <- data.frame(series = LETTERS[1:5], rows = c(64,128,160,256,320),
+                  columns = c(128,128,256,320,512), spacing = c(2,1.5,1,.75,.5))
+tab <- purrr::pmap_dfr(dat, function(series, rows, columns, spacing) {
+  h <- data.frame(keyword = c("Columns","StepMM","Rows"),
+                  value = as.character(c(columns,spacing,rows)))
+  step <- as.numeric(dicom_value(h, "StepMM"))
+  nr <- as.numeric(dicom_value(h, "Rows"))
+  nc <- as.numeric(dicom_value(h, "Columns"))
+  stopifnot(is.na(dicom_value(h, "SliceThickness")))
+  data.frame(Grid = series, SpanXmm = (nc-1)*step, SpanYmm = (nr-1)*step)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Identify the largest difference between the horizontal and vertical centre spans in millimetres. Each row has isotropic spacing but the grid need not be square.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$SpanXmm-x$SpanYmm))
+```
+
+The result from the supplied file is **128**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Reorienting a volume without moving a landmark](../dicom-imaging/tbimagr-reorient-ras.qmd)
+- [Auditing image coverage by scheduled visit](../dicom-imaging/tbimagr-coverage-matrix.qmd)
+- [tbimagR in the package guide](../../methods.qmd#tbimagr) · [source for the example version](https://github.com/CTTIR/tbimagR/tree/4bfbbf8a2d40a8972edc33e949a17f34f3be7892) · [R package versions](../../examples/packages.csv)

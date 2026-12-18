@@ -1,0 +1,134 @@
+---
+title: "Counting both tails of a volcano plot · bambamR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many features remain after increasing a minimum effect size?"
+categories:
+  - "Bioinformatics"
+  - bambamR
+  - stats
+---
+
+## How many features remain after increasing a minimum effect size?
+
+Generate synthetic effect estimates with known standard errors and apply a Benjamini–Hochberg adjustment once over all four hundred entries. The plot marks a magnitude of one and an adjusted probability below 0.05. The table moves the magnitude boundary while holding the adjusted probabilities fixed.
+
+![Counting both tails of a volcano plot](../../examples/bambamr-bb-volcano/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `bambamR::bb_volcano()` to follow the example. The first minimum of Down is 2 at Cut 2. The maximum is 45 at Cut 0. The top value occurs 4 times. Look for Cut 0 and 2 in the table. These give the low and high values of Remaining, respectively 304 and 398.
+
+Use **Show changes** to subtract the values for Cut 0 from every row. At 2 the change in Down is -43, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Read the positive and negative counts separately and verify that the remainder completes the total. Increasing the boundary can only reduce or preserve either selected count. The logarithmic vertical scale gives strong visual prominence to small probabilities, even for modest effects. Compare the row at one with the coloured points and document how equality at the boundary is treated.
+
+## Keep the simulation truth available
+
+Anonymous feature labels let us check a display without attaching a substantive interpretation to a particular row. Save the indices affected by the artificial shift before sorting anything. After plotting, join the selected points back to those indices and count how many planted changes were retained. Repeat across seeds to learn which apparent patterns recur. A single picture is useful for explaining the graphic and insufficient for evaluating an entire statistical procedure.
+
+## Reproduce the result in R
+
+The accompanying extract contains 400 rows with the following fields in file order — `gene`, `basemean`, `log2fc`, `pvalue`, `padj`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore bb_volcano() with bambamR">
+<h3>Explore bb_volcano() with bambamR</h3>
+<img class="example-static" loading="lazy" src="../../examples/bambamr-bb-volcano/comparison.png" alt="Up, Down, Remaining by Cut. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Up, Down, Remaining by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">Up</th><th scope="col">Down</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>51</td><td>45</td><td>304</td></tr>
+<tr><th scope="row">0.25</th><td>51</td><td>45</td><td>304</td></tr>
+<tr><th scope="row">0.5</th><td>50</td><td>45</td><td>305</td></tr>
+<tr><th scope="row">0.75</th><td>46</td><td>45</td><td>309</td></tr>
+<tr><th scope="row">1</th><td>26</td><td>27</td><td>347</td></tr>
+<tr><th scope="row">1.25</th><td>14</td><td>4</td><td>382</td></tr>
+<tr><th scope="row">1.5</th><td>4</td><td>3</td><td>393</td></tr>
+<tr><th scope="row">1.75</th><td>1</td><td>3</td><td>396</td></tr>
+<tr><th scope="row">2</th><td>0</td><td>2</td><td>398</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bambamr-bb-volcano/example.R" download="bambamr-bb-volcano-example.R" class="no-external-icon">R script</a><a href="../../examples/bambamr-bb-volcano/observations.csv" download="bambamr-bb-volcano-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/bambamr-bb-volcano/comparison.csv" download="bambamr-bb-volcano-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bambamr-bb-volcano/comparison.png" download="bambamr-bb-volcano-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(bambamR)
+set.seed(2026)
+n <- 400
+mu <- 10^runif(n, 1, 4)
+se <- .12 + 3/sqrt(mu)
+effect <- rnorm(n, sd = se) + rep(c(-1,1,0,0,0), each = 80)
+prob <- 2*stats::pnorm(-abs(effect/se))
+dat <- data.frame(gene = paste0("F", seq_len(n)), basemean = mu,
+                  log2fc = effect, pvalue = prob, padj = stats::p.adjust(prob, "BH"))
+p <- bb_volcano(dat, fc_cutoff = 1, p_cutoff = .05)
+tab <- purrr::map_dfr(seq(0,2,.25), function(k) {
+  up <- sum(dat$padj < .05 & dat$log2fc > k)
+  down <- sum(dat$padj < .05 & dat$log2fc < -k)
+  data.frame(Cut = k, Up = up, Down = down, Remaining = n-up-down)
+})
+ggplot2::ggsave("detail.png", p, width = 8.5, height = 5.7, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the number of coloured points under the plotted effect cutoff of one by adding the two directional tails.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+with(subset(x,Cut == 1),Up+Down)
+```
+
+The result from the supplied file is **53**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Reading a mean-difference plot under changing precision](../bioinformatics/bambamr-bb-ma-plot.qmd)
+- [Reading row-standardised feature heatmaps](../bioinformatics/bambamr-bb-heatmap.qmd)
+- [bambamR in the package guide](../../methods.qmd#bambamr) · [source for the example version](https://github.com/CTTIR/bambamR/tree/e5dfcefb33fa61a36bbe3c2bf938e5369a07c67a) · [R package versions](../../examples/packages.csv)

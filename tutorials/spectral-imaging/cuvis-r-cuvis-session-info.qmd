@@ -1,0 +1,126 @@
+---
+title: "Compare session durations under irregular sampling (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How long does a session of five frames actually last?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - dplyr
+---
+
+## How long does a session of five frames actually last?
+
+Five timestamps define four intervals between observations. For a quantity expressed per unit time the distinction between an observation count and an interval count matters. Four artificial sessions have the same number of frames but deliberately different spacing. All start at zero and use one common time unit.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_session_info against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 20 records and the result has 4 rows.
+
+A recording can have three different indices for the same observation. Its scheduled position, the number of earlier frames actually read and its timestamp need not advance together. Reconstruct the correspondence before comparing a duration, rate or count. The examples below use short artificial series that can be checked directly against the input table.
+
+## Read the comparison
+
+The first session spans four time units and the last spans eight. Their mean rates are one and one half respectively. The third session has a single gap of three units, larger than any gap in the fourth. The maximum interval therefore identifies a different feature of the recording than its mean rate.
+
+Duration ranges from 4 to 8. Rate ranges from 0.5 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sort timestamps within each session and confirm that the time unit and clock are shared. The reciprocal check uses the span between first and last frames. If exposure durations are also part of a recording-time definition they must be accounted for explicitly.
+
+## Try a change
+
+Insert a duplicate timestamp and decide whether the duplicate is another observation or an accidental copy. Then place a measurement at the midpoint of the largest gap. Compare the new maximum gap and the estimated average rate separately.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-session-info/comparison.png" alt="Duration, MeanGap, MaxGap, Rate by Session. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Duration, MeanGap, MaxGap, Rate by Session"><thead><tr><th scope="col">Session</th><th scope="col">Duration</th><th scope="col">MeanGap</th><th scope="col">MaxGap</th><th scope="col">Rate</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>4</td><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>5</td><td>1.25</td><td>2</td><td>0.8</td></tr>
+<tr><th scope="row">3</th><td>6</td><td>1.5</td><td>3</td><td>0.6666667</td></tr>
+<tr><th scope="row">4</th><td>8</td><td>2</td><td>2</td><td>0.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-session-info/example.R" download="cuvis-r-cuvis-session-info-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-session-info/observations.csv" download="cuvis-r-cuvis-session-info-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-session-info/comparison.csv" download="cuvis-r-cuvis-session-info-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-session-info/comparison.png" download="cuvis-r-cuvis-session-info-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4137)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_session_info
+planned <- quote(cuvis.r::cuvis_session_info(session))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Session = rep(1:4, each = 5),
+                  Time = c(0:4, 0,1,2,4,5, 0,1,4,5,6, 0,2,4,6,8))
+tab <- dplyr::summarise(dplyr::group_by(dat, Session),
+    Duration = diff(range(Time)), MeanGap = mean(diff(Time)),
+    MaxGap = max(diff(Time)), Rate = (dplyr::n() - 1) / Duration)
+stopifnot(all(abs(tab$Rate * tab$MeanGap - 1) < 1e-10))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish scheduled slots from observed frames (simulation)](cuvis-r-cuvis-session-count.qmd)
+- [Preserve the original slot index when filtering frames (simulation)](cuvis-r-cuvis-slot-index.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

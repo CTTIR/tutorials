@@ -1,0 +1,123 @@
+---
+title: "Detect annotations that extend beyond the image · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When does an annotation begin to exceed its image frame?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - purrr
+---
+
+## When does an annotation begin to exceed its image frame?
+
+Use a square example image with 128 positions on each side. Draw rectangles with a fixed left edge and move the right edge in ten-unit increments. Include a rectangle ending exactly at the boundary. The experiment distinguishes legal edge contact from a polygon that extends outside the frame.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with purrr. Start with the supplied R script in an empty working directory. Find the call to at_check_geometry and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 5 records. The results table has 5 rows, identified by the End column.
+
+An annotation should be traceable to a particular image level and grid. A successful boundary check tells us where the geometry lies. It cannot establish that the label is appropriate or that two arrays describe the same physical field. When a repair changes the geometry, keep both the original and the revised area available for comparison.
+
+## Read the comparison
+
+The first three rectangles generate no geometry issues. A right edge of 138 extends ten units beyond the image, and the check reports a fixable issue. Increasing the extension to twenty units still produces one issue. The number of flags records how many problems were reported and carries no direct measure of their size.
+
+Beyond ranges from 0 to 20. Fixable ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compute the excess as the positive part of the end coordinate minus the image width. Compare the indicator for a positive excess with the presence of a reported issue. Coordinates here describe continuous rectangle boundaries. The last zero-based sample index and the outside edge of its cell are different positions.
+
+## Try a change
+
+Move the lower edge beyond the image as well and compare the reported issues. Draw a second region that crosses the same boundary. Determine whether each output row describes one annotation or one type of problem. Preserve the original geometry before deciding which changes to accept.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-check-geometry/comparison.png" alt="Beyond, Issues, Fixable by End. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Beyond, Issues, Fixable by End"><thead><tr><th scope="col">End</th><th scope="col">Beyond</th><th scope="col">Issues</th><th scope="col">Fixable</th></tr></thead><tbody>
+<tr><th scope="row">108</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">118</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">128</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">138</th><td>10</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">148</th><td>20</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-check-geometry/example.R" download="hyperannotatr-at-check-geometry-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-check-geometry/observations.csv" download="hyperannotatr-at-check-geometry-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-check-geometry/comparison.csv" download="hyperannotatr-at-check-geometry-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-check-geometry/comparison.png" download="hyperannotatr-at-check-geometry-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4224)
+img <- hyperannotatR::at_example_image("cube")
+dat <- data.frame(End = c(108, 118, 128, 138, 148))
+tab <- purrr::map_dfr(dat$End, function(edge) {
+  region <- hyperannotatR::at_roi_rect(80, 80, edge, 108, label = "Tile")
+  layer <- hyperannotatR::at_layer_add(hyperannotatR::at_layer("tiles", labels = "Tile"), region)
+  p <- hyperannotatR::at_project(img, layer)
+  z <- hyperannotatR::at_check_geometry(p)
+  data.frame(End = edge, Beyond = max(0, edge - img$dims[2]),
+             Issues = nrow(z), Fixable = sum(z$fixable))
+})
+stopifnot(all((tab$Issues > 0) == (tab$Beyond > 0)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check that a second geometry repair leaves area unchanged](hyperannotatr-at-fix-geometry.qmd)
+- [Resolve a pair of masks with missing cells](hyperannotatr-at-resolve-masks.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

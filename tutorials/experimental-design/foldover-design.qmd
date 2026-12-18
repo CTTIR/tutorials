@@ -1,0 +1,124 @@
+---
+title: "Resolving aliases with a factorial foldover"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can four extra runs distinguish a main effect from an interaction that produced the same column in the first design?"
+categories:
+  - Experimental Design
+  - FrF2
+  - stats
+---
+
+## Can four extra runs distinguish a main effect from an interaction that produced the same column in the first design?
+
+Construct a four-run fraction for three two-level factors. Code the low setting as minus one and the high setting as plus one. In the chosen fraction the product of the first two columns is exactly the third column. The response could change with the third factor, with the interaction, or with a combination of the two.
+
+## Building the comparison
+
+Inspect the rank of the model matrix containing the intercept, the three main effects and the interaction. It has only four independent columns. No choice of regression algorithm can recover five separate coefficients from this information. Additional repeats at the very same settings would help estimate noise while leaving this dependence intact.
+
+A full foldover reverses all factor signs. The product of two reversed signs retains its value, while the third factor changes sign. Combining the two fractions therefore supplies the previously missing contrast. The script uses FrF2 to construct the design, converts the factor labels to numeric settings and asks base R to check rank after each additional run.
+
+## Reading the results
+
+In the first four runs the correlation between the two aliased columns is one. Across all eight it falls to zero. The fitted coefficients recover one for the third main effect and two for the interaction in this deliberately noiseless example. The intermediate rows illustrate that rank can be restored before the completed design achieves orthogonality.
+
+A single added row is sufficient to raise the rank to five here. At that stage the correlation of the previously identical columns is still two thirds. Estimability and precision are separate properties.
+
+## A further experiment
+
+Try reversing just one column and identify the resulting alias relations. Record whether the additional runs must be performed on another day. A stage effect may then require its own term and a fresh check of the design matrix. Before collecting data decide which interactions matter, how to randomise runs within practical limits and where replicated settings will supply an estimate of error.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Resolving aliases with a factorial foldover">
+<h3>Resolving aliases with a factorial foldover</h3>
+<img class="example-static" loading="lazy" src="../../examples/foldover-design/comparison.png" alt="Rank, Correlation by Runs. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rank, Correlation by Runs"><thead><tr><th scope="col">Runs</th><th scope="col">Rank</th><th scope="col">Correlation</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>4</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>0.6666667</td></tr>
+<tr><th scope="row">6</th><td>5</td><td>0.3333333</td></tr>
+<tr><th scope="row">7</th><td>5</td><td>0.1666667</td></tr>
+<tr><th scope="row">8</th><td>5</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/foldover-design/example.R" download="foldover-design-example.R" class="no-external-icon">R script</a><a href="../../examples/foldover-design/observations.csv" download="foldover-design-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/foldover-design/comparison.csv" download="foldover-design-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/foldover-design/comparison.png" download="foldover-design-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(849)
+base <- FrF2::FrF2(nruns=4,nfactors=3,randomize=FALSE,
+                  factor.names=c("A","B","C"))
+both <- FrF2::fold.design(base)
+dat <- as.data.frame(lapply(as.data.frame(both)[,c("A","B","C")],
+                             function(z) as.numeric(as.character(z))))
+dat$stage <- rep(c("First","Fold"),each=4)
+dat$AB <- dat$A*dat$B
+dat$y <- 5+dat$C+2*dat$AB
+rank_at <- function(n) {
+ x <- dat[seq_len(n),]
+ mm <- model.matrix(~A+B+C+A:B,x)
+ data.frame(Runs=n,Rank=qr(mm)$rank,Correlation=cor(x$C,x$AB))
+}
+tab <- do.call(rbind,lapply(4:8,rank_at))
+print(coef(lm(y~A+B+C+A:B,dat)))
+stopifnot(tab$Rank[1]==4,tab$Rank[5]==5)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Fractional Factorial Designs](fractional-factorial-design.qmd)
+- [Pure error and lack of fit in a replicated design](lack-of-fit.qmd)
+- [FrF2 package documentation](https://cran.r-project.org/package=FrF2)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

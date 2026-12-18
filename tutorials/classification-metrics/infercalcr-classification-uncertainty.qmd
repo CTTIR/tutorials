@@ -1,0 +1,126 @@
+---
+title: "Comparing Wilson intervals at several confidence levels"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much wider does a proportion interval become as its confidence level increases?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - DescTools
+  - purrr
+---
+
+## The question
+
+How much wider does a proportion interval become as its confidence level increases?
+
+Keep the same 160 binary outcomes throughout. Their observed event fraction provides the centre of interest. The uncertainty settings are changed before evaluating the specification, then the interval table is filtered to the prevalence row and Wilson method. The score cutoff remains fixed because the observed event fraction is independent of it.
+
+## Setting up the calculation
+
+The infercalcR function `classification_uncertainty()` supplies the starting point. The DescTools check uses the number of events and the total directly. Both endpoints should agree when the confidence level and interval construction agree. The width grows from roughly 0.101 at eighty percent to 0.199 at ninety-nine percent. These are intervals computed from a single sample at several nominal levels.
+
+The data frame holds one simulated event label and a probability score for every observation. The seed fixes both the covariate and the random outcome. Rebuilding the table with a new seed is a way to study sampling variation. The rows in the displayed comparison reuse the same observations. Differences between those rows arise from changes in the analysis settings. Summing the sample sizes across rows would count the same evidence repeatedly.
+
+## What the table shows
+
+Across the 6 displayed settings, Lower ranges from 0.40624 to 0.45579. Inspect the row for Level 0.8 in the results table. Its values are Lower 0.45579, Upper 0.55658, Width 0.10079. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+An exact binomial interval is a useful alternative for small counts. Changing both the method and confidence level at once makes width differences harder to explain. For clustered observations, first establish whether the independent binomial sampling assumption is appropriate before presenting either interval.
+
+## A check to try
+
+Compare the interval obtained by counting the events with an interval for sensitivity in the same table. Sensitivity uses only the event records as its denominator. Even at identical confidence levels the widths can differ considerably. A reader needs the event count as well as the total to understand the difference.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore classification_uncertainty with infercalcR">
+<h3>Explore classification_uncertainty with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-classification-uncertainty/comparison.png" alt="Lower, Upper, Width by Level. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lower, Upper, Width by Level"><thead><tr><th scope="col">Level</th><th scope="col">Lower</th><th scope="col">Upper</th><th scope="col">Width</th></tr></thead><tbody>
+<tr><th scope="row">0.8</th><td>0.4557906</td><td>0.5565824</td><td>0.1007917</td></tr>
+<tr><th scope="row">0.85</th><td>0.4496369</td><td>0.5627033</td><td>0.1130663</td></tr>
+<tr><th scope="row">0.9</th><td>0.4416753</td><td>0.5706168</td><td>0.1289415</td></tr>
+<tr><th scope="row">0.95</th><td>0.4295486</td><td>0.5826584</td><td>0.1531098</td></tr>
+<tr><th scope="row">0.975</th><td>0.4188262</td><td>0.5932933</td><td>0.1744671</td></tr>
+<tr><th scope="row">0.99</th><td>0.4062377</td><td>0.6057646</td><td>0.1995269</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-classification-uncertainty/example.R" download="infercalcr-classification-uncertainty-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-classification-uncertainty/observations.csv" download="infercalcr-classification-uncertainty-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-classification-uncertainty/comparison.csv" download="infercalcr-classification-uncertainty-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-classification-uncertainty/comparison.png" download="infercalcr-classification-uncertainty-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+x <- rnorm(160)
+dat <- data.frame(y = rbinom(160,1,plogis(x)), a = plogis(x), b = plogis(x+rnorm(160)))
+dat <- data.frame(y = dat$y, a = dat$a)
+tab <- purrr::map_dfr(c(.8,.85,.9,.95,.975,.99), function(conf) {
+  uncertainty <- classification_uncertainty(level = conf)
+  s <- classification_spec(dat, truth = "y", positive_label = 1, scores = "a",
+                           cutoff = .5, uncertainty = uncertainty)
+  ci <- classification_table(evaluate_cutoff(s), "intervals")
+  row <- ci[ci$metric_id == "prevalence" & ci$method == "wilson", ]
+  check <- DescTools::BinomCI(sum(dat$y), nrow(dat), conf.level = conf, method = "wilson")
+  stopifnot(abs(row$lower - check[1,2]) < 1e-8, abs(row$upper - check[1,3]) < 1e-8)
+  data.frame(Level = conf, Lower = row$lower, Upper = row$upper, Width = row$upper-row$lower)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Selecting named rows from a classification result](infercalcr-classification-table.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [DescTools package documentation](https://cran.r-project.org/package=DescTools)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

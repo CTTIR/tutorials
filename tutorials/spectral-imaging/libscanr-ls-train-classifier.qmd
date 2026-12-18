@@ -1,0 +1,137 @@
+---
+title: "Study changes in out-of-bag agreement as a forest grows · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How stable is out-of-bag agreement as we add trees?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - purrr
+---
+
+## How stable is out-of-bag agreement as we add trees?
+
+Generate a small classification problem in which class membership influences peak location. Train forests of increasing size. For each training observation, aggregate predictions from trees whose resampled training sets omitted that observation. The resulting probabilities describe an internal comparison that uses different trees for different observations.
+
+## Set up the calculation
+
+The calculation uses libscanR with purrr. Start with the supplied R script in an empty working directory. Find the call to ls_train_classifier and inspect the object passed to it before running the remaining lines. The input file contains 60 records. The results table has 4 rows, identified by the Trees column.
+
+The synthetic spectra use three overlapping groups with a known construction. Keep the sample identifier, class and ordered wavelength columns together in the input table. Distinguish the information available to an individual tree, a validation fold and the final fitted classifier. Each evaluation scheme leaves out different observations and can produce a different estimate of agreement.
+
+## Read the comparison
+
+Accuracy moves from about 0.77 at sixty trees to 0.80 at four hundred trees. The intermediate values fluctuate. The mean largest predicted share stays near 0.76. A larger forest can reduce variability in the ensemble calculation without resolving overlap between classes or improving probability calibration.
+
+Accuracy ranges from 0.76667 to 0.8. LargestShare ranges from 0.75397 to 0.76068. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check that each probability vector sums to one. Convert the largest entry in each row to its column label and compare that label with the original group. Use the same first-maximum tie rule in both calculations. A different convention can change agreement even with identical probability matrices.
+
+## Try a change
+
+Repeat each tree count over several seeds. Plot the distribution of accuracy at each size and compare the size of the fluctuations with a one-observation change in accuracy. Then inspect whether the same spectra are repeatedly misclassified across fits.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-train-classifier/comparison.png" alt="Accuracy, Direct, LargestShare by Trees. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Accuracy, Direct, LargestShare by Trees"><thead><tr><th scope="col">Trees</th><th scope="col">Accuracy</th><th scope="col">Direct</th><th scope="col">LargestShare</th></tr></thead><tbody>
+<tr><th scope="row">60</th><td>0.7666667</td><td>0.7666667</td><td>0.7583144</td></tr>
+<tr><th scope="row">100</th><td>0.7833333</td><td>0.7833333</td><td>0.7539677</td></tr>
+<tr><th scope="row">200</th><td>0.7666667</td><td>0.7666667</td><td>0.7606761</td></tr>
+<tr><th scope="row">400</th><td>0.8</td><td>0.8</td><td>0.7600375</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-train-classifier/example.R" download="libscanr-ls-train-classifier-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-train-classifier/observations.csv" download="libscanr-ls-train-classifier-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-train-classifier/comparison.csv" download="libscanr-ls-train-classifier-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-train-classifier/comparison.png" download="libscanr-ls-train-classifier-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4454)
+nm <- seq(400, 440, by = 1)
+group <- rep(LETTERS[1:3], each = 20)
+id <- sprintf("S%02d", 1:60)
+signals <- t(vapply(seq_along(id), function(i) {
+  centre <- 407 + 6 * match(group[i], LETTERS) + rnorm(1, sd = 3)
+  dnorm(nm, centre, 5) + runif(length(nm), 0, 0.035)
+}, numeric(length(nm))))
+dat <- data.frame(id, group, signals)
+names(dat)[-(1:2)] <- paste0("nm", nm)
+build <- function(i) {
+  spectra <- lapply(i, function(j) libscanR::ls_spectrum(nm, signals[j, ],
+                    metadata = list(sample_id = id[j])))
+  libscanR::ls_dataset(spectra, sample_info = data.frame(sample_id = id[i], label = group[i]))
+}
+ds <- build(seq_along(id))
+tab <- purrr::map_dfr(c(60L, 100L, 200L, 400L), function(b) {
+  set.seed(553)
+  fit <- libscanR::ls_train_classifier(ds, "label", method = "rf",
+                                       num.trees = b, num.threads = 1L)
+  p <- fit$model$predictions
+  stopifnot(max(abs(rowSums(p) - 1)) < 1e-8)
+  labels <- colnames(p)[max.col(p, ties.method = "first")]
+  data.frame(Trees = b, Accuracy = fit$accuracy, Direct = mean(labels == group),
+             LargestShare = mean(apply(p, 1, max)))
+})
+stopifnot(all(abs(tab$Accuracy - tab$Direct) < 1e-9))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Classify spectra on an independent subset](libscanr-ls-classify.qmd)
+- [Compare fitted and cross-validated spectral classifications](libscanr-ls-plsda.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,0 +1,119 @@
+---
+title: "Summarising a surface point cloud by axis · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which part of an object determines its reported extent?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - purrr
+---
+
+## Which part of an object determines its reported extent?
+
+Extract the surface coordinates of one labelled object. For each axis calculate the mean coordinate, the distance from minimum to maximum and the interval between the fifth and ninety-fifth percentiles. The central interval deliberately drops the extreme tails of the sampled surface.
+
+## Inspect the comparison
+
+Use `fracimagR::fragment_points()` to follow the example. Central90 ranges from 86 to 138. The first rows attaining those limits have Axis values x and z, respectively.
+
+Open **Explore relationships** and select Centre vertically. Switch the horizontal choice between row number and Central90. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+A single protruding point can lengthen the full range with little effect on the central interval. A surface-weighted mean can differ from the centre of all occupied voxels, especially for concave objects. Repeat with interior points included and compare centres. Translate every coordinate by a fixed vector as a check. Only the location summaries should follow that translation.
+
+## A spatial reference for labelled objects
+
+Keep separate identifiers for connected objects even when they share a surface. Verify that label values are integers and that corresponding points are expressed in the same physical coordinate system. A change of image spacing alters physical distances even when the array indices stay fixed. For a simple independent check, apply a common translation to all objects. Relative distances and angles should survive that change of origin.
+
+## Reproduce the result in R
+
+The accompanying extract contains 6,901 rows with the following fields in file order — `x`, `y`, `z`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore fragment_points() with fracimagR">
+<h3>Explore fragment_points() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-fragment-points/comparison.png" alt="Centre, Range, Central90 by Axis. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Centre, Range, Central90 by Axis"><thead><tr><th scope="col">Axis</th><th scope="col">Centre</th><th scope="col">Range</th><th scope="col">Central90</th></tr></thead><tbody>
+<tr><th scope="row">x</th><td>84.67396</td><td>106</td><td>86</td></tr>
+<tr><th scope="row">y</th><td>-27.35734</td><td>132</td><td>108</td></tr>
+<tr><th scope="row">z</th><td>41.03159</td><td>150</td><td>138</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-fragment-points/example.R" download="fracimagr-fragment-points-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-fragment-points/observations.csv" download="fracimagr-fragment-points-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-fragment-points/comparison.csv" download="fracimagr-fragment-points-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-fragment-points/comparison.png" download="fracimagr-fragment-points-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+mask <- frx_example("pelvis_apc", "mask")
+dat <- as.data.frame(fragment_points(mask, labels = 21))
+tab <- purrr::map_dfr(c("x","y","z"), function(axis) {
+  v <- dat[[axis]]
+  data.frame(Axis = axis, Centre = mean(v), Range = diff(range(v)),
+             Central90 = diff(stats::quantile(v, c(.05, .95))))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure the largest fraction of full extent discarded by taking the central ninety percent along an axis. The result is a length fraction, not a point fraction.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(1-x$Central90/x$Range)
+```
+
+The result from the supplied file is **0.1886792**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Point budgets in rigid surface registration](../dicom-imaging/fracimagr-fragment-displacement.qmd)
+- [Reflecting coordinates across a moving plane](../dicom-imaging/fracimagr-mirror-contralateral.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)

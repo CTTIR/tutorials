@@ -1,0 +1,120 @@
+---
+title: "Comparing four allocation ratios for a mean difference"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many additional observations does unequal allocation require?"
+categories:
+  - Sample Size & Power
+  - inferguidR
+  - dplyr
+---
+
+## The question
+
+How many additional observations does unequal allocation require?
+
+Hold the standardised mean difference at 0.5, the two-sided level at 0.05 and the power target at 0.8. Change only the ratio of the second group size to the first. The comparison interface collects the solutions into one table, keeping the design names and achieved power together.
+
+## Setting up the calculation
+
+The inferguidR function `compare_designs()` supplies the starting point. The equal allocation requires 128 observations. Ratios of 1.5, two and three raise the totals to 134, 144 and 170. The difference is explained by the variance of a difference of independent means, which depends on the sum of the reciprocal group sizes when the variances agree.
+
+A two-sided calculation allocates the nominal error probability to both tails. Hold that choice fixed when moving from a prospective design to the final analysis. Specify whether the reported size counts observations in one group or in both. The distinction becomes important when comparing a solved total with a function that expects a per-group argument. A paired design uses a different unit again, with each complete pair contributing one difference.
+
+## What the table shows
+
+Across the 4 displayed settings, Total ranges from 128 to 170. Inspect the row for Design triple in the results table. Its values are Total 170, Power 0.80447, Extra 42. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+The dplyr ordering gives a simple ranking by total enrolment. A cost ranking can differ. Assign separate per-unit costs to the two groups and use the actual integer group sizes returned in each solution. If unequal variances are expected, update the model before drawing conclusions about the most efficient ratio.
+
+## A check to try
+
+For a simple cost exercise, the equal design uses sixty-four observations in each group. At a ratio of two the allocation is forty-eight and ninety-six. Assign a cost of three units to the first group and one to the second. The equal design then costs 256 units, while the larger unequal design costs 240.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore compare_designs with inferguidR">
+<h3>Explore compare_designs with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-compare-designs/comparison.png" alt="Total, Power, Extra by Design. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Total, Power, Extra by Design"><thead><tr><th scope="col">Design</th><th scope="col">Total</th><th scope="col">Power</th><th scope="col">Extra</th></tr></thead><tbody>
+<tr><th scope="row">equal</th><td>128</td><td>0.8014596</td><td>0</td></tr>
+<tr><th scope="row">moderate</th><td>134</td><td>0.8046333</td><td>6</td></tr>
+<tr><th scope="row">double</th><td>144</td><td>0.8021395</td><td>16</td></tr>
+<tr><th scope="row">triple</th><td>170</td><td>0.8044668</td><td>42</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-compare-designs/example.R" download="inferguidr-compare-designs-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-compare-designs/observations.csv" download="inferguidr-compare-designs-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/inferguidr-compare-designs/comparison.csv" download="inferguidr-compare-designs-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-compare-designs/comparison.png" download="inferguidr-compare-designs-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+sp <- analysis_spec("t_means_two_independent","a_priori",
+                    inputs=list(d=.5,alpha=.05,power=.8,allocation_ratio=1),
+                    options=list(tails="two"))
+z <- compare_designs(equal=sp, moderate=update(sp,inputs=list(allocation_ratio=1.5)),
+                     double=update(sp,inputs=list(allocation_ratio=2)),
+                     triple=update(sp,inputs=list(allocation_ratio=3)))
+dat <- data.frame(Design=z$design,Ratio=c(1,1.5,2,3))
+tab <- data.frame(Design=z$design,Total=z$n_total,Power=z$achieved_power,
+                  Extra=z$n_total-z$n_total[1])
+print(dplyr::arrange(tab,Total))
+stopifnot(all(tab$Power >= .8-1e-8))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [From two standard deviations to a planning effect](inferguidr-effect-size.qmd)
+- [inferguidR source and examples](https://github.com/CTTIR/inferguidR)
+- [dplyr package documentation](https://cran.r-project.org/package=dplyr)

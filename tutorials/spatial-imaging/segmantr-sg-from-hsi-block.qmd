@@ -1,0 +1,136 @@
+---
+title: "Preserve frame and channel identity in a spectral image · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do you know that a converted image keeps the right frame and bands?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## How do you know that a converted image keeps the right frame and bands?
+
+A four-dimensional array stores row, column, band and time in that order. The constructed scene has a small stationary patch and a moving disc. The disc has a different intensity in the two bands. The stationary patch has the same value in both. This provides a way to check both the conversion and the coordinate convention using a single small array.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_from_hsi_block and inspect the object passed to it before running the remaining lines. The input file contains 720 records. The results table has 2 rows, identified by the Time column.
+
+Keep an explicit distinction between a location in the original file and its position in a subset. The script reconstructs the image array or reads the example supplied with the package. The CSV records the simulated values or a compact table derived from those observations. Review the requested region and the order of the returned dimensions before comparing a single number across two frames or two reads.
+
+## Read the comparison
+
+The maximum of the first band is 0.5 because the fixed patch is brighter than the disc there. The second maximum is 0.7. Subtracting the first band from the second removes the stationary patch. The horizontal centre of the remaining signal moves from column six to seven. Reading the same frame twice would preserve the maxima while losing the motion.
+
+FirstBand remains at 0.5. CentreX ranges from 6 to 7. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the full pixel array against its source slice before calculating a centre. The column index in this example is local to the array. To report a position in another image frame, apply the recorded coordinate transform and origin in the appropriate order.
+
+## Try a change
+
+Move the stationary patch or increase its value by the same amount in both bands. Inspect the new maxima and the position estimated from the difference. Then give both bands the same intensity everywhere. The denominator becomes zero, requiring an explicit rule for an uninformative frame.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-from-hsi-block/comparison.png" alt="FirstBand, SecondBand, CentreX by Time. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="FirstBand, SecondBand, CentreX by Time"><thead><tr><th scope="col">Time</th><th scope="col">FirstBand</th><th scope="col">SecondBand</th><th scope="col">CentreX</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.5</td><td>0.7</td><td>6</td></tr>
+<tr><th scope="row">2</th><td>0.5</td><td>0.7</td><td>7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-from-hsi-block/example.R" download="segmantr-sg-from-hsi-block-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-from-hsi-block/observations.csv" download="segmantr-sg-from-hsi-block-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-from-hsi-block/comparison.csv" download="segmantr-sg-from-hsi-block-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-from-hsi-block/comparison.png" download="segmantr-sg-from-hsi-block-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4674)
+d <- c(12L, 15L, 2L, 2L)
+g <- expand.grid(y = 1:12, x = 1:15, band = 1:2, when = 1:2)
+g$signal <- with(g, .1 + .3 * band * ((x - 5 - when)^2 + (y - 6)^2 <= 6) + .4 * (y < 3 & x < 3))
+dat <- g
+block <- list(values = array(g$signal, d), valid = array(TRUE, d),
+              spatial = array(TRUE, d[c(1, 2, 4)]), band_valid = matrix(TRUE, 2, 2),
+              quality = array(NA_integer_, d[c(1, 2, 4)]),
+              frames = data.frame(frame_id = c("A", "B"), slot = 1:2,
+                sequence_id = "s", acquisition_id = "a", time = c(0, 2),
+                capture_tick = c("5000", "7000"), clock_id = "A", segment = 1L,
+                timing_quality = "ordered"),
+              bands = data.frame(native_index = c(18, 41), wavelength = c(540, 670)),
+              geometry = list(origin = c(3, 5), transform = diag(3)),
+              quantity = list(domain = "reflectance", unit = "fraction", gain = 1,
+                              offset = 0, applied = TRUE),
+              provenance = list(source_sha256 = strrep("a", 64), interpretation = "v1",
+                                product = "stored"))
+tab <- purrr::map_dfr(1:2, function(i) {
+  image <- segmantR::sg_from_hsi_block(block, i)
+  stopifnot(all(image$pixels == block$values[,,,i]))
+  a <- image$pixels[,,1]
+  b <- image$pixels[,,2]
+  j <- col(a)
+  data.frame(Time = i, FirstBand = max(a), SecondBand = max(b),
+             CentreX = sum(j * (b - a)) / sum(b - a))
+})
+stopifnot(all.equal(tab$CentreX, c(6, 7)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check band order in a partial image read](../spectral-imaging/tivis-r-tivis-read-window.qmd)
+- [Audit motion estimates before sampling an image track](../spectral-imaging/hypervideor-hv-track.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

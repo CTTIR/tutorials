@@ -1,0 +1,125 @@
+---
+title: "Locate missing measurements within a series · thoraximagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do two channels have missing observations at the same positions?"
+categories:
+  - DICOM Imaging
+  - thoraximagR
+  - tidyr
+---
+
+## Do two channels have missing observations at the same positions?
+
+Create eight frame positions with a pair of simultaneous measurements. Remove three values from each channel, including one shared frame. A summary by column reports equal missing counts. Reshaping the measurements into a long table lets us count missing values at each position and locate overlapping gaps.
+
+## Set up the calculation
+
+The calculation uses thoraximagR with tidyr. Start with the supplied R script in an empty working directory. Find the call to integrity_summary and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 8 rows, identified by the Frame column.
+
+An image directory and a measurement table offer complementary inventories. One records files and header identifiers. The other should state which combinations of series, positions and measurements were expected. Retain the expected layout as a separate object so that extra rows, missing rows and empty measurements can be counted against the same reference.
+
+## Read the comparison
+
+At frame three both measurements are absent. Frames two and four each lack one measurement, on opposite sides. A comparison requiring paired observations therefore loses more frames than an analysis requiring only one channel. Equal marginal counts do not guarantee that the channels cover the same positions.
+
+LeftGap ranges from 0 to 1. Missing ranges from 0 to 2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Build an indicator for each empty cell before reshaping. The sum of those indicators at a frame must equal the corresponding grouped total in the long table. Keep missing entries during the pivot. Dropping them at that point would remove precisely the observations being counted.
+
+## Try a change
+
+Shift the missing positions in the second channel so that all three coincide with the first. Compare the number of complete pairs before and after the shift. Both column totals will be identical across the two runs even though the number of usable pairs changes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/thoraximagr-integrity-summary/comparison.png" alt="LeftGap, RightGap, Missing by Frame. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="LeftGap, RightGap, Missing by Frame"><thead><tr><th scope="col">Frame</th><th scope="col">LeftGap</th><th scope="col">RightGap</th><th scope="col">Missing</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>1</td><td>2</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">8</th><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/thoraximagr-integrity-summary/example.R" download="thoraximagr-integrity-summary-example.R" class="no-external-icon">R script</a><a href="../../examples/thoraximagr-integrity-summary/observations.csv" download="thoraximagr-integrity-summary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/thoraximagr-integrity-summary/comparison.csv" download="thoraximagr-integrity-summary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/thoraximagr-integrity-summary/comparison.png" download="thoraximagr-integrity-summary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4765)
+dat <- data.frame(Frame = 1:8, Left = seq(5, 12), Right = seq(9, 16))
+dat$Left[c(3, 4, 6)] <- NA
+dat$Right[c(2, 3, 7)] <- NA
+x <- thoraximagR::integrity_summary(dat, id_cols = "Frame")
+long <- tidyr::pivot_longer(x, c("Left", "Right"), names_to = "Side")
+missing <- tapply(is.na(long$value), long$Frame, sum)
+tab <- data.frame(Frame = x$Frame, LeftGap = as.integer(is.na(x$Left)),
+                  RightGap = as.integer(is.na(x$Right)), Missing = as.vector(missing))
+stopifnot(all(tab$Missing == tab$LeftGap + tab$RightGap))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inventory files by image series before stacking slices](vascimagr-dicom-series-table.qmd)
+- [Detect duplicated image coordinates with composite keys](fracimagr-integrity-summary.qmd)
+- [Check completeness against the expected acquisition grid](vascimagr-integrity-summary.qmd)
+- [thoraximagR example and implementation](https://github.com/CTTIR/thoraximagR)
+- [tidyr documentation and references](https://cran.r-project.org/package=tidyr)

@@ -1,0 +1,135 @@
+---
+title: "Plan paired spectral observations by day · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many independent days are represented by a paired measurement plan?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - dplyr
+---
+
+## How many independent days are represented by a paired measurement plan?
+
+Create two response profiles centred at the same wavelength with different widths. Define one calibration target and a separate evaluation schedule with a control and a signal target on each day. The paired protocol expands the design into a sequence of measurements. Count the resulting rows by day before looking at any outcomes.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hs_paired_protocol and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 26 records. The results table has 6 rows, identified by the day column.
+
+The paired design and the response calculation use synthetic references. The demonstration identifiers keep the constructed objects consistent within an exercise. They provide no information about an instrument outside the example. Separate the response weights that define a band from the repeated observations that determine its variability. Keep the chosen margins with the design.
+
+## Read the comparison
+
+Each evaluation day contains four scheduled rows, two for each target. There are 24 evaluation rows across six days. Measurements within one day can share conditions. Treating every row as an independent day would make the experiment appear to contain more information about day-to-day variation than it does.
+
+Rows remains at 4. Signals remains at 2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent grouped calculation checks the number of unique days and the balance between control and signal records. It also distinguishes repeated rows from unique targets. Both response profiles and all identifiers are constructed inside the script. No instrument measurements enter the example.
+
+## Try a change
+
+Change the minimum number of required days while keeping the design fixed. Separately remove one control entry from one day. Determine whether the revised schedule still provides the planned balance. Record the expected number of complete target pairs before simulating measurement error.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-paired-protocol/comparison.png" alt="Rows, Targets, Controls, Signals by day. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rows, Targets, Controls, Signals by day"><thead><tr><th scope="col">day</th><th scope="col">Rows</th><th scope="col">Targets</th><th scope="col">Controls</th><th scope="col">Signals</th></tr></thead><tbody>
+<tr><th scope="row">d1</th><td>4</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">d2</th><td>4</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">d3</th><td>4</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">d4</th><td>4</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">d5</th><td>4</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">d6</th><td>4</td><td>2</td><td>2</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-paired-protocol/example.R" download="hyperspectr-hs-paired-protocol-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-paired-protocol/observations.csv" download="hyperspectr-hs-paired-protocol-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-paired-protocol/comparison.csv" download="hyperspectr-hs-paired-protocol-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-paired-protocol/comparison.png" download="hyperspectr-hs-paired-protocol-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4315)
+profile <- function(name, native, width) {
+  grid <- c(730, 741, 750, 770)
+  y <- cbind(train = rep(.4, 4), control = rep(.1, 4), signal = 1 - abs(grid - 750) / 20)
+  hyperspectR::hs_forward_response(grid, y, 750 + c(-width, 0, width), c(0, 1, 0),
+                                   750, native, name, "synthetic-panel", "synthetic")
+}
+a <- profile("scan", seq(500, 995, 5), 20)
+b <- profile("xmr", seq(430, 910, 8), 10)
+design <- data.frame(day = c("fit", rep(paste0("d", 1:6), each = 2)),
+                     target = c("train", rep(c("control", "signal"), 6)),
+                     split = c("calibration", rep("validation", 12)),
+                     control = c(FALSE, rep(c(TRUE, FALSE), 6)))
+margin <- c(tivita = .03, cubert = .03, difference = .02)
+p <- hyperspectR::hs_paired_protocol(a, b, design, margin, margin / 10,
+                                    "calibration", "geometry", "illumination", min_days = 6L)
+dat <- p$schedule
+plan <- dplyr::filter(dat, split == "validation")
+tab <- dplyr::summarise(dplyr::group_by(plan, day), Rows = dplyr::n(),
+                          Targets = dplyr::n_distinct(target),
+                          Controls = sum(target == "control"),
+                          Signals = sum(target == "signal"))
+stopifnot(nrow(tab) == 6L, all(tab$Controls == tab$Signals))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Assess paired band differences with daily replication](hyperspectr-hs-paired-assess.qmd)
+- [Combine two calibrated bands with known response weights](hyperspectr-hs-response-apply.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

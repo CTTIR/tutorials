@@ -1,0 +1,119 @@
+---
+title: "A cross-sectional area ratio with two reference slices · scimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Should a central area be divided by the average reference area or should two ratios be averaged?"
+categories:
+  - DICOM Imaging
+  - scimagR
+  - matrixStats
+---
+
+## The question
+
+Should a central area be divided by the average reference area or should two ratios be averaged?
+
+A stack of images supplies three measurements in the same square units. Keep the central area fixed at 36 and the first reference at 40. Let the other reference range from 20 to 80. The exercise isolates the effect of disagreement between reference slices. Nothing in the central measurement changes as the slider moves.
+
+The compute_csa_ratio function uses the arithmetic mean of the two reference areas as its denominator. The matrixStats package provides an independent row-wise calculation. Pass only the two reference columns into rowMeans2 and divide the central measurement by the returned vector. Including the centre in that matrix would draw the denominator toward the numerator and attenuate the reported differences.
+
+When the second reference is 20, the average reference is 30. The central-to-reference ratio is therefore 1.2. Averaging the separate ratios instead gives the mean of 0.9 and 1.8, or 1.35. The smaller denominator receives greater influence under that alternative. At a second reference of 40 the two methods coincide at 0.9. This equality is a useful check on the column selection.
+
+## Reading the comparison
+
+With positive reference areas, the reciprocal of their arithmetic mean cannot exceed the mean of their reciprocals. Multiplying both by a positive central measurement preserves the ordering. The comparison plot shows that the gap persists on either side of the equal-reference case. Its magnitude depends on relative disagreement between the references as well as on the overall scale.
+
+Before applying the ratio to another stack, check that pixel areas have been converted to the same units across slices. A common conversion factor cancels. Different in-plane resolutions require separate conversions. Record which slices supplied the reference and how unavailable measurements were handled. A sensitivity analysis can shift both reference positions together to study a change in the sampling rule while retaining the same central slice.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore scimagR with matrixStats">
+<h3>Explore scimagR with matrixStats</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimagr-compute-csa-ratio/comparison.png" alt="Ratio, Check, AverageOfRatios by Below. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Ratio, Check, AverageOfRatios by Below"><thead><tr><th scope="col">Below</th><th scope="col">Ratio</th><th scope="col">Check</th><th scope="col">AverageOfRatios</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>1.2</td><td>1.2</td><td>1.35</td></tr>
+<tr><th scope="row">25</th><td>1.107692</td><td>1.107692</td><td>1.17</td></tr>
+<tr><th scope="row">30</th><td>1.028571</td><td>1.028571</td><td>1.05</td></tr>
+<tr><th scope="row">35</th><td>0.96</td><td>0.96</td><td>0.9642857</td></tr>
+<tr><th scope="row">40</th><td>0.9</td><td>0.9</td><td>0.9</td></tr>
+<tr><th scope="row">45</th><td>0.8470588</td><td>0.8470588</td><td>0.85</td></tr>
+<tr><th scope="row">50</th><td>0.8</td><td>0.8</td><td>0.81</td></tr>
+<tr><th scope="row">55</th><td>0.7578947</td><td>0.7578947</td><td>0.7772727</td></tr>
+<tr><th scope="row">60</th><td>0.72</td><td>0.72</td><td>0.75</td></tr>
+<tr><th scope="row">65</th><td>0.6857143</td><td>0.6857143</td><td>0.7269231</td></tr>
+<tr><th scope="row">70</th><td>0.6545455</td><td>0.6545455</td><td>0.7071429</td></tr>
+<tr><th scope="row">75</th><td>0.626087</td><td>0.626087</td><td>0.69</td></tr>
+<tr><th scope="row">80</th><td>0.6</td><td>0.6</td><td>0.675</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimagr-compute-csa-ratio/example.R" download="scimagr-compute-csa-ratio-example.R" class="no-external-icon">R script</a><a href="../../examples/scimagr-compute-csa-ratio/observations.csv" download="scimagr-compute-csa-ratio-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/scimagr-compute-csa-ratio/comparison.csv" download="scimagr-compute-csa-ratio-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimagr-compute-csa-ratio/comparison.png" download="scimagr-compute-csa-ratio-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimagR)
+set.seed(2026)
+dat <- data.frame(centre = 36, above = 40, below = seq(20,80,5))
+ref <- matrixStats::rowMeans2(as.matrix(dat[, c("above","below")]))
+tab <- data.frame(Below = dat$below,
+  Ratio = compute_csa_ratio(dat$centre, dat$above, dat$below),
+  Check = dat$centre/ref,
+  AverageOfRatios = (dat$centre/dat$above + dat$centre/dat$below)/2)
+stopifnot(max(abs(tab$Ratio - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [What changes as a circular image region expands?](sonographr-roi-metrics.qmd)
+- [scimagR example and implementation](https://github.com/CTTIR/scimagR)
+- [matrixStats package and references](https://cran.r-project.org/package=matrixStats)

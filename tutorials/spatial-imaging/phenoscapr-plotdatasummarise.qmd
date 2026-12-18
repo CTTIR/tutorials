@@ -1,0 +1,121 @@
+---
+title: "Cross-check group means before drawing a figure · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which observations enter a group mean used for plotting?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - dplyr
+---
+
+## Which observations enter a group mean used for plotting?
+
+Simulate four groups of increasing size and remove three measurements from one response column. Request the means for two responses in long form, then independently calculate the mean and available count for the second response. This exposes differences between dropping rows for a single variable and requiring complete observations across all plotted variables.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to PlotDataSummarise and inspect the object passed to it before running the remaining lines. The input file contains 30 records. The results table has 4 rows, identified by the g column.
+
+Keep the table of individual measurements separate from the table used to draw the final figure. Derive counts and denominators before reducing the data to a mean, a fraction or a ribbon. A reverse pivot can test a reshape that preserves individual values. Once a group has been reduced to summary statistics, that information cannot in general be reconstructed from the displayed points.
+
+## Read the comparison
+
+Group A contributes only two observations to the second mean. Group D contributes twelve. The plotted means would receive the same marker size in a default point plot, despite their different denominators. Displaying the available counts beside the points helps the reader interpret uneven support.
+
+Available ranges from 2 to 12. Extracted ranges from 0.47027 to 0.79116. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Filter the long summary to the intended response before joining on group labels. Compare its mean with the independent grouped calculation after removing missing values in that response alone. A reliable plot should be traceable to a table with these denominators and group identifiers.
+
+## Try a change
+
+Set every second-response value in group A to missing. Decide whether the figure should retain an empty group, show a gap or display an explicit message. Avoid replacing a missing mean by zero. A zero measurement would convey a different result from an unavailable estimate.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdatasummarise/comparison.png" alt="Available, Average, Extracted by g. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Available, Average, Extracted by g"><thead><tr><th scope="col">g</th><th scope="col">Available</th><th scope="col">Average</th><th scope="col">Extracted</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>2</td><td>0.7911624</td><td>0.7911624</td></tr>
+<tr><th scope="row">B</th><td>5</td><td>0.554526</td><td>0.554526</td></tr>
+<tr><th scope="row">C</th><td>8</td><td>0.6442679</td><td>0.6442679</td></tr>
+<tr><th scope="row">D</th><td>12</td><td>0.4702743</td><td>0.4702743</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdatasummarise/example.R" download="phenoscapr-plotdatasummarise-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdatasummarise/observations.csv" download="phenoscapr-plotdatasummarise-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-plotdatasummarise/comparison.csv" download="phenoscapr-plotdatasummarise-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdatasummarise/comparison.png" download="phenoscapr-plotdatasummarise-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4505)
+dat <- data.frame(g = rep(LETTERS[1:4], 1:4 * 3), x = rnorm(30), y = runif(30))
+dat$y[c(2, 6, 13)] <- NA
+z <- phenoscapR::PlotDataSummarise(dat, c("x", "y"), "mean", by = "g",
+                                   long = TRUE, sort = TRUE, na_rm = TRUE)
+direct <- dplyr::summarise(dplyr::group_by(dat, g),
+                            Available = sum(!is.na(y)), Average = mean(y, na.rm = TRUE))
+sub <- z[z$name == "y", ]
+tab <- data.frame(direct, Extracted = sub$value[match(direct$g, sub$g)])
+stopifnot(max(abs(tab$Average - tab$Extracted)) < 1e-10)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify that reshaping preserves paired measurements](phenoscapr-plotdatalonger.qmd)
+- [Build a quantile ribbon from repeated traces](phenoscapr-plotquantilecurves.qmd)
+- [Track unknown indicators within spatial bins](phenoscapr-summarizefixedgrid.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

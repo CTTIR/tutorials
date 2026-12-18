@@ -1,0 +1,126 @@
+---
+title: "What an affine stretch does to an annotation · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can an object stretch without gaining area?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - sf
+---
+
+## How can an object stretch without gaining area?
+
+Multiply all horizontal coordinates by a factor k and divide all vertical coordinates by the same positive factor. The corresponding diagonal transformation has determinant one. This preserves area even though lengths, angles and the shape of the bounding rectangle can change.
+
+## Set up the calculation
+
+The calculation uses segmantR with sf. Start with the supplied R script in an empty working directory. Find the call to sg_roi_from_sf and inspect the object passed to it before running the remaining lines. The example uses plain Cartesian coordinates. Keep the coordinate columns in their original order when importing the CSV. The input file contains 6 records. The results table has 9 rows, identified by the Stretch column.
+
+Polygon coordinates are ordered vertices. Keeping the same numbers while changing the order can introduce a crossing or change the enclosed region. Verify that every ring is closed, that the first coordinate is the intended horizontal direction and that the geometry lies within the intended plane. A spatial reference intended for longitude and latitude would alter distance and area calculations. This exercise uses a flat coordinate system measured in arbitrary image units.
+
+## Read the comparison
+
+The example polygon keeps an area of 42 throughout. Its horizontal extent increases from seven to twenty-one. The perimeter changes because an oblique segment has components in both directions. The area invariant is useful for detecting a mismatch between the transformation described on paper and the geometry actually imported.
+
+Area remains at 42. Perimeter ranges from 25.378 to 44.089. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The polygon library and annotation package can share components in their geometry calculations. A direct determinant argument supplies a check that is independent of those components. The coordinates here are planar and the object remains entirely inside the working plane. Clipping against a fixed image rectangle would invalidate the area argument.
+
+## Try a change
+
+Repeat the experiment with vertical coordinates left unchanged. Recover the scale factor from the area ratio and compare it with the ratio of horizontal extents. Then round all transformed coordinates to integers. Describe which deviation could be explained by that rounding alone.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-from-sf/comparison.png" alt="Area, Extent, Perimeter by Stretch. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Extent, Perimeter by Stretch"><thead><tr><th scope="col">Stretch</th><th scope="col">Area</th><th scope="col">Extent</th><th scope="col">Perimeter</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>42</td><td>7</td><td>25.37839</td></tr>
+<tr><th scope="row">1.25</th><td>42</td><td>8.75</td><td>25.61796</td></tr>
+<tr><th scope="row">1.5</th><td>42</td><td>10.5</td><td>27.07996</td></tr>
+<tr><th scope="row">1.75</th><td>42</td><td>12.25</td><td>29.24135</td></tr>
+<tr><th scope="row">2</th><td>42</td><td>14</td><td>31.82886</td></tr>
+<tr><th scope="row">2.25</th><td>42</td><td>15.75</td><td>34.68514</td></tr>
+<tr><th scope="row">2.5</th><td>42</td><td>17.5</td><td>37.71572</td></tr>
+<tr><th scope="row">2.75</th><td>42</td><td>19.25</td><td>40.8626</td></tr>
+<tr><th scope="row">3</th><td>42</td><td>21</td><td>44.08942</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-from-sf/example.R" download="segmantr-sg-roi-from-sf-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-from-sf/observations.csv" download="segmantr-sg-roi-from-sf-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-from-sf/comparison.csv" download="segmantr-sg-roi-from-sf-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-from-sf/comparison.png" download="segmantr-sg-roi-from-sf-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4689)
+dat <- data.frame(x=c(1,7,8,6,1,1),y=c(1,1,4,9,6,1))
+tab <- purrr::map_dfr(seq(1,3,.25),function(k) {
+  points <- cbind(dat$x*k,dat$y/k)
+  p <- sf::st_sfc(sf::st_polygon(list(points)))
+  region <- segmantR::sg_roi_from_sf(p,label="shape")
+  area <- segmantR::sg_roi_area(region)
+  check <- as.numeric(sf::st_area(p))
+  stopifnot(abs(area-check)<1e-8)
+  data.frame(Stretch=k,Area=area,Extent=diff(range(points[,1])),
+             Perimeter=as.numeric(sf::st_length(sf::st_boundary(p))))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Round-trip a polygon between sf and spectral annotations](../spectral-imaging/hyperannotatr-at-roi-from-sf.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [sf documentation and references](https://cran.r-project.org/package=sf)

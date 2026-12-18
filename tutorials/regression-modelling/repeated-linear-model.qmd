@@ -1,0 +1,139 @@
+---
+title: "Linear mixed model and GLS for repeated measures"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Repeated measurements are linked by the identity of the item."
+categories:
+  - Regression & Modelling
+  - infercalcR
+  - mixed
+  - mixed-models-intro
+---
+
+## The question
+
+Repeated measurements are linked by the identity of the item. A model for the mean at each occasion must also specify how measurements within an item vary together. Treating every row as an independent item usually makes a trajectory look more precise than the design permits.
+
+## Design and assumptions
+
+The measurements within a pair or trajectory belong together. If one item was measured three times in a day, treating those readings as independent items would change the reference distribution. Document the matching key, the order of the occasions and the policy for incomplete records.
+
+The example passes data, independent clusters, random intercept justified to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies group and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Inspect the observed counts per occasion and the number of distinct item keys. Compare a model with a shared random intercept to a model allowing a more flexible within-item covariance. The fixed effect comparison concerns average change. The covariance specification governs how much information each trajectory contributes.
+
+For an independent check, consult `nlme::gls`, `nlme::lme`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives a statistic of 47.815, a p-value of 5.5386e-07. At a prespecified five percent level the observed discrepancy crosses the rejection boundary. Estimate the size of the difference separately before deciding whether the result matters.
+
+N stays at 8 throughout the table. Mean ranges from 0.5 for before to 5.625 for after. SD ranges from 3.5832 for during to 3.8149 for after.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/repeated-linear-model/comparison.png" alt="N, Mean, SD by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="N, Mean, SD by Group"><thead><tr><th scope="col">Group</th><th scope="col">N</th><th scope="col">Mean</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">before</th><td>8</td><td>0.5</td><td>3.664502</td></tr>
+<tr><th scope="row">during</th><td>8</td><td>2.375</td><td>3.583195</td></tr>
+<tr><th scope="row">after</th><td>8</td><td>5.625</td><td>3.814914</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/repeated-linear-model/example.R" download="repeated-linear-model-example.R" class="no-external-icon">R script</a><a href="../../examples/repeated-linear-model/observations.csv" download="repeated-linear-model-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/repeated-linear-model/comparison.csv" download="repeated-linear-model-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/repeated-linear-model/comparison.png" download="repeated-linear-model-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "lmm_repeated_measures"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(factor = structure(c(1L, 2L, 3L, 1L, 2L, 3L, 1L,
+2L, 3L, 1L, 2L, 3L, 1L, 2L, 3L, 1L, 2L, 3L, 1L, 2L, 3L, 1L, 2L, 3L), levels = c("before",
+"during", "after"), class = "factor"), cluster = c(1L, 1L, 1L, 2L, 2L, 2L,
+3L, 3L, 3L, 4L, 4L, 4L, 5L, 5L, 5L, 6L, 6L, 6L, 7L, 7L, 7L, 8L, 8L, 8L),
+    id = 1:24, y = c(-6, -3, 1, -2, -2, 2, -1, 2, 3, 1, 2, 4, 0, 4, 6, 2,
+    3, 8, 5, 5, 9, 5, 8, 12)), out.attrs = list(dim = c(factor = 3L, cluster = 8L
+), dimnames = list(factor = c("factor=before", "factor=during", "factor=after"
+), cluster = c("cluster=1", "cluster=2", "cluster=3", "cluster=4", "cluster=5",
+"cluster=6", "cluster=7", "cluster=8"))), row.names = c(NA, -24L), class = "data.frame"),
+    independent_clusters = TRUE, random_intercept_justified = TRUE)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+groups <- dat$factor
+parts <- split(dat$y, groups)
+tab <- data.frame(Group = names(parts), N = lengths(parts),
+                  Mean = sapply(parts, mean), SD = sapply(parts, sd))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+alt <- lme4::lmer(y ~ factor + (1 | cluster), data = dat)
+print(broom.mixed::tidy(alt, effects = "fixed", conf.int = TRUE))
+print(emmeans::emmeans(alt, ~ factor))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [Mixed-Effects Models: Introduction](mixed-models-intro.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

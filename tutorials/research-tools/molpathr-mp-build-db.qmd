@@ -1,0 +1,118 @@
+---
+title: "Check a relational import against a follow-up table · molpathR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do follow-up times and status codes survive a relational import?"
+categories:
+  - Research Tools in R
+  - molpathR
+  - dplyr
+---
+
+## Do follow-up times and status codes survive a relational import?
+
+Build a small artificial follow-up table with twelve identifiers and two time fields. Package it as a parsed source and use the database constructor to organise the records. The goal is to verify the transfer of the observations before using them in any statistical analysis. The source file label is descriptive and no external file is read.
+
+## Set up the calculation
+
+The calculation uses molpathR with dplyr. Start with the supplied R script in an empty working directory. Find the call to mp_build_db and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 2 rows, identified by the os_status column.
+
+The file or table is built entirely from invented observations. Write down the expected number of rows and the meaning of each column before asking another reader to import the structure. Retain the original identifiers for comparison. A successful read establishes only that the representation was accepted. Comparing selected values and totals checks what the returned object actually contains.
+
+## Read the comparison
+
+The two status groups each contain six distinct identifiers. Their follow-up totals are 180 and 210 months. An import that swapped status values could preserve the overall total and the number of records while altering the group summaries. The status field must therefore be retained in the comparison.
+
+Records remains at 6. Months ranges from 180 to 210. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the combined follow-up time with the original sum and check that all twelve identifiers are present. For a stricter comparison join by identifier and compare the two time columns separately. Summing times here is only a way to check arithmetic during import. It is not an estimate of a typical event time.
+
+## Try a change
+
+Reorder the input rows and repeat the import. Compare the resulting data by identifier. Next replace one status with a missing value and observe how the parser and the grouped summary respond. Record any exclusion explicitly before calculating a denominator from the imported table.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/molpathr-mp-build-db/comparison.png" alt="Records, Keys, Months by os_status. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Records, Keys, Months by os_status"><thead><tr><th scope="col">os_status</th><th scope="col">Records</th><th scope="col">Keys</th><th scope="col">Months</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>6</td><td>6</td><td>180</td></tr>
+<tr><th scope="row">1</th><td>6</td><td>6</td><td>210</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/molpathr-mp-build-db/example.R" download="molpathr-mp-build-db-example.R" class="no-external-icon">R script</a><a href="../../examples/molpathr-mp-build-db/observations.csv" download="molpathr-mp-build-db-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/molpathr-mp-build-db/comparison.csv" download="molpathr-mp-build-db-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/molpathr-mp-build-db/comparison.png" download="molpathr-mp-build-db-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4455)
+dat <- data.frame(patient_id = paste0("P", 1:12), os_months = seq(5, 60, 5),
+                  os_status = rep(c(0L, 1L), 6), pfs_months = seq(3, 36, 3),
+                  pfs_status = rep(c(0L, 1L, 1L), 4))
+input <- molpathR::new_molpath_parsed(data = dat, source_type = "survival", source_file = "toy.csv")
+db <- molpathR::mp_build_db(input)
+x <- db$survival
+tab <- dplyr::summarise(dplyr::group_by(x, os_status), Records = dplyr::n(),
+                        Keys = dplyr::n_distinct(patient_id), Months = sum(os_months))
+stopifnot(sum(tab$Months) == sum(dat$os_months), setequal(x$patient_id, dat$patient_id))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare stored record counts with a line inventory](../statistical-computing/bambamr-bb-count-bam.qmd)
+- [Map spatial CSV columns to coordinates and features](../spatial-imaging/phenoscapr-readspatial.qmd)
+- [molpathR example and implementation](https://github.com/CTTIR/molpathR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

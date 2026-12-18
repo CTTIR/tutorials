@@ -1,0 +1,127 @@
+---
+title: "Check predictions after reloading a spectral classifier · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a reloaded model reproduce the same spectral map?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - dplyr
+---
+
+## Does a reloaded model reproduce the same spectral map?
+
+Fit a classifier to the outer columns of an example cube. Assign artificial classes using a smoothly varying boundary across the image. Save the fitted object, read it back and ask the prediction function to reconstruct the map. Retain both the original prediction and the constructed label for every position.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hs_predict and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 900 records. The results table has 4 rows, identified by the Group column.
+
+A prediction image combines a numerical feature calculation with a spatial assignment. Check that the input bands have the expected order, then inspect the mapping of sample identifiers to grid positions. A model can reproduce every predicted label while a plotting step displays those values in the wrong places. A small asymmetric grid helps reveal reflections and transposed axes.
+
+## Read the comparison
+
+The reloaded model agrees with the original map in every displayed group. Agreement with the constructed labels is lower in the unused columns. The two measures answer separate questions. The first checks persistence of a fitted calculation. The second asks how accurately that calculation reproduces a target in the same image.
+
+N ranges from 146 to 304. Accuracy ranges from 0.875 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read the map into a vector using the same index order as the input coordinate table. Reconstruct the training mask and check agreement separately by role and class. A single overall summary could hide an ordering error if one class occupies much of the field.
+
+## Try a change
+
+Change the order of the wavelength channels in a disposable copy, updating their identifiers consistently. Inspect the model's response to a changed feature contract before interpreting any prediction. For a transfer assessment, reserve entire images or acquisition groups at the design stage.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-predict/comparison.png" alt="N, Agreement, Accuracy by Group. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="N, Agreement, Accuracy by Group"><thead><tr><th scope="col">Group</th><th scope="col">N</th><th scope="col">Agreement</th><th scope="col">Accuracy</th></tr></thead><tbody>
+<tr><th scope="row">FALSE A</th><td>296</td><td>1</td><td>0.8851351</td></tr>
+<tr><th scope="row">FALSE B</th><td>304</td><td>1</td><td>0.875</td></tr>
+<tr><th scope="row">TRUE A</th><td>154</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">TRUE B</th><td>146</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-predict/example.R" download="hyperspectr-hs-predict-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-predict/observations.csv" download="hyperspectr-hs-predict-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-predict/comparison.csv" download="hyperspectr-hs-predict-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-predict/comparison.png" download="hyperspectr-hs-predict-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4317)
+cube <- hyperspectR::hs_example_cube()
+d <- dim(cube$data)
+dat <- expand.grid(i = seq_len(d[1]), j = seq_len(d[2]))
+dat$Label <- ifelse(dat$i <= d[1] / 2 + round(5 * sin(dat$j * pi / 15)), "A", "B")
+dat$Fit <- dat$j <= 5 | dat$j > d[2] - 5
+fit <- hyperspectR::hs_classify_rf(cube, matrix(dat$Label, d[1]),
+                                   training_mask = matrix(dat$Fit, d[1]),
+                                   num.trees = 150L, num.threads = 1L, seed = 41L)
+path <- tempfile(fileext = ".rds")
+saveRDS(fit, path)
+dat$Reloaded <- as.vector(hyperspectR::hs_predict(readRDS(path), cube))
+dat$First <- as.vector(fit$class_map)
+tab <- dplyr::summarise(dplyr::group_by(dat, Fit, Label),
+                          N = dplyr::n(), Agreement = mean(Reloaded == First),
+                          Accuracy = mean(Reloaded == Label), .groups = "drop")
+tab <- dplyr::transmute(tab, Group = paste(Fit, Label), N, Agreement, Accuracy)
+stopifnot(all(tab$Agreement == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Convert native pixel indices to transformed centres](qupflowr-qp-hsi-centres.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

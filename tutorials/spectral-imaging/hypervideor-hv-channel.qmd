@@ -1,0 +1,130 @@
+---
+title: "Align an auxiliary image with its primary frame (simulation) · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How closely must two image streams agree in time?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - purrr
+---
+
+## How closely must two image streams agree in time?
+
+Two streams can have the same number of frames and still disagree about when each frame was acquired. This exercise starts from eight proposed pairs and calculates the absolute time difference within each pair. A tolerance is applied after pairing, so widening it can only add to the accepted set.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to hypervideoR::hv_channel against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 8 records and the result has 6 rows.
+
+A stored channel needs a name, a frame association and a definition of its axes. Write those attributes down before comparing the values. The simulation changes just one part of that description at a time. This makes the numerical consequence visible even if a real acquisition session is unavailable.
+
+## Read the comparison
+
+A tolerance of ten time units retains six of the eight proposed pairs. Widening it to fifteen admits a seventh. The final unmatched pair differs by 21 units and enters at the widest setting. The largest retained difference is reported separately so that a rise in coverage can be read alongside a change in timing precision.
+
+Pairs ranges from 1 to 8. Largest ranges from 1 to 21. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The auxiliary channel call identifies a particular slot and key. Before comparing its array with another frame, verify the pairing and clock units. The exercise assumes the candidate pairs are already known. Equally long streams alone do not justify that assumption.
+
+## Try a change
+
+Shift the auxiliary timestamps by the median signed offset and repeat the comparison. Look for an improvement across the sequence and for a residual pattern that changes over time. A constant offset and a slowly changing clock difference require different models.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-channel/comparison.png" alt="Pairs, Unmatched, Largest by Tolerance. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pairs, Unmatched, Largest by Tolerance"><thead><tr><th scope="col">Tolerance</th><th scope="col">Pairs</th><th scope="col">Unmatched</th><th scope="col">Largest</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>1</td><td>7</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>1</td><td>7</td><td>1</td></tr>
+<tr><th scope="row">8</th><td>6</td><td>2</td><td>8</td></tr>
+<tr><th scope="row">10</th><td>6</td><td>2</td><td>8</td></tr>
+<tr><th scope="row">15</th><td>7</td><td>1</td><td>11</td></tr>
+<tr><th scope="row">25</th><td>8</td><td>0</td><td>21</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-channel/example.R" download="hypervideor-hv-channel-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-channel/observations.csv" download="hypervideor-hv-channel-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-channel/comparison.csv" download="hypervideor-hv-channel-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-channel/comparison.png" download="hypervideor-hv-channel-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4341)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- hypervideoR::hv_channel
+planned <- quote(hypervideoR::hv_channel(h, slot = 2L, key = "rgb"))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Frame = 1:8, Primary = seq(0, 700, 100),
+                  Extra = c(8, 92, 207, 321, 394, 511, 607, 701))
+tab <- purrr::map_dfr(c(2, 5, 8, 10, 15, 25), function(tol) {
+  gap <- abs(dat$Primary - dat$Extra)
+  data.frame(Tolerance = tol, Pairs = sum(gap <= tol), Unmatched = sum(gap > tol),
+             Largest = max(c(0, gap[gap <= tol])))
+})
+stopifnot(all(tab$Pairs + tab$Unmatched == nrow(dat)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inventory channels before combining measurements (simulation)](cuvis-r-cuvis-channels.qmd)
+- [Verify a rectangular channel read against a known pattern (simulation)](cuvis-r-cuvis-read-channel.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

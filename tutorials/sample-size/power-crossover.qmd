@@ -1,6 +1,7 @@
 ---
 title: Power for Crossover Trials
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Sample size for 2x2 crossover designs, exploiting within-subject comparison"
 categories:
   - "Sample Size & Power"
@@ -20,11 +21,11 @@ Paired t-test, power analysis, crossover design basics.
 
 ## Theory
 
-In a 2x2 crossover, the period-adjusted within-subject difference has variance $\sigma_w^2$, typically estimated from prior crossover data. Sample size is analogous to the paired t-test with $\sigma_d = \sigma_w \sqrt{2}$:
+Write $\sigma_w$ for the residual standard deviation of a single period measurement after subject and period effects are accounted for. If the two residuals are independent with the same variance, the difference has variance $2\sigma_w^2$. The large-sample calculation for a paired comparison then gives
 
 $$n \approx 2 \sigma_w^2 (z_{1-\alpha/2} + z_{1-\beta})^2 / \delta^2.$$
 
-Compared to parallel-group with pooled $\sigma$: approximately half the subjects for the same $\delta$ when $\sigma_w < \sigma_{\text{between}}$.
+If a pilot study reports the standard deviation of the difference itself, use that value directly in the paired standardised effect. Multiplying it by the square root of two again counts the same variation twice. Round a proposed total to an even number for equal allocation to the two sequences.
 
 Carryover effects invalidate the simple formula; a washout period is planned to eliminate them.
 
@@ -48,17 +49,104 @@ sampleN.TOST(CV = 0.20, theta0 = 0.95,
 # Therapeutic crossover: mean difference = 5, sigma_w = 10
 n_pair <- 2 * (qnorm(0.975) + qnorm(0.80))^2 * 10^2 / 5^2
 n_pair
-# Equivalent paired-t calculation
-pwr.t.test(d = 5 / 10, type = "paired", power = 0.80)
+# The SD of a difference combines two independent residuals.
+fit <- pwr.t.test(d = 5 / (sqrt(2) * 10), type = "paired", power = 0.80)
+c(pairs = ceiling(fit$n), balanced = 2 * ceiling(fit$n / 2))
 ```
 
 ## Output & Results
 
-Bioequivalence 2x2 at 20 % CV, ratio 0.95: 20 subjects. Therapeutic 5-unit effect with $\sigma_w = 10$: 34 subjects.
+For the ratio example, `PowerTOST` selects 20 participants and reports power 0.8347. For the separate mean-difference calculation, the large-sample expression gives 62.79 complete pairs. The paired t calculation yields 64.74, requiring 65 pairs. Equal allocation to the two sequences brings the total to 66. This simple paired approximation omits additional uncertainty from modelling period effects.
 
 ## Interpretation
 
 "The 2x2 crossover trial requires 20 subjects for 80 % power to establish bioequivalence within the 80-125 % range, assuming a 20 % within-subject CV and a true ratio of 0.95."
+
+Recover the standard deviation of the paired difference from pilot pairs whenever possible. With equal marginal standard deviations of ten and a within-person correlation of one half, the difference has standard deviation ten. Assuming independence would instead give about 14.1. Examine several plausible correlations and allow for participants who complete only the first period when translating complete pairs to enrolment.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Precision and power under a normal mean model">
+<h3>Precision and power under a normal mean model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/power-crossover/comparison.png" alt="Power, Width, Detectable by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Width, Detectable by N"><thead><tr><th scope="col">N</th><th scope="col">Power</th><th scope="col">Width</th><th scope="col">Detectable</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0.2009556</td><td>0.8765225</td><td>0.6264535</td></tr>
+<tr><th scope="row">40</th><td>0.3526081</td><td>0.619795</td><td>0.4429695</td></tr>
+<tr><th scope="row">60</th><td>0.4906856</td><td>0.5060605</td><td>0.3616831</td></tr>
+<tr><th scope="row">80</th><td>0.6087795</td><td>0.4382613</td><td>0.3132267</td></tr>
+<tr><th scope="row">100</th><td>0.705418</td><td>0.3919928</td><td>0.2801585</td></tr>
+<tr><th scope="row">120</th><td>0.781908</td><td>0.3578388</td><td>0.2557486</td></tr>
+<tr><th scope="row">140</th><td>0.8408792</td><td>0.3312944</td><td>0.2367772</td></tr>
+<tr><th scope="row">160</th><td>0.8853791</td><td>0.3098975</td><td>0.2214848</td></tr>
+<tr><th scope="row">180</th><td>0.9183621</td><td>0.2921742</td><td>0.2088178</td></tr>
+<tr><th scope="row">200</th><td>0.9424375</td><td>0.2771808</td><td>0.198102</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/power-crossover/example.R" download="power-crossover-example.R" class="no-external-icon">R script</a><a href="../../examples/power-crossover/observations.csv" download="power-crossover-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/power-crossover/comparison.csv" download="power-crossover-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/power-crossover/comparison.png" download="power-crossover-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(15304397)
+dat <- data.frame(n = seq(20, 200, 20), sd = 1, difference = .25)
+se <- dat$sd/sqrt(dat$n)
+cut <- qnorm(.975)
+shift <- dat$difference/se
+power <- pnorm(-cut-shift) + pnorm(cut-shift, lower.tail = FALSE)
+tab <- data.frame(N = dat$n, Power = power, Width = 2*cut*se,
+                  Detectable = (cut + qnorm(.8))*se)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

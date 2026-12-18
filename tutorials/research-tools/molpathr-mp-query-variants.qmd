@@ -1,0 +1,126 @@
+---
+title: "Check a numerical filter against an independent row count · molpathR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does a thresholded query retain exactly the intended rows?"
+categories:
+  - Research Tools in R
+  - molpathR
+  - purrr
+---
+
+## Does a thresholded query retain exactly the intended rows?
+
+A numerical threshold can be applied inside a query or directly to the returned data. Use a package-generated example database to compare these approaches over a grid of lower limits. The downloaded extract retains a numeric fraction and a group index for each record. This is enough to reconstruct both row counts and coverage across groups.
+
+## Set up the calculation
+
+The calculation uses molpathR with purrr. Start with the supplied R script in an empty working directory. Find the call to mp_query_variants and inspect the object passed to it before running the remaining lines. The input file contains 2,015 records. The results table has 9 rows, identified by the Limit column.
+
+Retain the original parent or grid identifier when selecting individual rows. Reconstruct the expected combinations in a separate table before counting the returned records. The package supplies the demonstration data or the formatting rule. The input download contains a compact representation for checking the counts independently. A row total is only one part of a complete reconciliation.
+
+## Read the comparison
+
+The unrestricted result has 2,015 rows across 36 groups. At the final limit only three rows in three groups remain. The two counts behave differently because removing one of several records in a group changes its size before it changes the number of represented groups. Inspect both columns when choosing what to report.
+
+Selected ranges from 3 to 2015. Groups ranges from 3 to 36. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script counts qualifying rows directly from the source column and compares them with the query result for each limit. The group count should never increase when the minimum rises. To verify exact membership in a larger dataset, compare stable row identifiers as well as counts.
+
+## Try a change
+
+Choose an observed fraction as the next lower limit and count how many records have exactly that value. Compare a strict inequality with an inclusive one. The difference between the two counts should equal the frequency at the boundary. Keep the unrounded fraction for this check.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/molpathr-mp-query-variants/comparison.png" alt="Selected, Direct, Groups by Limit. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Selected, Direct, Groups by Limit"><thead><tr><th scope="col">Limit</th><th scope="col">Selected</th><th scope="col">Direct</th><th scope="col">Groups</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2015</td><td>2015</td><td>36</td></tr>
+<tr><th scope="row">0.1</th><td>1774</td><td>1774</td><td>36</td></tr>
+<tr><th scope="row">0.2</th><td>1321</td><td>1321</td><td>36</td></tr>
+<tr><th scope="row">0.3</th><td>844</td><td>844</td><td>36</td></tr>
+<tr><th scope="row">0.4</th><td>484</td><td>484</td><td>36</td></tr>
+<tr><th scope="row">0.5</th><td>231</td><td>231</td><td>36</td></tr>
+<tr><th scope="row">0.6</th><td>88</td><td>88</td><td>33</td></tr>
+<tr><th scope="row">0.7</th><td>19</td><td>19</td><td>14</td></tr>
+<tr><th scope="row">0.8</th><td>3</td><td>3</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/molpathr-mp-query-variants/example.R" download="molpathr-mp-query-variants-example.R" class="no-external-icon">R script</a><a href="../../examples/molpathr-mp-query-variants/observations.csv" download="molpathr-mp-query-variants-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/molpathr-mp-query-variants/comparison.csv" download="molpathr-mp-query-variants-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/molpathr-mp-query-variants/comparison.png" download="molpathr-mp-query-variants-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4457)
+db <- molpathR::mp_example_db(n_patients = 20, seed = 1)
+dat <- data.frame(Group = match(db$variants$sample_id, unique(db$variants$sample_id)),
+                  Fraction = db$variants$vaf)
+tab <- purrr::map_dfr(seq(0, .8, by = .1), function(k) {
+  x <- molpathR::mp_query_variants(db, min_vaf = k)
+  data.frame(Limit = k, Selected = nrow(x), Direct = sum(dat$Fraction >= k),
+             Groups = length(unique(x$sample_id)))
+})
+stopifnot(all(tab$Selected == tab$Direct), all(diff(tab$Groups) <= 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count distinct contributors after a sample query](molpathr-mp-query-samples.qmd)
+- [Reconcile row counts in a plate template](../spatial-imaging/qviewparsr-read-qview-template.qmd)
+- [Translate between zero-based and one-based plate positions](../spatial-imaging/qviewparsr-well-label.qmd)
+- [molpathR example and implementation](https://github.com/CTTIR/molpathR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

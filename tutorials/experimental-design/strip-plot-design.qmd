@@ -1,6 +1,7 @@
 ---
 title: Strip-Plot Designs
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Designs with two hard-to-change factors applied to perpendicular strips
 categories:
   - Experimental Design
@@ -64,6 +65,96 @@ anova(fit)
 ## Interpretation
 
 A reporting sentence: "The strip-plot ANOVA showed the row factor was marginally significant ($F_{2, 4} = 3.8$, $p = 0.05$ against row-stratum error), the column factor was significant ($F_{3, 6} = 6.4$, $p = 0.01$ against column-stratum error), and the row × column interaction was non-significant when tested against the cell-level error ($F_{6, 24} = 1.2$, $p = 0.34$). Random-effect variance components for row-within-replicate and column-within-replicate were modest, indicating the strip structure absorbed limited but non-trivial nuisance variation." Always report each effect against its appropriate stratum.
+
+## Identifying which observations share an error
+
+Draw a rectangle with three horizontal strips and four vertical strips. Each horizontal setting spans four intersections. Each vertical setting spans three. The twelve intersections provide twelve recorded outcomes, but the three horizontal levels have each been assigned only once in this rectangle. Four observations along one strip do not provide four independent assignments of its setting.
+
+Repeat the entire rectangle in several independent blocks. Within each block, randomise the order of the horizontal settings and the order of the vertical settings separately. Record a block identifier and both strip identifiers with each outcome. Two observations in the same horizontal strip share a component of variation. Two in the same vertical strip share another. These relationships determine which variation is relevant to each contrast.
+
+As a diagnostic exercise add a constant to all values in one horizontal strip. The horizontal comparison changes, while differences between vertical settings within that strip remain the same. Repeat for a vertical strip. This exercise clarifies why one common residual term for all tests can misrepresent precision. Report the number of independent blocks alongside the total number of recorded intersections.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/strip-plot-design/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.1708663</td><td>0.2848381</td><td>0.4557044</td></tr>
+<tr><th scope="row">2</th><td>0.2337882</td><td>0.2198765</td><td>-0.01391168</td></tr>
+<tr><th scope="row">3</th><td>0.5704606</td><td>1.40645</td><td>0.8359893</td></tr>
+<tr><th scope="row">4</th><td>0.6084973</td><td>0.6626539</td><td>0.05415656</td></tr>
+<tr><th scope="row">5</th><td>-0.2380582</td><td>-0.01756812</td><td>0.2204901</td></tr>
+<tr><th scope="row">6</th><td>-1.458503</td><td>-0.2695558</td><td>1.188947</td></tr>
+<tr><th scope="row">7</th><td>-0.2399124</td><td>0.5430687</td><td>0.7829811</td></tr>
+<tr><th scope="row">8</th><td>-0.3878016</td><td>0.6627388</td><td>1.05054</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/strip-plot-design/example.R" download="strip-plot-design-example.R" class="no-external-icon">R script</a><a href="../../examples/strip-plot-design/observations.csv" download="strip-plot-design-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/strip-plot-design/comparison.csv" download="strip-plot-design-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/strip-plot-design/comparison.png" download="strip-plot-design-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4113513)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

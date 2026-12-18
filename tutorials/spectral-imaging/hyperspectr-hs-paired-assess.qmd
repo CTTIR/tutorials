@@ -1,0 +1,138 @@
+---
+title: "Assess paired band differences with daily replication · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two measurements agree within a margin after accounting for day effects?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - dplyr
+---
+
+## Can two measurements agree within a margin after accounting for day effects?
+
+Build a complete paired schedule and add small opposing offsets on six days. The two measurements share the day but move in opposite directions, making their difference particularly sensitive to day variation. The assessment first aggregates within day, then constructs intervals from the six day-level error values.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hs_paired_assess and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 24 records. The results table has 3 rows, identified by the Contrast column.
+
+The paired design and the response calculation use synthetic references. The demonstration identifiers keep the constructed objects consistent within an exercise. They provide no information about an instrument outside the example. Separate the response weights that define a band from the repeated observations that determine its variability. Keep the chosen margins with the design.
+
+## Read the comparison
+
+The two individual intervals extend about 0.00495 either side of zero. The difference interval extends about 0.00589. All three are strictly inside the illustrative margins. The script explicitly checks that the result retains its synthetic status. These planned errors establish no performance claim about an instrument.
+
+Lower ranges from -0.0058934 to -0.0049467. Inside remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For each column calculate the standard deviation of day errors and divide by the square root of six. Multiply by the one-sided 95th percentile of the t distribution with five degrees of freedom and add the specified uncertainty allowance. Compare this radius with the upper limit minus the estimate.
+
+## Try a change
+
+Increase one measurement by a fixed offset across all days and compare the difference interval with the two individual intervals. Then remove one planned pair. Inspect the returned status before accessing numerical results. An incomplete schedule changes what the assessment can establish.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-paired-assess/comparison.png" alt="Lower, Upper, Margin, Inside by Contrast. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lower, Upper, Margin, Inside by Contrast"><thead><tr><th scope="col">Contrast</th><th scope="col">Lower</th><th scope="col">Upper</th><th scope="col">Margin</th><th scope="col">Inside</th></tr></thead><tbody>
+<tr><th scope="row">tivita</th><td>-0.004946722</td><td>0.004946722</td><td>0.03</td><td>1</td></tr>
+<tr><th scope="row">cubert</th><td>-0.004946722</td><td>0.004946722</td><td>0.03</td><td>1</td></tr>
+<tr><th scope="row">difference</th><td>-0.005893443</td><td>0.005893443</td><td>0.02</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-paired-assess/example.R" download="hyperspectr-hs-paired-assess-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-paired-assess/observations.csv" download="hyperspectr-hs-paired-assess-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-paired-assess/comparison.csv" download="hyperspectr-hs-paired-assess-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-paired-assess/comparison.png" download="hyperspectr-hs-paired-assess-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4314)
+profile <- function(name, native, width) {
+  grid <- c(730, 741, 750, 770)
+  y <- cbind(train = rep(.4, 4), control = rep(.1, 4), signal = 1 - abs(grid - 750) / 20)
+  hyperspectR::hs_forward_response(grid, y, 750 + c(-width, 0, width), c(0, 1, 0),
+                                   750, native, name, "synthetic-panel", "synthetic")
+}
+a <- profile("scan", seq(500, 995, 5), 20)
+b <- profile("xmr", seq(430, 910, 8), 10)
+design <- data.frame(day = c("fit", rep(paste0("d", 1:6), each = 2)),
+                     target = c("train", rep(c("control", "signal"), 6)),
+                     split = c("calibration", rep("validation", 12)),
+                     control = c(FALSE, rep(c(TRUE, FALSE), 6)))
+margin <- c(tivita = .03, cubert = .03, difference = .02)
+p <- hyperspectR::hs_paired_protocol(a, b, design, margin, margin / 10,
+                                    "calibration", "geometry", "illumination", min_days = 6L)
+dat <- dplyr::filter(p$schedule, split == "validation")
+step <- rep(c(-3, -2, -1, 1, 2, 3) / 1000, each = 4)
+dat$tivita <- a$values[dat$target] + step
+dat$cubert <- b$values[dat$target] - step
+dat$reference_ok <- dat$geometry_ok <- dat$stable <- dat$control_ok <- dat$independent <- TRUE
+for (field in names(p$ids)) dat[[field]] <- p$ids[[field]]
+z <- hyperspectR::hs_paired_assess(p, dat, p$digest)
+stopifnot(z$status == "SYNTHETIC", z$n_days == 6L)
+r <- z$intervals
+radius <- qt(.95, 5) * apply(z$day_errors, 2, sd) / sqrt(6) + margin / 10
+stopifnot(max(abs(r$upper - r$estimate - radius)) < 1e-10)
+tab <- data.frame(Contrast = rownames(r), Lower = r$lower, Upper = r$upper,
+                  Margin = r$margin, Inside = as.integer(r$inside))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Plan paired spectral observations by day](hyperspectr-hs-paired-protocol.qmd)
+- [Combine two calibrated bands with known response weights](hyperspectr-hs-response-apply.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

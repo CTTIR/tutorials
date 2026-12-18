@@ -1,0 +1,123 @@
+---
+title: "Group annotations without moving their coordinates · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can you tell a translation from a change of size?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - purrr
+---
+
+## How can you tell a translation from a change of size?
+
+Five projects use the same example image. Each contains one rectangle with width twelve and height five. Only the horizontal offset changes. A translation should move the centre by exactly the offset while preserving area. By checking those properties separately we can find a coordinate mistake that a simple count of regions would miss.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with purrr. Start with the supplied R script in an empty working directory. Find the call to at_project and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 5 rows, identified by the Shift column.
+
+The image comes from the example resources in hyperannotatR. The script supplies the geometry or the dimensions assigned to each entry. Coordinates start from a common image grid. Keep the same grid when comparing two calculations. Areas refer to square pixels. Translating an object, scaling the grid and clipping a shape to a boundary have different consequences for the measured area.
+
+## Read the comparison
+
+At zero shift the horizontal extent runs from 12 to 24 and its midpoint is 18. At the final shift the midpoint is 46. The area stays at 60 throughout. The horizontal position is measured in image coordinates. Zooming the image on the screen should have no effect on a value saved in the project.
+
+CentreX ranges from 18 to 46. Predicted ranges from 18 to 46. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read the centroid from the region table and compute the expected centre directly from the original corners. Both checks use the same frame and leave all corners inside its bounds. A cropped region needs another calculation because clipping can change both area and location.
+
+## Try a change
+
+Change the formula so that only the right edge moves. Predict how fast the midpoint will move and how fast the area will grow. Then change both edges in opposite directions and compare the two trajectories. This separates enlargement around a fixed centre from enlargement around a fixed corner.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-project/comparison.png" alt="CentreX, Area, Predicted by Shift. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="CentreX, Area, Predicted by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">CentreX</th><th scope="col">Area</th><th scope="col">Predicted</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>18</td><td>60</td><td>18</td></tr>
+<tr><th scope="row">7</th><td>25</td><td>60</td><td>25</td></tr>
+<tr><th scope="row">14</th><td>32</td><td>60</td><td>32</td></tr>
+<tr><th scope="row">21</th><td>39</td><td>60</td><td>39</td></tr>
+<tr><th scope="row">28</th><td>46</td><td>60</td><td>46</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-project/example.R" download="hyperannotatr-at-project-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-project/observations.csv" download="hyperannotatr-at-project-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-project/comparison.csv" download="hyperannotatr-at-project-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-project/comparison.png" download="hyperannotatr-at-project-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4244)
+cube <- hyperannotatR::at_example_image("cube")
+dat <- data.frame(Offset = c(0, 7, 14, 21, 28), Width = 12)
+tab <- purrr::map2_dfr(dat$Offset, dat$Width, function(x, width) {
+  region <- hyperannotatR::at_roi_rect(12 + x, 20, 12 + x + width, 25, label = "A")
+  layer <- hyperannotatR::at_layer_add(hyperannotatR::at_layer("entry"), region)
+  proj <- hyperannotatR::at_project(cube, layer)
+  z <- hyperannotatR::at_rois(proj)
+  data.frame(Shift = x, CentreX = z$centroid_x, Area = z$area_px, Predicted = 18 + x)
+})
+stopifnot(all(tab$CentreX == tab$Predicted), all(tab$Area == 60))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Trace the area added by each new region](hyperannotatr-at-add-roi.qmd)
+- [Keep image order when applying a shared operation](hyperannotatr-at-batch-apply.qmd)
+- [Separate counts from total region area by label](hyperannotatr-at-rois.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

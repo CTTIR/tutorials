@@ -1,0 +1,127 @@
+---
+title: "Reconcile records imported from overlapping sources (simulation) · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many reports remain after combining overlapping searches?"
+categories:
+  - Meta-Analysis
+  - revstudR
+  - purrr
+---
+
+## How many reports remain after combining overlapping searches?
+
+The example contains twelve retrieved rows from four sources. A report identifier may recur across sources and within one source. The cumulative inventory preserves every source row while counting a report only once. This separates the retrieval workload from the number of distinct reports to screen.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to revstudR::rs_import_records against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 12 records and the result has 4 rows.
+
+Build the example inventory from explicit identifiers and a date or search wave. Before measuring coverage, define the unit you want to count. The same report can be located in several sources, while two reports can refer to one study. Retaining those links makes it possible to distinguish a newly located record from a newly identified study.
+
+## Read the comparison
+
+The first source contributes four unique reports. The second supplies three rows but introduces only two new reports. The third includes another occurrence of a previously seen report twice. After all four sources there are twelve rows, eight unique reports and four repeated occurrences.
+
+Records ranges from 4 to 12. Repeated ranges from 0 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The identifiers are known in this simulation. Real import records may require normalization, duplicate review and a retained link to the original source entry. Counting distinct reports still does not determine the number of independent underlying studies.
+
+## Try a change
+
+Reverse the order of the sources. The final unique count should remain eight. Compare the additional contribution credited to each source under the two orders. A small marginal contribution may be the consequence of another source being added earlier.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-import-records/comparison.png" alt="Records, Reports, Repeated by Source. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Records, Reports, Repeated by Source"><thead><tr><th scope="col">Source</th><th scope="col">Records</th><th scope="col">Reports</th><th scope="col">Repeated</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>4</td><td>4</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>7</td><td>6</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>10</td><td>7</td><td>3</td></tr>
+<tr><th scope="row">4</th><td>12</td><td>8</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-import-records/example.R" download="revstudr-rs-import-records-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-import-records/observations.csv" download="revstudr-rs-import-records-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-import-records/comparison.csv" download="revstudr-rs-import-records-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-import-records/comparison.png" download="revstudr-rs-import-records-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4608)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- revstudR::rs_import_records
+planned <- quote(revstudR::rs_import_records(client, pid, run = run, rows = rows, revision = revision))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Source = rep(1:4, c(4,3,3,2)), Report = c(1:4,3,5,6,6,6,7,7,8))
+tab <- purrr::map_dfr(1:4, function(k) {
+  ids <- dat$Report[dat$Source <= k]
+  data.frame(Source = k, Records = length(ids), Reports = length(unique(ids)),
+             Repeated = sum(duplicated(ids)))
+})
+stopifnot(all(tab$Records == tab$Reports + tab$Repeated))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Specify eligibility rules before starting a review (simulation)](revstudr-rs-create-project.qmd)
+- [Freeze a review baseline and count later additions (simulation)](revstudr-rs-freeze-baseline.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

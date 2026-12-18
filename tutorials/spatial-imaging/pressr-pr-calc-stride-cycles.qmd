@@ -1,0 +1,126 @@
+---
+title: "Estimate cycle rate under different smoothing windows · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does the reciprocal of average duration equal the average rate?"
+categories:
+  - Spatial Image Analysis
+  - pressR
+  - purrr
+---
+
+## Does the reciprocal of average duration equal the average rate?
+
+A cycle lasting half a second and one lasting a second have individual rates of two and one per second. Their average is 1.5. Together they occupy 1.5 seconds, so the count divided by elapsed cycle time is about 1.33 per second. These summaries answer different questions even before introducing a smoothing window.
+
+## Set up the calculation
+
+The calculation uses pressR with purrr. Start with the supplied R script in an empty working directory. Find the call to pr_calc_stride_cycles and inspect the object passed to it before running the remaining lines. The input file contains 91 records. The results table has 7 rows, identified by the Window column.
+
+The script records the input to the numerical comparison. It reconstructs the larger object from a package example or a fixed sequence of simulated values. This lets you rerun the analysis with one choice changed at a time. The rows of the results table use the same underlying observations repeatedly. Their variability across settings describes sensitivity to a choice in the analysis and cannot serve as a sampling standard error.
+
+## Read the comparison
+
+In the teaching series each of the seven window widths returns thirteen cycles. Their durations change slightly as the smoothed peaks move. At width five the pooled rate is about 1.401 and the mean of individual rates is about 1.410. The difference shrinks as the spread in this particular series becomes smaller.
+
+Cycles remains at 13. Spread ranges from 0.032265 to 0.059657. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For positive durations the reciprocal is convex, hence the arithmetic mean of reciprocals cannot fall below the reciprocal of the arithmetic mean. A reversal would be a reason to check units, weights or omitted rows. The pooled rate uses only time assigned to these detected cycles.
+
+## Try a change
+
+Pick two widths and compare the start and end times cycle by cycle. Check whether a change affects a shared boundary or the endpoints of the whole sequence. Plot the duration differences against the average duration to find a change concentrated in unusually short cycles.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-stride-cycles/comparison.png" alt="Cycles, PooledRate, MeanRate, Spread by Window. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Cycles, PooledRate, MeanRate, Spread by Window"><thead><tr><th scope="col">Window</th><th scope="col">Cycles</th><th scope="col">PooledRate</th><th scope="col">MeanRate</th><th scope="col">Spread</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>13</td><td>1.400862</td><td>1.41038</td><td>0.05965714</td></tr>
+<tr><th scope="row">7</th><td>13</td><td>1.400862</td><td>1.409567</td><td>0.05795666</td></tr>
+<tr><th scope="row">9</th><td>13</td><td>1.400862</td><td>1.407204</td><td>0.04992302</td></tr>
+<tr><th scope="row">11</th><td>13</td><td>1.409978</td><td>1.414194</td><td>0.04050957</td></tr>
+<tr><th scope="row">13</th><td>13</td><td>1.406926</td><td>1.409552</td><td>0.03226493</td></tr>
+<tr><th scope="row">15</th><td>13</td><td>1.391863</td><td>1.395452</td><td>0.03782551</td></tr>
+<tr><th scope="row">17</th><td>13</td><td>1.391863</td><td>1.395089</td><td>0.03601994</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-stride-cycles/example.R" download="pressr-pr-calc-stride-cycles-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-stride-cycles/observations.csv" download="pressr-pr-calc-stride-cycles-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-stride-cycles/comparison.csv" download="pressr-pr-calc-stride-cycles-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-stride-cycles/comparison.png" download="pressr-pr-calc-stride-cycles-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4561)
+trial <- pressR::pr_example_trial("saddle_horse")
+dat <- purrr::map_dfr(c(5, 7, 9, 11, 13, 15, 17), function(k) {
+  out <- pressR::pr_calc_stride_cycles(trial, lp_window = k)
+  data.frame(Width = k, Cycle = out$cycle, Duration = out$duration_s,
+             Start = out$start_s, End = out$end_s)
+})
+stopifnot(all(dat$Duration > 0))
+tab <- purrr::map_dfr(split(dat, dat$Width), function(z) {
+  data.frame(Window = z$Width[1], Cycles = nrow(z),
+             PooledRate = 1 / mean(z$Duration), MeanRate = mean(1 / z$Duration),
+             Spread = sd(z$Duration))
+})
+stopifnot(all(tab$MeanRate + 1e-9 >= tab$PooledRate))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Test which distances a stored embedding preserves](phenoscapr-embeddings.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

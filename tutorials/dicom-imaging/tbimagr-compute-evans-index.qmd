@@ -1,0 +1,124 @@
+---
+title: "Rounding the endpoints of a normalised distance · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much can rounding two lengths change a normalised distance?"
+categories:
+  - DICOM Imaging
+  - tbimagR
+  - dplyr
+---
+
+## How much can rounding two lengths change a normalised distance?
+
+Suppose an inner span of 22.7 millimetres is divided by a reference span of 93.3 millimetres. Both are stored as multiples of a grid pitch. Rounding each length to its nearest multiple limits its absolute error to half a pitch. The resulting ratio can be too high or too low, depending on how the two rounding errors combine.
+
+## Set up the calculation
+
+The calculation uses tbimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to compute_evans_index and inspect the object passed to it before running the remaining lines. The input file contains 10 records. The results table has 10 rows, identified by the Pitch column.
+
+The two components of a ratio carry more information than their quotient. Store them together and retain their original units. If repeated measurements are available, calculate the ratio for each matched pair and compare the average of those ratios with the ratio of the two averages. The second operation weights pairs in proportion to their denominators. A difference between the two answers can be meaningful even when the arithmetic in both calculations is correct.
+
+## Read the comparison
+
+The bound uses the smallest possible denominator together with the largest combined error in the numerator. The shaded region one might draw around the exact ratio is consequently a deterministic envelope. It says nothing about the frequency with which a measurement approaches its edge. The observed error changes sign as the pitch increases.
+
+Ratio ranges from 0.23404 to 0.25. Bound ranges from 0.001334 to 0.01347. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Write each rounded length as its exact value plus a signed error. Subtract the exact quotient after putting the two fractions over a common denominator. The numerator is bounded by the sum of two half-pitch terms, one multiplied by the exact ratio. This derivation requires the smallest possible denominator to remain strictly positive.
+
+## Try a change
+
+Quantise the two endpoint coordinates of each span separately and subtract them afterwards. A length may now accumulate two endpoint errors. Derive a replacement bound and compare it with the original. State which data storage convention your derivation assumes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-compute-evans-index/comparison.png" alt="Ratio, Error, Bound by Pitch. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Ratio, Error, Bound by Pitch"><thead><tr><th scope="col">Pitch</th><th scope="col">Ratio</th><th scope="col">Error</th><th scope="col">Bound</th></tr></thead><tbody>
+<tr><th scope="row">0.2</th><td>0.2424893</td><td>-0.0008119086</td><td>0.001334014</td></tr>
+<tr><th scope="row">0.4</th><td>0.2446352</td><td>0.001334014</td><td>0.002670894</td></tr>
+<tr><th scope="row">0.6</th><td>0.2451613</td><td>0.001860111</td><td>0.004010649</td></tr>
+<tr><th scope="row">0.8</th><td>0.2393162</td><td>-0.00398494</td><td>0.005353288</td></tr>
+<tr><th scope="row">1</th><td>0.2473118</td><td>0.004010649</td><td>0.006698821</td></tr>
+<tr><th scope="row">1.2</th><td>0.2435897</td><td>0.0002885646</td><td>0.008047257</td></tr>
+<tr><th scope="row">1.4</th><td>0.238806</td><td>-0.004495209</td><td>0.009398605</td></tr>
+<tr><th scope="row">1.6</th><td>0.2413793</td><td>-0.001921869</td><td>0.01075288</td></tr>
+<tr><th scope="row">1.8</th><td>0.25</td><td>0.006698821</td><td>0.01211008</td></tr>
+<tr><th scope="row">2</th><td>0.2340426</td><td>-0.009258626</td><td>0.01347022</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-compute-evans-index/example.R" download="tbimagr-compute-evans-index-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-compute-evans-index/observations.csv" download="tbimagr-compute-evans-index-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tbimagr-compute-evans-index/comparison.csv" download="tbimagr-compute-evans-index-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-compute-evans-index/comparison.png" download="tbimagr-compute-evans-index-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4755)
+dat <- data.frame(step=seq(.2,2,.2),inside=22.7,outside=93.3)
+dat <- dplyr::mutate(dat,a=step*round(inside/step),b=step*round(outside/step))
+score <- tbimagR::compute_evans_index(dat$a,dat$b)
+exact <- dat$inside/dat$outside
+bound <- dat$step*(1+exact)/(2*dat$outside-dat$step)
+stopifnot(all(abs(score-exact)<=bound+1e-9))
+tab <- data.frame(Pitch=dat$step,Ratio=score,Error=score-exact,Bound=bound)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A reference ratio under additive and proportional error](vascimagr-api-index.qmd)
+- [A width ratio with unequal pixel spacing](tbimagr-compute-bicaudate-index.qmd)
+- [tbimagR example and implementation](https://github.com/CTTIR/tbimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

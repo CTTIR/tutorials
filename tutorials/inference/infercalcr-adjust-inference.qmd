@@ -1,0 +1,121 @@
+---
+title: "Controlling a family of eight comparisons"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What changes when the smallest probability is tested first?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - stats
+---
+
+## The question
+
+What changes when the smallest probability is tested first?
+
+Eight contrasts enter a report together. Each has a stable name, while their raw probabilities arrive in the order used in the report. Holm adjustment ranks them from smallest to largest. It scales the smallest by eight, the next by seven and so on. The running maximum of those products, capped at one, ensures that a later contrast cannot have a smaller adjusted value than an earlier one.
+
+## Setting up the calculation
+
+The infercalcR function `adjust_inference()` supplies the starting point. Follow contrast b through the calculation. Its raw value of 0.002 is second after 0.001. Its adjusted value is therefore 0.014 because this exceeds the first product of 0.008. The match on row name restores the original order before the two implementations are compared.
+
+To verify the reported ordering, copy the raw vector into p.adjust in stats with Holm as the method. Check the returned probabilities after aligning the row identifiers. An extra check is to permute the contrast order before the adjustment and match back by name. With an unchanged family, that permutation must leave every adjusted value attached to the same contrast. Duplicate labels would make this check ambiguous.
+
+## What the table shows
+
+There are 8 settings in the comparison. At Contrast e the calculation gives Raw 0.04, Holm 0.16, Check 0.16, BH 0.054667. Across the full grid the largest absolute difference between Holm and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+Benjamini–Hochberg adjustment uses a different error criterion. A larger list of discoveries under that rule can be entirely consistent with the results from Holm. Choose the criterion before reading the outcomes. Try splitting the eight comparisons into two families and explain which scientific question would justify the split.
+
+## A check to try
+
+Repeat the calculation after dropping the largest raw probability. Although that row could never lead to a rejection at five percent, dropping it changes the multipliers of the remaining hypotheses. Keeping only promising contrasts before adjustment therefore changes the error control. Archive all contrasts that were included in the decision.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore adjust_inference with infercalcR">
+<h3>Explore adjust_inference with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-adjust-inference/comparison.png" alt="Raw, Holm, Check, BH by Contrast. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Holm, Check, BH by Contrast"><thead><tr><th scope="col">Contrast</th><th scope="col">Raw</th><th scope="col">Holm</th><th scope="col">Check</th><th scope="col">BH</th></tr></thead><tbody>
+<tr><th scope="row">a</th><td>0.041</td><td>0.16</td><td>0.16</td><td>0.05466667</td></tr>
+<tr><th scope="row">b</th><td>0.002</td><td>0.014</td><td>0.014</td><td>0.008</td></tr>
+<tr><th scope="row">c</th><td>0.21</td><td>0.42</td><td>0.42</td><td>0.24</td></tr>
+<tr><th scope="row">d</th><td>0.011</td><td>0.066</td><td>0.066</td><td>0.02933333</td></tr>
+<tr><th scope="row">e</th><td>0.04</td><td>0.16</td><td>0.16</td><td>0.05466667</td></tr>
+<tr><th scope="row">f</th><td>0.32</td><td>0.42</td><td>0.42</td><td>0.32</td></tr>
+<tr><th scope="row">g</th><td>0.001</td><td>0.008</td><td>0.008</td><td>0.008</td></tr>
+<tr><th scope="row">h</th><td>0.02</td><td>0.1</td><td>0.1</td><td>0.04</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-adjust-inference/example.R" download="infercalcr-adjust-inference-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-adjust-inference/observations.csv" download="infercalcr-adjust-inference-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-adjust-inference/comparison.csv" download="infercalcr-adjust-inference-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-adjust-inference/comparison.png" download="infercalcr-adjust-inference-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(row_id = letters[1:8], p.value = c(.041,.002,.21,.011,.04,.32,.001,.02))
+x <- new_inference_result(dat, list(method_id = "comparison"))
+y <- result_data(adjust_inference(x, family_id = "all", method = "holm"))
+tab <- data.frame(Contrast = dat$row_id, Raw = dat$p.value,
+                  Holm = y$p.adjusted[match(dat$row_id, y$row_id)],
+                  Check = p.adjust(dat$p.value, "holm"),
+                  BH = p.adjust(dat$p.value, "BH"))
+stopifnot(max(abs(tab$Holm - tab$Check)) < 1e-10)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Factorial ANOVA (linear model with interaction)](factorial-anova-interaction.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

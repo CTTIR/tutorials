@@ -1,0 +1,129 @@
+---
+title: "Detect duplicated regions using an overlap matrix · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When do two annotations deserve a second look as possible duplicates?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - dplyr
+---
+
+## When do two annotations deserve a second look as possible duplicates?
+
+Five rectangles have identical widths and heights and slightly different vertical positions. The smallest separation is one tenth of a coordinate unit. The example ranks all ten pairs by the fraction of their union that they share. A queue ordered this way places very similar regions at the top.
+
+## Set up the calculation
+
+The calculation uses segmantR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sg_roi_rois_overlap and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 10 rows, identified by the Rank column.
+
+A pairwise similarity table is symmetric when both objects use the same definition of area. Store each unordered pair once. Self-comparisons supply a useful check on the diagonal but can inflate a summary of agreement if left in the average. Where similar pairs are presented for review, show both outlines and their identifiers. Two overlapping pairs that share one member need not imply that the two remaining objects overlap to the same extent.
+
+## Read the comparison
+
+For equal boxes shifted vertically by d, the overlap fraction is the difference of height and d divided by their sum. The most similar pair in the exercise has a score above 0.97. A high score alone cannot explain whether two annotators deliberately described the same object or recorded two nearby objects.
+
+Separation ranges from 0.1 to 5. Jaccard ranges from 0.23077 to 0.97531. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The table is sorted from greatest to least overlap. Increasing separation is the expected order for equal rectangles. A tie requires an explicit secondary ordering if the first few rows are used for review. The calculation checks all the scores against the analytical sequence rather than relying on a single favourable pair.
+
+## Try a change
+
+Make a second copy of the layer and double the height of only the first rectangle. Recalculate the order. The equal-height shortcut is no longer appropriate. Record both identifiers and the original shapes before considering any merge so the decision remains reversible.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-rois-overlap/comparison.png" alt="Separation, Overlap, Jaccard by Rank. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Separation, Overlap, Jaccard by Rank"><thead><tr><th scope="col">Rank</th><th scope="col">Separation</th><th scope="col">Overlap</th><th scope="col">Jaccard</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1</td><td>55.3</td><td>0.9753086</td></tr>
+<tr><th scope="row">2</th><td>1.3</td><td>46.9</td><td>0.7204301</td></tr>
+<tr><th scope="row">3</th><td>1.4</td><td>46.2</td><td>0.7021277</td></tr>
+<tr><th scope="row">4</th><td>1.6</td><td>44.8</td><td>0.6666667</td></tr>
+<tr><th scope="row">5</th><td>2</td><td>42</td><td>0.6</td></tr>
+<tr><th scope="row">6</th><td>2.9</td><td>35.7</td><td>0.4678899</td></tr>
+<tr><th scope="row">7</th><td>3</td><td>35</td><td>0.4545455</td></tr>
+<tr><th scope="row">8</th><td>3.6</td><td>30.8</td><td>0.3793103</td></tr>
+<tr><th scope="row">9</th><td>4.9</td><td>21.7</td><td>0.2403101</td></tr>
+<tr><th scope="row">10</th><td>5</td><td>21</td><td>0.2307692</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-rois-overlap/example.R" download="segmantr-sg-roi-rois-overlap-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-rois-overlap/observations.csv" download="segmantr-sg-roi-rois-overlap-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-rois-overlap/comparison.csv" download="segmantr-sg-roi-rois-overlap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-rois-overlap/comparison.png" download="segmantr-sg-roi-rois-overlap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4704)
+dat <- data.frame(y=c(1,1.1,2.4,4,6),label=letters[1:5])
+layer <- segmantR::sg_roi_layer("tiles",labels=dat$label)
+for (i in seq_len(nrow(dat))) {
+  y <- dat$y[i]
+  box <- segmantR::sg_roi_rect(2,y,9,y+8,label=dat$label[i])
+  layer <- segmantR::sg_roi_layer_add(layer,box)
+}
+pairs <- segmantR::sg_roi_rois_overlap(layer)
+ranked <- dplyr::arrange(pairs,dplyr::desc(jaccard))
+d <- sort(as.numeric(dist(dat$y)))
+stopifnot(max(abs(ranked$jaccard-(8-d)/(8+d)))<1e-7)
+tab <- data.frame(Rank=seq_along(d),Separation=d,Overlap=ranked$overlap_px,
+                  Jaccard=ranked$jaccard)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Pairwise overlap and double counting in a layer](../spectral-imaging/hyperannotatr-at-rois-overlap.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

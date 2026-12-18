@@ -1,0 +1,131 @@
+---
+title: "Collect the tables of an analysis · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we check the disposition / median cells per unit field when using cellreportR for grouped measurement?"
+categories:
+  - Research Tools in R
+  - cellreportR
+  - dplyr
+---
+
+## The question
+
+How can we check the disposition / median cells per unit field when using cellreportR for grouped measurement?
+
+In this example we use `cellreportR` and inspect `cr_tables()`. The package reference describes the operation as follows. “Gathers every tabular artefact of an experiment or report into one named list, ready for cr_export_tables().”
+
+## Set up the comparison
+
+Follow `exp` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The example explicitly sets seed, n cells per well. Change one setting at a time and keep the original output for comparison. The expression `result$disposition$median_cells_per_unit` supplies the values for the figure. The downloadable input table contains the numeric extract used for the calculation. To reproduce earlier transformations, start with the setup at the top of the script.
+
+The row column records position in the extracted vector. Keep these positions when filtering with dplyr so that skipped entries leave a visible gap. Inspect the name and meaning of each entry alongside its numerical value. The comparison preserves the original order and adds two columns that can be reconstructed without the package.
+
+## What the numbers measure
+
+Subtract the sample median to centre the values, then order them from smallest to largest. Tied entries receive the average of the positions they would occupy. This preserves the sum of the ranks, which equals half the product of the sample size and the next integer. When the entries are codes or quantities with different units, use the row and raw value for interpretation. The extra columns serve only as arithmetic checks.
+
+A single field may contain hundreds of recorded objects. A decision about the whole field can change every one of them together. Try counting the same field twice and measuring the shift in the pooled result. Give each independent unit one vote when that is the intended target. With lme4, repeated observations can instead be retained under an explicit grouping term.
+
+## Read the table
+
+The extract contains 7 finite entries. The first retained position is 1 with value 20.5. The last is 7 with value 20. The centre of the numeric vector is 20. The rank column should sum to 28. Use the unrounded extract to check ties that disappear at display precision.
+
+Try reversing the vector before repeating the calculation. Values move to different positions. Their deviations and ranks should follow the values. If an interpretation changes merely because a row moved, identify whether that position carried a time, coordinate or category meaning and preserve it explicitly.
+
+## An alternative analysis
+
+Compare aggregation to one row per unit with a multilevel fit. Count independent replicates separately from repeated readings.
+
+The R setup follows the public cellreportR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_tables() with cellreportR">
+<h3>Explore cr_tables() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-tables/comparison.png" alt="Value, Deviation, AverageRank by Row. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Value, Deviation, AverageRank by Row"><thead><tr><th scope="col">Row</th><th scope="col">Value</th><th scope="col">Deviation</th><th scope="col">AverageRank</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>20.5</td><td>0.5</td><td>5</td></tr>
+<tr><th scope="row">2</th><td>21</td><td>1</td><td>6</td></tr>
+<tr><th scope="row">3</th><td>23</td><td>3</td><td>7</td></tr>
+<tr><th scope="row">4</th><td>20</td><td>0</td><td>3.5</td></tr>
+<tr><th scope="row">5</th><td>19</td><td>-1</td><td>1.5</td></tr>
+<tr><th scope="row">6</th><td>19</td><td>-1</td><td>1.5</td></tr>
+<tr><th scope="row">7</th><td>20</td><td>0</td><td>3.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-tables/example.R" download="cellreportr-cr-tables-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-tables/observations.csv" download="cellreportr-cr-tables-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/cellreportr-cr-tables/comparison.csv" download="cellreportr-cr-tables-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-tables/comparison.png" download="cellreportr-cr-tables-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+exp <- cr_example_experiment(seed = 1, n_cells_per_well = 20)
+result <- cr_tables(exp)
+
+# Keep a numeric extract of the result for the comparison.
+field <- result$disposition$median_cells_per_unit
+v <- as.numeric(field)
+dat <- data.frame(Index = seq_along(v), Value = v)
+dat <- dplyr::filter(dat, is.finite(Value))
+tab <- data.frame(Row = dat$Index, Value = dat$Value,
+                  Deviation = dat$Value - median(dat$Value),
+                  AverageRank = rank(dat$Value, ties.method = "average"))
+stopifnot(abs(sum(tab$AverageRank) - nrow(tab) * (nrow(tab) + 1) / 2) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Mixed-Effects Models: Introduction](../regression-modelling/mixed-models-intro.qmd)
+- [cellreportR package source and reference examples](https://github.com/CTTIR/cellreportR)

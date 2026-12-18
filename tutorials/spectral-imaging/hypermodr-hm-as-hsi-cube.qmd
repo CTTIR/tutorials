@@ -1,0 +1,128 @@
+---
+title: "Verify wavelength order when converting a spectral cube · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a cube retain every intensity but lose its wavelength order?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - purrr
+---
+
+## Can a cube retain every intensity but lose its wavelength order?
+
+Build six small image planes with deliberately different ranges of values. Assign an irregular series of wavelengths so that an evenly spaced replacement axis would be easy to detect. The conversion exports the result as a cube. The source CSV includes the two spatial indices and band number for every simulated intensity.
+
+## Set up the calculation
+
+The calculation uses hypermodR with purrr. Start with the supplied R script in an empty working directory. Find the call to hm_as_hsi_cube and inspect the object passed to it before running the remaining lines. The input file contains 120 records. The results table has 6 rows, identified by the Band column.
+
+Before transferring an image or a block of values, describe the dimensions in the order used by the source. Keep a second description of the intended result. Select a few asymmetric positions and check how each one moves between the two descriptions. The small tables in these exercises preserve the quantities needed for the comparison, while the scripts construct the image objects or read the installed examples.
+
+## Read the comparison
+
+The first band at 410 has a mean near 0.0875. The final band at 700 has a mean near 0.921. The maximum absolute difference within every corresponding plane is zero. This confirms the order of the intensity planes as well as the separate comparison of their wavelength labels in this example.
+
+Wavelength ranges from 410 to 700. LargestChange remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For each band compare the complete input matrix with the converted matrix and take the largest absolute discrepancy. Also compare the number and order of wavelength labels. Checking only a global mean could miss a permutation of either bands or spatial coordinates.
+
+## Try a change
+
+Reverse the wavelength vector in a copy while leaving the values alone. The tests on pixel differences will still pass, yet the wavelength check should fail. Now exchange two entire planes without moving their labels. The second experiment illustrates why the two tests are complementary.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-as-hsi-cube/comparison.png" alt="Wavelength, Average, LargestChange by Band. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Wavelength, Average, LargestChange by Band"><thead><tr><th scope="col">Band</th><th scope="col">Wavelength</th><th scope="col">Average</th><th scope="col">LargestChange</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>410</td><td>0.0875</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>475</td><td>0.2541667</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>500</td><td>0.4208333</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>575</td><td>0.5875</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>610</td><td>0.7541667</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>700</td><td>0.9208333</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-as-hsi-cube/example.R" download="hypermodr-hm-as-hsi-cube-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-as-hsi-cube/observations.csv" download="hypermodr-hm-as-hsi-cube-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-as-hsi-cube/comparison.csv" download="hypermodr-hm-as-hsi-cube-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-as-hsi-cube/comparison.png" download="hypermodr-hm-as-hsi-cube-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4266)
+v <- array(seq_len(120) / 120, c(4, 5, 6))
+dat <- data.frame(expand.grid(Y = 1:4, X = 1:5, Band = 1:6), Value = as.vector(v))
+axis <- c(410, 475, 500, 575, 610, 700)
+image <- hypermodR::hm_dataset(v,
+  data.frame(observation_id = "one", image_id = "grid", acquisition_id = "demo"),
+  data.frame(wavelength = axis), geometry = list(origin = c(0, 0), transform = diag(3)))
+cube <- hypermodR::hm_as_hsi_cube(image, "demo")
+tab <- purrr::map_dfr(seq_along(axis), function(j) {
+  data.frame(Band = j, Wavelength = cube$wavelengths[j], Average = mean(cube$data[, , j]),
+             LargestChange = max(abs(v[, , j] - cube$data[, , j])))
+})
+stopifnot(all(axis == tab$Wavelength), max(tab$LargestChange) == 0)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconcile physical coordinates with unequal pixel dimensions](../spatial-imaging/bloodspottr-bs-as-cellspec.qmd)
+- [Estimate the size of spectral extracts from image metadata](hyperannotatr-at-hsi-meta.qmd)
+- [Preserve image extent when pixel size changes](hyperannotatr-at-pixel-size.qmd)
+- [Retain original frame identifiers through a spectral subset](hypermodr-hm-from-hv-block.qmd)
+- [Reconstruct elapsed time for irregularly spaced scans](hypervideor-hv-scan-series.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

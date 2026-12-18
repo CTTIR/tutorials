@@ -1,6 +1,7 @@
 ---
 title: Power for Repeated-Measures ANOVA
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Sample size for within-subjects designs with within-subject correlation
 categories:
   - "Sample Size & Power"
@@ -20,11 +21,13 @@ A working understanding of repeated-measures ANOVA, the sphericity assumption an
 
 ## Theory
 
-For a within-subjects design with $k$ measurements per subject, effect size $f$, and average within-subject correlation $\rho$, the non-centrality parameter of the omnibus $F$-test is approximately
+In `WebPower::wp.rmanova` the within-subject test is selected with `type = 1`. For one group, $k$ repeated observations and $n$ participants, the implementation uses
 
-$$\lambda = n f^2 \frac{k}{1 - \rho},$$
+$\nu_1=(k-1)\epsilon,\quad \nu_2=(n-1)\nu_1,\quad \lambda=n f^2\epsilon.$
 
-where $n$ is the number of subjects. Power is the tail probability of the non-central $F$ distribution evaluated at the conventional critical value. Higher $\rho$ inflates $\lambda$ and reduces required sample size; near-zero $\rho$ gives little efficiency advantage over an equivalent independent-groups ANOVA. The Cohen-conventional benchmarks for $f$ are 0.10 (small), 0.25 (medium), and 0.40 (large).
+The nonsphericity adjustment $\epsilon$ is passed as `nscor`. For four measurements its theoretical range is one third to one. Sphericity corresponds to one. This coefficient is distinct from the correlation between visits. For example, a compound symmetric covariance structure can have a substantial positive correlation and still satisfy sphericity.
+
+The inputs use the effect definition in this particular calculation. If the starting point is a vector of marginal means and a covariance matrix, derive the standardised effect for the chosen contrast and software. Transferring a value of $f$ between formulas with different noncentrality parameters changes the design.
 
 ## Assumptions
 
@@ -38,31 +41,127 @@ library(WebPower)
 wp.rmanova(f = 0.25, ng = 1, nm = 4, nscor = 1,
            alpha = 0.05, power = 0.80, type = 1)
 
-rho_grid <- seq(0.2, 0.9, by = 0.1)
-ns <- sapply(rho_grid, function(rho) {
-  wp.rmanova(f = 0.25, ng = 1, nm = 4, nscor = rho,
+eps_grid <- c(1, .75, .50, 1/3)
+ns <- sapply(eps_grid, function(eps) {
+  wp.rmanova(f = 0.25, ng = 1, nm = 4, nscor = eps,
              alpha = 0.05, power = 0.80, type = 1)$n
 })
-data.frame(rho = rho_grid, n = round(ns))
+data.frame(epsilon = eps_grid, n = ceiling(ns))
 ```
 
 ## Output & Results
 
-`wp.rmanova()` returns the required sample size at specified $f$, $k$, $\rho$, and target power. The sensitivity table shows required $n$ falling sharply as within-subject correlation increases — from 54 subjects at $\rho = 0.2$ to only 8 at $\rho = 0.9$. This dramatic dependence makes pre-specification of $\rho$ (and a defensible sensitivity range) essential to honest sample-size planning.
+The unadjusted calculation gives 175.75 participants, or 176 after rounding up. The other three rows require 215, 285 and 379 complete participants for adjustment coefficients 0.75, 0.50 and one third, respectively. All four calculations use the same four planned occasions and the same input effect of 0.25.
 
 ## Interpretation
 
-A reporting sentence: "For a within-subjects design with four time points, a medium effect ($f = 0.25$), and assumed within-subject correlation 0.5 from pilot data, $n = 34$ subjects provide 80 % power at $\alpha = 0.05$ for the omnibus $F$-test under the sphericity assumption. Sensitivity analyses across $\rho \in [0.30, 0.70]$ yield required $n$ from 47 to 23 respectively; the protocol enrols 50 to accommodate the most conservative scenario plus 15 % attrition." Always state $\rho$ and report sensitivity.
+A value of 0.5 in the second column of a correlation matrix cannot simply be entered as the nonsphericity adjustment. To inspect the calculation independently, evaluate the upper tail of the noncentral F distribution at the central 95th percentile using the degrees of freedom above. Repeat at one fewer participant to confirm the rounding boundary.
+
+## Planning around the contrast that matters
+
+With observations at baseline, one month and three months, a comparison of the last measurement with baseline uses weights of minus one, zero and one. A comparison of the average follow-up with baseline uses minus one, one half and one half. Both sets of weights sum to zero. They address different patterns of change and generally have different variances.
+
+Suppose all three measurements have variance one and every pair has correlation one half. The first contrast has variance one. The second has variance three quarters because averaging two follow-up measurements reduces some of the variation unique to each visit. The expected effects can also differ. A change that emerges only at the final visit contributes its full value to the first contrast and half its value to the second.
+
+Write the expected mean vector and covariance matrix next to the proposed contrast. Compute both the expected difference and its variance before translating them into a standardised effect. Repeat the calculation with weaker correlation at the longest interval. A sample size that works for an average change need not work for a late change, even when both analyses use exactly the same observations.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Precision and power under a normal mean model">
+<h3>Precision and power under a normal mean model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/power-repeated-measures/comparison.png" alt="Power, Width, Detectable by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Width, Detectable by N"><thead><tr><th scope="col">N</th><th scope="col">Power</th><th scope="col">Width</th><th scope="col">Detectable</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0.2009556</td><td>0.8765225</td><td>0.6264535</td></tr>
+<tr><th scope="row">40</th><td>0.3526081</td><td>0.619795</td><td>0.4429695</td></tr>
+<tr><th scope="row">60</th><td>0.4906856</td><td>0.5060605</td><td>0.3616831</td></tr>
+<tr><th scope="row">80</th><td>0.6087795</td><td>0.4382613</td><td>0.3132267</td></tr>
+<tr><th scope="row">100</th><td>0.705418</td><td>0.3919928</td><td>0.2801585</td></tr>
+<tr><th scope="row">120</th><td>0.781908</td><td>0.3578388</td><td>0.2557486</td></tr>
+<tr><th scope="row">140</th><td>0.8408792</td><td>0.3312944</td><td>0.2367772</td></tr>
+<tr><th scope="row">160</th><td>0.8853791</td><td>0.3098975</td><td>0.2214848</td></tr>
+<tr><th scope="row">180</th><td>0.9183621</td><td>0.2921742</td><td>0.2088178</td></tr>
+<tr><th scope="row">200</th><td>0.9424375</td><td>0.2771808</td><td>0.198102</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/power-repeated-measures/example.R" download="power-repeated-measures-example.R" class="no-external-icon">R script</a><a href="../../examples/power-repeated-measures/observations.csv" download="power-repeated-measures-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/power-repeated-measures/comparison.csv" download="power-repeated-measures-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/power-repeated-measures/comparison.png" download="power-repeated-measures-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4835868)
+dat <- data.frame(n = seq(20, 200, 20), sd = 1, difference = .25)
+se <- dat$sd/sqrt(dat$n)
+cut <- qnorm(.975)
+shift <- dat$difference/se
+power <- pnorm(-cut-shift) + pnorm(cut-shift, lower.tail = FALSE)
+tab <- data.frame(N = dat$n, Power = power, Width = 2*cut*se,
+                  Detectable = (cut + qnorm(.8))*se)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 
-- If sphericity is suspected to fail, inflate the calculated sample size by 10–30 % to compensate for the Greenhouse-Geisser or Huynh-Feldt corrections that will be applied at analysis time; the corrections reduce effective degrees of freedom and therefore reduce achievable power.
-- For mixed designs combining between-subjects and within-subjects factors, use `wp.rmanova(type = 2)` or `type = 3` for the appropriate stratum, or use simulation for non-standard designs; classical formulas can be brittle in mixed designs with complex interaction structures.
-- Higher numbers of repeated measurements per subject inflate power dramatically because each subject contributes more information; planners often face a trade-off between recruiting more subjects (expensive, slow) and measuring each subject more times (cheap, fast).
+- Explore a range of plausible nonsphericity adjustments before fixing recruitment. A constant percentage allowance cannot represent every covariance pattern.
+- For mixed designs use `type = 0` for a between-group effect, `type = 1` for the within-subject effect and `type = 2` for their interaction. Match the effect and degrees of freedom to the hypothesis.
+- Additional observations are useful when they distinguish plausible trajectories. Redundant visits may contribute little and can increase the chance of incomplete records.
 - When the primary scientific question is a specific contrast (a linear trend over time, a difference between two conditions), a contrast-specific power calculation typically yields more power than the omnibus $F$-test and should be used in preference; the omnibus test diffuses power across all interactions.
 - For non-Normal outcomes, unbalanced data, or designs with informative dropout, simulation via a linear mixed-effects model (using `simr::powerSim()`) is the gold-standard approach; classical formulas assume a balanced complete-data design and Normality.
-- Pilot estimates of $\rho$ have substantial uncertainty in small samples; use the lower end of a reasonable CI on $\rho$ for protective sample-size planning rather than the point estimate.
+- For a specific contrast, vary the full covariance structure in a sensitivity analysis. The smallest correlation need not be the least favourable setting for every contrast.
 
 ## R Packages Used
 
 `WebPower::wp.rmanova()` for canonical repeated-measures-ANOVA power across one-way and mixed designs; `pwr` family of functions for related ANOVA-power tools; `Superpower::ANOVA_power()` for ANOVA-design power simulation including repeated-measures structures; `simr::powerSim()` for simulation-based power on linear mixed-effects models with arbitrary covariance structure; `afex::aov_car()` for fitting the underlying ANOVA model with sphericity correction.
+
+## Further reading
+
+[WebPower documentation for the repeated-measures test](https://search.r-project.org/CRAN/refmans/WebPower/html/wp.rmanova.html)

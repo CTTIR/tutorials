@@ -1,0 +1,126 @@
+---
+title: "Evaluate a partition with silhouette widths · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does adding a cluster improve separation in the original coordinates?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - cluster
+---
+
+## Does adding a cluster improve separation in the original coordinates?
+
+Use the same simulated vectors to fit partitions with two through seven centres. For each document compare its average distance to members of its own group with the smallest average distance to another group. The resulting silhouette width gives a local measure of how well the assignment fits this distance geometry.
+
+## Set up the calculation
+
+The calculation uses scimapR with cluster. Start with the supplied R script in an empty working directory. Find the call to sm_cluster_kmeans and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 200 records. The results table has 6 rows, identified by the Groups column.
+
+A group identifier has meaning within a particular partition. To compare two independent fits, align the observations using their work identifiers and examine the overlap of their assigned groups. The same integer can name entirely different sets in two runs. Keep the input document vectors and any dimensionality reduction settings with the group assignments.
+
+## Read the comparison
+
+The average width peaks near 0.70 for four groups in this run. Increasing the count to five creates a smaller group and four negative widths. More centres can reduce within-group squared distances while placing some observations closer on average to a competing group. The criteria reward different properties.
+
+Mean ranges from 0.19129 to 0.7037. Negative ranges from 0 to 16. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Reorder the fitted group identifiers to match the row order of the distance matrix. Verify that every vector has a label and the requested number of groups is represented. Computing the distance on the original vectors keeps this assessment independent of how a later plot is projected.
+
+## Try a change
+
+Repeat each candidate count at several initialisations. Record the spread of average widths and the frequency with which a group contains very few documents. Inspect the observations with negative widths before choosing a partition for a substantive interpretation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-cluster-kmeans/comparison.png" alt="Mean, Smallest, Negative by Groups. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Smallest, Negative by Groups"><thead><tr><th scope="col">Groups</th><th scope="col">Mean</th><th scope="col">Smallest</th><th scope="col">Negative</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>0.4123959</td><td>48</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>0.5495861</td><td>47</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>0.7036992</td><td>47</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>0.5197488</td><td>17</td><td>4</td></tr>
+<tr><th scope="row">6</th><td>0.3538168</td><td>23</td><td>16</td></tr>
+<tr><th scope="row">7</th><td>0.1912907</td><td>17</td><td>8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-cluster-kmeans/example.R" download="scimapr-sm-cluster-kmeans-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-cluster-kmeans/observations.csv" download="scimapr-sm-cluster-kmeans-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-cluster-kmeans/comparison.csv" download="scimapr-sm-cluster-kmeans-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-cluster-kmeans/comparison.png" download="scimapr-sm-cluster-kmeans-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4634)
+s <- scimapR::sm_example_corpus(n_works = 200L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- data.frame(Key = rownames(s$embeddings), s$embeddings)
+distance <- dist(s$embeddings)
+tab <- do.call(rbind, lapply(2:7, function(k) {
+  fit <- scimapR::sm_cluster_kmeans(s, k = k, reducer = "none")
+  ids <- match(dat$Key, fit$works$work_id)
+  labels <- fit$works$cluster_id[ids]
+  stopifnot(!anyNA(ids), length(unique(labels)) == k)
+  sw <- cluster::silhouette(as.integer(labels), distance)[, 3]
+  data.frame(Groups = k, Mean = mean(sw), Smallest = min(table(labels)),
+             Negative = sum(sw < 0))
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Follow fixed document groups through time windows](scimapr-sm-cluster-evolution.qmd)
+- [Check how density clustering treats sparse regions](scimapr-sm-cluster-hdbscan.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [cluster documentation and references](https://cran.r-project.org/package=cluster)

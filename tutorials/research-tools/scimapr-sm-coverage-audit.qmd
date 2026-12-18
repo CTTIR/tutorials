@@ -1,0 +1,125 @@
+---
+title: "Auditing coverage against a nested reference set · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can recall stay perfect while precision changes substantially?"
+categories:
+  - "Research Tools in R"
+  - scimapR
+  - purrr
+---
+
+## How can recall stay perfect while precision changes substantially?
+
+Draw a reference list from the first records of a simulated corpus of two hundred works. Enlarge that list without altering the retrieved corpus. Because the reference is nested, every reference record has a corresponding retrieved record. The design isolates the effect of the denominator on three matching summaries.
+
+## Inspect the comparison
+
+Use `scimapR::sm_coverage_audit()` to follow the example. Recall stays at 1 to the displayed precision across all 9 rows. Precision ranges from 0.2 to 1. The first rows attaining those limits have Reference values 40 and 200, respectively. Select Reference 120 to see how the values line up in a single case. Its readings are Recall 1, Precision 0.6, F1 0.75.
+
+Follow Recall and Precision together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Reference before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+With forty reference entries, recall can reach one even though only one fifth of retrieved works belong to the list. The harmonic mean combines those two ratios. Introduce a genuinely missing reference entry with a distinct identifier and title to break the nesting. This engineered example checks matching arithmetic. It cannot measure completeness against the universe of available literature.
+
+## Keep the observation window reproducible
+
+Save a snapshot of the records, the date to which counts apply and the rule for combining duplicates. Two extracts with the same query can differ after indexing delays or record merges. Reconcile identifiers before interpreting changes in overall totals. A small table of new, removed and unchanged identifiers is often more informative than a net change, because large opposing changes can cancel.
+
+## Reproduce the result in R
+
+The accompanying extract contains 200 rows with the following fields in file order — `index`, `year`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_coverage_audit() with scimapR">
+<h3>Explore sm_coverage_audit() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-coverage-audit/comparison.png" alt="Recall, Precision, F1 by Reference. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recall, Precision, F1 by Reference"><thead><tr><th scope="col">Reference</th><th scope="col">Recall</th><th scope="col">Precision</th><th scope="col">F1</th></tr></thead><tbody>
+<tr><th scope="row">40</th><td>1</td><td>0.2</td><td>0.3333</td></tr>
+<tr><th scope="row">60</th><td>1</td><td>0.3</td><td>0.4615</td></tr>
+<tr><th scope="row">80</th><td>1</td><td>0.4</td><td>0.5714</td></tr>
+<tr><th scope="row">100</th><td>1</td><td>0.5</td><td>0.6667</td></tr>
+<tr><th scope="row">120</th><td>1</td><td>0.6</td><td>0.75</td></tr>
+<tr><th scope="row">140</th><td>1</td><td>0.7</td><td>0.8235</td></tr>
+<tr><th scope="row">160</th><td>1</td><td>0.8</td><td>0.8889</td></tr>
+<tr><th scope="row">180</th><td>1</td><td>0.9</td><td>0.9474</td></tr>
+<tr><th scope="row">200</th><td>1</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-coverage-audit/example.R" download="scimapr-sm-coverage-audit-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-coverage-audit/observations.csv" download="scimapr-sm-coverage-audit-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-coverage-audit/comparison.csv" download="scimapr-sm-coverage-audit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-coverage-audit/comparison.png" download="scimapr-sm-coverage-audit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+corpus <- sm_example_corpus(n_works = 200, seed = 42)
+dat <- data.frame(index = seq_len(200), year = corpus$works$year)
+tab <- purrr::map_dfr(seq(40,200,20), function(n) {
+  ref <- corpus$works[seq_len(n), c("work_id","doi","title","year")]
+  fit <- sm_coverage_audit(corpus, ref, by = "year")
+  data.frame(Reference = n, Recall = fit$recall, Precision = fit$precision, F1 = fit$f1)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the change in precision from the shortest reference list to the complete one, holding the retrieved set fixed.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+tail(x$Precision,1)-x$Precision[1]
+```
+
+The result from the supplied file is **0.8**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Distinguishing complete citation windows from known counts](../research-tools/scimapr-sm-citation-window.qmd)
+- [Breaking a coverage audit down by publication year](../research-tools/scimapr-sm-coverage-breakdowns.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)

@@ -1,0 +1,129 @@
+---
+title: "Detect conflicting revisions of a label mask · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two edits of the same starting mask be applied in sequence?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## Can two edits of the same starting mask be applied in sequence?
+
+Two people might open the same empty grid and independently propose different corrections. Once one correction has changed the labels, the second proposal refers to a previous state. The exercise stores the initial revision, applies a polygon of known size and repeats the operation using the original revision on the updated result.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_mask_revision and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Side column.
+
+The script constructs the grid in memory. The downloadable table records the sizes used to draw the shapes. All measurements use a single pixel grid with equal horizontal and vertical units. There is no physical calibration. Before applying the same calculation to another drawing, decide whether the quantity of interest is a geometric area, a count of labelled pixels or a proportion relative to a specified field.
+
+## Read the comparison
+
+Every row starts from a fresh copy of the empty grid. A square with side three marks nine positions. A square with side six marks 36. Changed records whether a new revision was observed. Refused indicates that the repeated call using the old value returned an error. Read these columns separately from the number of marked pixels.
+
+Marked ranges from 1 to 36. Refused remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+An error on its own does not identify the cause. Print the captured condition and check that it reports a revision mismatch. As a positive control, the same polygon was accepted on the original grid. Preserve the old and new states when the history of a correction matters.
+
+## Try a change
+
+Repeat the second call after first reading the new revision. Inspect the result of the operation on the current grid and compare its labels with those of the first correction. Decide whether overlapping marks should be merged, kept separate or explicitly reviewed before changing any labels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-mask-revision/comparison.png" alt="Marked, Changed, Refused by Side. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Marked, Changed, Refused by Side"><thead><tr><th scope="col">Side</th><th scope="col">Marked</th><th scope="col">Changed</th><th scope="col">Refused</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>4</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>9</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>16</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>25</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>36</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-mask-revision/example.R" download="segmantr-sg-mask-revision-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-mask-revision/observations.csv" download="segmantr-sg-mask-revision-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-mask-revision/comparison.csv" download="segmantr-sg-mask-revision-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-mask-revision/comparison.png" download="segmantr-sg-mask-revision-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4677)
+dat <- data.frame(Side = 1:6)
+base <- segmantR::new_sg_mask(matrix(0L, 10, 10))
+rev0 <- segmantR::sg_mask_revision(base)
+tab <- purrr::map_dfr(dat$Side, function(n) {
+  b <- 1 + n
+  polygon <- list(type = "Polygon", coordinates = list(list(c(1,1), c(b,1),
+                  c(b,b), c(1,b), c(1,1))))
+  out <- segmantR::sg_canvas_correct(base, polygon, expected_revision = rev0)
+  next_id <- segmantR::sg_mask_revision(out)
+  stale <- try(segmantR::sg_canvas_correct(out, polygon, expected_revision = rev0),
+               silent = TRUE)
+  if (inherits(stale, "try-error")) print(conditionMessage(attr(stale, "condition")))
+  data.frame(Side = n, Marked = sum(out$labels != 0L), Changed = as.integer(next_id != rev0),
+             Refused = as.integer(inherits(stale, "try-error")))
+})
+stopifnot(all(tab$Refused == 1), all(tab$Changed == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check layers against a shared image frame](segmantr-sg-roi-project.qmd)
+- [Compare pooled and typical region sizes](segmantr-sg-roi-rois.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

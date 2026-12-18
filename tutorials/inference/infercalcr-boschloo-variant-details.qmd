@@ -1,0 +1,125 @@
+---
+title: "What makes an exact test two-sided? · infercalcR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much of a difference between two exact probabilities comes from the ordering of tables?"
+categories:
+  - "Inferential Statistics"
+  - infercalcR
+  - purrr
+---
+
+## How much of a difference between two exact probabilities comes from the ordering of tables?
+
+Take one success among five trials and five among seven. The direction is defined by the first row. Enumerating possible outcomes still leaves a choice about which tables count as at least as extreme. Read the variant metadata before requesting a number. The central rule and a likelihood ordering can put different tables into the tail.
+
+## Inspect the comparison
+
+Use `infercalcR::boschloo_variant_details()` to follow the example. TwoSided ranges from 0 to 1. The first rows attaining those limits have Rule values less and minlike, respectively. The top value occurs 2 times.
+
+Open **Explore relationships** and select Boschloo vertically. Switch the horizontal choice between row number and TwoSided. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Fisher’s test conditions on the total number of successes. Boschloo’s test uses a conditional tail probability to order tables and evaluates the rejection region under a common unknown rate. The default two-sided Fisher calculation is repeated in two rows for orientation. It does not implement both orderings. Reverse the groups and check that the directional results trade places. Fix the two-sided convention before examining any observed result.
+
+## The sampling design comes before the tail rule
+
+Separate the design totals from quantities observed after sampling. Fixing both group sizes still allows the total number of successes to vary. Conditioning on that extra total produces a smaller reference set. This distinction connects the observed table to the planning problem. To compare power across designs, apply the rejection rule to every possible table and weight the accepted and rejected outcomes under the proposed rates. The count of possible outcomes alone contains no information about how often they arise.
+
+## Reproduce the result in R
+
+The accompanying extract contains 4 rows with the following fields in file order — `rule`, `alternative`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_variant_details() with infercalcR">
+<h3>Explore boschloo_variant_details() with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-variant-details/comparison.png" alt="Boschloo, FisherDefault, TwoSided by Rule. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Boschloo, FisherDefault, TwoSided by Rule"><thead><tr><th scope="col">Rule</th><th scope="col">Boschloo</th><th scope="col">FisherDefault</th><th scope="col">TwoSided</th></tr></thead><tbody>
+<tr><th scope="row">minlike</th><td>0.1649043</td><td>0.2424242</td><td>1</td></tr>
+<tr><th scope="row">central</th><td>0.1070896</td><td>0.2424242</td><td>1</td></tr>
+<tr><th scope="row">less</th><td>0.05354478</td><td>0.1212121</td><td>0</td></tr>
+<tr><th scope="row">greater</th><td>0.9567736</td><td>0.9924242</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-variant-details/example.R" download="infercalcr-boschloo-variant-details-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-variant-details/observations.csv" download="infercalcr-boschloo-variant-details-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infercalcr-boschloo-variant-details/comparison.csv" download="infercalcr-boschloo-variant-details-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-variant-details/comparison.png" download="infercalcr-boschloo-variant-details-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+# Read the direction before comparing probabilities.
+variants <- boschloo_variant_details()
+dat <- data.frame(rule = names(variants),
+                  alternative = vapply(variants, function(x) x$alternative, ""))
+tab <- purrr::map_dfr(dat$rule, function(v) {
+  info <- boschloo_variant_details(v)
+  f <- fisher.test(matrix(c(1, 4, 5, 2), 2, byrow = TRUE),
+                   alternative = if (info$two_sided) "two.sided" else v)
+  data.frame(Rule = v, Boschloo = boschloo_test(1,5,5,7,variant = v)$p_value,
+             FisherDefault = f$p.value, TwoSided = as.integer(info$two_sided))
+})
+stopifnot(all(tab$Boschloo >= 0 & tab$Boschloo <= 1))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Subtract the central probability from the likelihood-ordered probability. This isolates a convention change while keeping the observed table fixed.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+with(x, Boschloo[Rule == "minlike"] - Boschloo[Rule == "central"])
+```
+
+The result from the supplied file is **0.05781479**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Enumerating two binomial samples with unequal rates](../inference/infercalcr-binomial-table-space.qmd)
+- [How an objective moves a classification threshold](../classification-metrics/infercalcr-select-cutoff.qmd)
+- [infercalcR in the package guide](../../methods.qmd#infercalcr) · [source for the example version](https://github.com/CTTIR/infercalcR/tree/a899b4c3ad409f19712b6e7d9b1b9fed3cb56737) · [R package versions](../../examples/packages.csv)

@@ -1,0 +1,130 @@
+---
+title: "Rebuild a difference in differences from yearly counts · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can yearly group differences reconstruct a regression interaction?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## How can yearly group differences reconstruct a regression interaction?
+
+Assign simulated publications at random to two fictional groups. Count their yearly output and choose 2020 as a demonstration breakpoint. Estimate a linear model with group, period and their interaction. The interaction compares the change in group A with the corresponding change in group B on the count scale.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_did and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 200 records. The results table has 10 rows, identified by the year column.
+
+The simulated collection supports several temporal comparisons. A work's publication year, the year of a citation and the year at which a collection is observed play different roles. Rebuild annual totals from the original identifiers before analysing an apparent trend. Short observation windows can leave recent works with less opportunity to accumulate links.
+
+## Read the comparison
+
+The yearly gaps average minus 1.2 in the first five years and 1.2 in the second five. The difference between these averages is 2.4. The group assignment was simulated and the breakpoint has no substantive intervention behind it. The exercise isolates the arithmetic of the interaction.
+
+A ranges from 6 to 18. Gap ranges from -5 to 5. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script explicitly requests a Gaussian model and reconstructs its interaction with a second linear fit. For a direct check, average the annual gaps on either side of the breakpoint. A model using a logarithmic link would require a different interpretation of the interaction coefficient.
+
+## Try a change
+
+Move the breakpoint one year earlier and compare both the number of observations in each period and the estimated interaction. Then inspect the yearly differences before the original breakpoint. A meaningful application would require a reasonable comparison group and assumptions about the trends expected without the intervention.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-did/comparison.png" alt="A, B, Gap by year. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="A, B, Gap by year"><thead><tr><th scope="col">year</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">2015</th><td>10</td><td>8</td><td>2</td></tr>
+<tr><th scope="row">2016</th><td>7</td><td>11</td><td>-4</td></tr>
+<tr><th scope="row">2017</th><td>11</td><td>6</td><td>5</td></tr>
+<tr><th scope="row">2018</th><td>6</td><td>11</td><td>-5</td></tr>
+<tr><th scope="row">2019</th><td>7</td><td>11</td><td>-4</td></tr>
+<tr><th scope="row">2020</th><td>18</td><td>13</td><td>5</td></tr>
+<tr><th scope="row">2021</th><td>8</td><td>10</td><td>-2</td></tr>
+<tr><th scope="row">2022</th><td>12</td><td>8</td><td>4</td></tr>
+<tr><th scope="row">2023</th><td>12</td><td>10</td><td>2</td></tr>
+<tr><th scope="row">2024</th><td>9</td><td>12</td><td>-3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-did/example.R" download="scimapr-sm-did-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-did/observations.csv" download="scimapr-sm-did-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-did/comparison.csv" download="scimapr-sm-did-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-did/comparison.png" download="scimapr-sm-did-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4636)
+s <- scimapR::sm_example_corpus(n_works = 200L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$works[c("work_id", "year")]
+dat$Group <- sample(rep(c("A", "B"), each = 100))
+s$authorships$institution_name <- dat$Group[match(s$authorships$work_id, dat$work_id)]
+fit <- scimapR::sm_did(s, treated = "A", control = "B", intervention_year = 2020,
+                       outcome = "count", family = "gaussian")
+r <- fit$series
+r$post <- as.integer(r$year >= 2020)
+direct <- lm(value ~ group * post, data = r)
+stopifnot(abs(tail(coef(direct), 1) - fit$did_estimate$estimate) < 1e-8)
+tab <- dplyr::summarise(dplyr::group_by(r, year), A = sum(value[group == "treated"]),
+                          B = sum(value[group == "control"]), Gap = A - B)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspect a segmented trend and its continuation](scimapr-sm-its.qmd)
+- [Decompose a citation index into three sets](scimapr-sm-metric-disruption.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

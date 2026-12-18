@@ -1,0 +1,292 @@
+---
+title: "Repeated readings and standard curves"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Use a rectangular layout of simulated readings with row, column, batch and replicate keys."
+categories:
+  - Research Workflows
+  - workflow
+  - qviewparsR
+  - cellreportR
+  - songR
+---
+
+## The question
+
+Use a rectangular layout of simulated readings with row, column, batch and replicate keys. Keep the known standards apart from the unknown values.
+
+## A worked route
+
+Ten standards appear in three batches with three replicates each. The simulated response contains weak curvature and an additive batch shift. Remove levels two and seven from every batch before fitting either curve. The omitted readings then provide an interpolation check at levels that neither model saw. The remaining levels anchor the two ends of the interval.
+
+The derivative of the quadratic must stay positive across the chosen domain for a unique increasing inverse. At level two the mean absolute errors of the straight and curved fits are about 0.43 and 0.30. At level seven they are about 0.47 and 0.27. Compare residuals by batch before attributing a large discrepancy to the calibration function. The standard deviation here combines repeat and batch variation.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Reference levels crossed with three batches
+set.seed(2026)
+dat <- expand.grid(level = 0:9, batch = factor(1:3), replicate = 1:3)
+dat$response <- with(dat, 2 + 3*level + .12*level^2 +
+  as.numeric(batch)/4 + rnorm(nrow(dat), 0, .35))
+stopifnot(!anyDuplicated(dat[1:3]))
+print(xtabs(~ level + batch, dat))
+fit <- subset(dat, !level %in% c(2, 7))
+linear <- lm(response ~ level + batch, fit)
+curve <- lm(response ~ level + I(level^2) + batch, fit)
+stopifnot(all(coef(curve)[2] + 2 * coef(curve)[3] * 0:9 > 0))
+dat$linear <- predict(linear, dat)
+dat$curve <- predict(curve, dat)
+tab <- dat |> dplyr::group_by(level) |>
+  dplyr::summarise(Mean = mean(response), Spread = sd(response),
+    LinearError = mean(abs(response - linear)),
+    CurveError = mean(abs(response - curve)))
+print(tab[tab$level %in% c(2, 7), ])
+print(broom::tidy(curve, conf.int = TRUE))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Cross-Tabulations](../descriptive-statistics/cross-tabulations.qmd)
+
+Validate the layout by comparing the expected and observed keys. List missing wells and duplicate readings separately.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Enumerate the expected layout before reading the responses"}
+
+```r
+layout <- expand.grid(level = 0:9, batch = factor(1:3), replicate = 1:3)
+key <- names(layout)
+print(dplyr::anti_join(layout, dat, by = key))
+stopifnot(!anyDuplicated(dat[key]), nrow(dat) == nrow(layout))
+```
+
+:::
+
+### 2 · [Simple Linear Regression](../regression-modelling/simple-linear-regression.qmd)
+
+Fit a straight reference curve and inspect the residuals against concentration. Mark the range supported by standards.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Group the residuals by known standard concentration"}
+
+```r
+res <- broom::augment(linear, data = fit)
+print(aggregate(.resid ~ level, res, mean))
+print(range(fit$level))
+```
+
+:::
+
+### 3 · [Polynomial Regression](../regression-modelling/polynomial-regression.qmd)
+
+Compare curvature against the straight fit on withheld standards. Check that the fitted response remains invertible over the selected range.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Confirm that two excluded levels have independent prediction errors"}
+
+```r
+hold <- subset(dat, level %in% c(2,7))
+print(with(hold, c(line = mean(abs(response - linear)),
+                   curve = mean(abs(response - curve)))))
+print(range(coef(curve)[2] + 2 * coef(curve)[3] * seq(0,9,.01)))
+```
+
+:::
+
+### 4 · [Coefficient of Variation](../descriptive-statistics/coefficient-of-variation.qmd)
+
+Separate repeat variation from batch shifts. Near zero, compare absolute spread with relative spread.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Calculate within-batch variation separately from variation between batches"}
+
+```r
+repeat_sd <- aggregate(response ~ level + batch, dat, sd)
+batch_mean <- aggregate(response ~ level + batch, dat, mean)
+print(aggregate(response ~ level, repeat_sd, mean))
+print(aggregate(response ~ level, batch_mean, sd))
+```
+
+:::
+
+### 5 · [Mixed-Effects Models: Introduction](../regression-modelling/mixed-models-intro.qmd)
+
+Contrast an average per independent unit with a model retaining replicate variation. Check the effective number of units.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Fit an illustrative batch intercept and compare the fixed curve"}
+
+```r
+mixed <- lme4::lmer(response ~ level + I(level^2) + (1|batch), data = fit)
+print(lme4::fixef(mixed))
+print(lme4::isSingular(mixed))
+stopifnot(nlevels(fit$batch) == 3)
+```
+
+:::
+
+### 6 · [Forest Plots (Visualisation)](../visualisation/forest-plots-viz.qmd)
+
+Display group contrasts and uncertainty with a reference line. Reconcile exclusions and final counts with the input layout.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Retain a common zero for the two batch differences"}
+
+```r
+ci <- subset(broom::tidy(curve, conf.int = TRUE), grepl("batch", term))
+print(ggplot2::ggplot(ci, ggplot2::aes(estimate, term)) +
+  ggplot2::geom_vline(xintercept = 0, linetype = 2) +
+  ggplot2::geom_segment(ggplot2::aes(x = conf.low, xend = conf.high, yend = term)) +
+  ggplot2::geom_point())
+stopifnot(nobs(curve) + nrow(hold) == nrow(layout))
+```
+
+:::
+
+## Inspect the calculation
+
+Mean ranges from 2.3503 for 0 to 39.371 for 9. Spread ranges from 0.21416 for 0 to 0.62049 for 5. LinearError ranges from 0.3804 for 8 to 1.416 for 9. CurveError ranges from 0.20314 for 8 to 0.39462 for 5.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 3">
+<h3>Run the worked example for path 3</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-reference-levels/comparison.png" alt="Mean, Spread, LinearError, CurveError by level. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, LinearError, CurveError by level"><thead><tr><th scope="col">level</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">LinearError</th><th scope="col">CurveError</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2.350279</td><td>0.2141649</td><td>1.34359</td><td>0.2417778</td></tr>
+<tr><th scope="row">1</th><td>5.637308</td><td>0.3997779</td><td>0.5252158</td><td>0.2162171</td></tr>
+<tr><th scope="row">2</th><td>8.829459</td><td>0.26112</td><td>0.4334549</td><td>0.2971267</td></tr>
+<tr><th scope="row">3</th><td>12.56247</td><td>0.3804359</td><td>0.7604341</td><td>0.2364348</td></tr>
+<tr><th scope="row">4</th><td>16.19415</td><td>0.4433591</td><td>1.234153</td><td>0.2800409</td></tr>
+<tr><th scope="row">5</th><td>20.6046</td><td>0.6204893</td><td>0.9291095</td><td>0.3946241</td></tr>
+<tr><th scope="row">6</th><td>24.89757</td><td>0.5553451</td><td>0.7415424</td><td>0.3555223</td></tr>
+<tr><th scope="row">7</th><td>29.30535</td><td>0.3205976</td><td>0.4745687</td><td>0.2714118</td></tr>
+<tr><th scope="row">8</th><td>34.23032</td><td>0.4045635</td><td>0.3804</td><td>0.2031388</td></tr>
+<tr><th scope="row">9</th><td>39.37135</td><td>0.5466537</td><td>1.416034</td><td>0.2551196</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-reference-levels/example.R" download="workflow-reference-levels-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-reference-levels/observations.csv" download="workflow-reference-levels-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-reference-levels/comparison.csv" download="workflow-reference-levels-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-reference-levels/comparison.png" download="workflow-reference-levels-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Reference levels crossed with three batches
+set.seed(2026)
+dat <- expand.grid(level = 0:9, batch = factor(1:3), replicate = 1:3)
+dat$response <- with(dat, 2 + 3*level + .12*level^2 +
+  as.numeric(batch)/4 + rnorm(nrow(dat), 0, .35))
+stopifnot(!anyDuplicated(dat[1:3]))
+print(xtabs(~ level + batch, dat))
+fit <- subset(dat, !level %in% c(2, 7))
+linear <- lm(response ~ level + batch, fit)
+curve <- lm(response ~ level + I(level^2) + batch, fit)
+stopifnot(all(coef(curve)[2] + 2 * coef(curve)[3] * 0:9 > 0))
+dat$linear <- predict(linear, dat)
+dat$curve <- predict(curve, dat)
+tab <- dat |> dplyr::group_by(level) |>
+  dplyr::summarise(Mean = mean(response), Spread = sd(response),
+    LinearError = mean(abs(response - linear)),
+    CurveError = mean(abs(response - curve)))
+print(tab[tab$level %in% c(2, 7), ])
+print(broom::tidy(curve, conf.int = TRUE))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Enumerate the expected layout before reading the responses
+  layout <- expand.grid(level = 0:9, batch = factor(1:3), replicate = 1:3)
+  key <- names(layout)
+  print(dplyr::anti_join(layout, dat, by = key))
+  stopifnot(!anyDuplicated(dat[key]), nrow(dat) == nrow(layout))
+
+  # 2. Group the residuals by known standard concentration
+  res <- broom::augment(linear, data = fit)
+  print(aggregate(.resid ~ level, res, mean))
+  print(range(fit$level))
+
+  # 3. Confirm that two excluded levels have independent prediction errors
+  hold <- subset(dat, level %in% c(2,7))
+  print(with(hold, c(line = mean(abs(response - linear)),
+                     curve = mean(abs(response - curve)))))
+  print(range(coef(curve)[2] + 2 * coef(curve)[3] * seq(0,9,.01)))
+
+  # 4. Calculate within-batch variation separately from variation between batches
+  repeat_sd <- aggregate(response ~ level + batch, dat, sd)
+  batch_mean <- aggregate(response ~ level + batch, dat, mean)
+  print(aggregate(response ~ level, repeat_sd, mean))
+  print(aggregate(response ~ level, batch_mean, sd))
+
+  # 5. Fit an illustrative batch intercept and compare the fixed curve
+  mixed <- lme4::lmer(response ~ level + I(level^2) + (1|batch), data = fit)
+  print(lme4::fixef(mixed))
+  print(lme4::isSingular(mixed))
+  stopifnot(nlevels(fit$batch) == 3)
+
+  # 6. Retain a common zero for the two batch differences
+  ci <- subset(broom::tidy(curve, conf.int = TRUE), grepl("batch", term))
+  print(ggplot2::ggplot(ci, ggplot2::aes(estimate, term)) +
+    ggplot2::geom_vline(xintercept = 0, linetype = 2) +
+    ggplot2::geom_segment(ggplot2::aes(x = conf.low, xend = conf.high, yend = term)) +
+    ggplot2::geom_point())
+  stopifnot(nobs(curve) + nrow(hold) == nrow(layout))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reading a descriptive table as one observation changes](../descriptive-statistics/infercalcr-describe-data.qmd)
+- [Polynomial Regression](../regression-modelling/polynomial-regression.qmd)
+- [Workflow directory](../../workflows.qmd#path-3)

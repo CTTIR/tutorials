@@ -1,0 +1,126 @@
+---
+title: "Map logical grid selections to active sensors · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a rectangular selection contain fewer active sensors than grid positions?"
+categories:
+  - Spatial Image Analysis
+  - pressR
+  - dplyr
+---
+
+## Why can a rectangular selection contain fewer active sensors than grid positions?
+
+A measurement array can be stored in a rectangular grid even when the instrument contains no sensor at some addresses. Select the first two rows, then increase the selection in two-row increments. Compare the number of logical cells selected with the number of recorded channels that map to those cells.
+
+## Set up the calculation
+
+The calculation uses pressR with dplyr. Start with the supplied R script in an empty working directory. Find the call to pr_mask and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 248 records. The results table has 8 rows, identified by the Bands column.
+
+A channel can represent a colour component or an individual measurement position. In either case, check the mapping between a column and the quantity it represents before calculating a summary. A synthetic gradient is useful for detecting a reversed axis. A known layout is useful for finding positions that are stored in the grid but absent from the instrument.
+
+## Read the comparison
+
+The first two rows contain 32 logical positions and only 24 active sensors. The complete grid contains 256 positions and 248 mapped sensors. In this layout all eight unused positions appear in the initial band. Using the full rectangular count as an averaging denominator would underestimate the average of observed channels.
+
+Selected ranges from 32 to 256. Unused remains at 8. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent calculation filters the coordinate table by row number. Compare its size against the list of selected sensor columns in the package object. Check coordinate uniqueness if two channels could refer to the same grid position. The example assumes a single channel for each active address.
+
+## Try a change
+
+Select alternating columns and repeat the comparison. Then invert the selection. Under a one-to-one mapping, the number of sensors in the two complementary selections should sum to the total number of mapped sensors. Confirm that no channel appears in both sets.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-mask/comparison.png" alt="Selected, Sensors, Unused by Bands. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Selected, Sensors, Unused by Bands"><thead><tr><th scope="col">Bands</th><th scope="col">Selected</th><th scope="col">Sensors</th><th scope="col">Unused</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>32</td><td>24</td><td>8</td></tr>
+<tr><th scope="row">4</th><td>64</td><td>56</td><td>8</td></tr>
+<tr><th scope="row">6</th><td>96</td><td>88</td><td>8</td></tr>
+<tr><th scope="row">8</th><td>128</td><td>120</td><td>8</td></tr>
+<tr><th scope="row">10</th><td>160</td><td>152</td><td>8</td></tr>
+<tr><th scope="row">12</th><td>192</td><td>184</td><td>8</td></tr>
+<tr><th scope="row">14</th><td>224</td><td>216</td><td>8</td></tr>
+<tr><th scope="row">16</th><td>256</td><td>248</td><td>8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-mask/example.R" download="pressr-pr-mask-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-mask/observations.csv" download="pressr-pr-mask-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-mask/comparison.csv" download="pressr-pr-mask-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-mask/comparison.png" download="pressr-pr-mask-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4576)
+layout <- pressR::pr_layout_saddle("horse")
+dat <- layout$coords_mm[c("row", "col")]
+grid <- matrix(FALSE, layout$grid_rows, layout$grid_cols)
+tab <- do.call(rbind, lapply(seq(2, nrow(grid), 2), function(k) {
+  take <- row(grid) <= k
+  m <- pressR::pr_mask(take, "bands", layout)
+  active <- dplyr::filter(dat, row <= k)
+  stopifnot(m$n_sensors == nrow(active))
+  data.frame(Bands = k, Selected = sum(take), Sensors = m$n_sensors,
+             Unused = sum(take) - m$n_sensors)
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separate synthetic colour components with a known basis](segmantr-sg-stain-deconvolve.qmd)
+- [Compare contact summaries across pressure thresholds](pressr-pr-summary.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

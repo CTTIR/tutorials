@@ -1,0 +1,129 @@
+---
+title: "Studentised permutation with unequal spread"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What changes when a permutation statistic accounts for unequal variances and group sizes?"
+categories:
+  - Inferential Statistics
+  - stats
+  - purrr
+---
+
+## What changes when a permutation statistic accounts for unequal variances and group sizes?
+
+Compare a small group of fifteen noisy observations with a group three times as large whose measurements are much less variable. Both the sample size and the variance enter the uncertainty of a mean. A large deviation in the smaller group therefore has considerable influence on the estimated contrast.
+
+## Building the comparison
+
+Calculate the mean difference first. For the second statistic divide it by the square root of the sum of the two estimated variances of the means. This is the Welch scaling. A direct two-sample calculation provides an analytic comparison using approximate degrees of freedom. The permutation procedure obtains a reference distribution by rearranging labels.
+
+Each shuffle preserves the two group sizes. Recalculate both the numerator and the denominator on the newly assigned groups. Holding the original denominator fixed across all rearrangements would simply rescale every comparison by the same constant. It could never change which absolute values exceed the observed one.
+
+## Reading the results
+
+Use the same random permutations for both statistics so that a change in the comparison reflects the choice of statistic. Include the observed arrangement in the Monte Carlo tail calculation. With 2,999 random shuffles the raw and studentised tail fractions are about 0.058 and 0.267. The smaller number is especially vulnerable to a mismatch between the pooled and original variances.
+
+At the first checkpoint only ninety-nine random assignments have been drawn. The raw comparison then gives 0.04. A decision based on this early checkpoint would depend heavily on the simulation length.
+
+## A further experiment
+
+Exact permutation reasoning requires exchangeability under the relevant null. Equality of means alone does not ensure exchangeability. Studentisation can improve large-sample behaviour for a weak null under suitable moment and sample-size conditions. With a small group, investigate repeated samples under equal means and unequal spreads before relying on nominal error rates.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Studentised permutation with unequal spread">
+<h3>Studentised permutation with unequal spread</h3>
+<img class="example-static" loading="lazy" src="../../examples/studentized-permutation/comparison.png" alt="Raw, Student by Draws. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Student by Draws"><thead><tr><th scope="col">Draws</th><th scope="col">Raw</th><th scope="col">Student</th></tr></thead><tbody>
+<tr><th scope="row">99</th><td>0.04</td><td>0.3</td></tr>
+<tr><th scope="row">199</th><td>0.06</td><td>0.29</td></tr>
+<tr><th scope="row">499</th><td>0.068</td><td>0.248</td></tr>
+<tr><th scope="row">999</th><td>0.061</td><td>0.269</td></tr>
+<tr><th scope="row">1499</th><td>0.06466667</td><td>0.278</td></tr>
+<tr><th scope="row">1999</th><td>0.064</td><td>0.273</td></tr>
+<tr><th scope="row">2499</th><td>0.058</td><td>0.2672</td></tr>
+<tr><th scope="row">2999</th><td>0.057</td><td>0.267</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/studentized-permutation/example.R" download="studentized-permutation-example.R" class="no-external-icon">R script</a><a href="../../examples/studentized-permutation/observations.csv" download="studentized-permutation-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/studentized-permutation/comparison.csv" download="studentized-permutation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/studentized-permutation/comparison.png" download="studentized-permutation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(828)
+dat <- data.frame(g=rep(c("A","B"),c(15,45)),
+                  y=c(rnorm(15,.7,3),rnorm(45)))
+measure <- function(y) {
+  a <- y[1:15]; b <- y[16:60]
+  delta <- mean(a)-mean(b)
+  c(delta,delta/sqrt(var(a)/15+var(b)/45))
+}
+obs <- measure(dat$y)
+sim <- purrr::map_dfr(1:2999,function(i) {
+  z <- measure(sample(dat$y))
+  data.frame(raw=z[1],student=z[2])
+})
+tab <- data.frame(Draws=c(99,199,499,999,1499,1999,2499,2999))
+tail_p <- function(x,t) sapply(tab$Draws,function(n)
+ (1+sum(abs(x[1:n])>=abs(t)))/(1+n))
+tab$Raw <- tail_p(sim$raw,obs[1])
+tab$Student <- tail_p(sim$student,obs[2])
+print(t.test(y~g,dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Permutation Tests](permutation-tests.qmd)
+- [Wild bootstrap for a regression slope](wild-bootstrap.qmd)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

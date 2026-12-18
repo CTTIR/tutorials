@@ -1,0 +1,116 @@
+---
+title: "Estimate collection sizes from a file inventory · sonographR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why is the largest collection by file count sometimes the smallest by size?"
+categories:
+  - DICOM Imaging
+  - sonographR
+  - dplyr
+---
+
+## Why is the largest collection by file count sometimes the smallest by size?
+
+The package provides a file inventory with a collection identifier and a declared byte count. Group these records before retrieving any images. Compare the number of files, the combined size and the largest individual item within each collection. The calculation uses catalogue entries only and transfers no image data.
+
+## Set up the calculation
+
+The calculation uses sonographR with dplyr. Start with the supplied R script in an empty working directory. Find the call to ultrasound_downloads and inspect the object passed to it before running the remaining lines. The input file contains 16 records. The results table has 3 rows, identified by the collection column.
+
+A catalogue row, a requested operation and a saved result represent different stages of a project. Decide which one the summary table counts and preserve its identifier. Compare the returned status with the expected inventory before making statements about completed work. The examples create temporary objects or read a supplied file list without requiring a personal image collection.
+
+## Read the comparison
+
+One collection contains twelve files totalling roughly twelve binary megabytes. Another contains a single file of about 61.3 binary megabytes. Counting files would reverse their order by size. The largest item also matters when planning an operation that needs a whole file available at once.
+
+Files ranges from 1 to 12. Largest ranges from 2.2518 to 61.321. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum byte counts before converting to MiB by dividing by 1,024 squared. Reconcile grouped counts with the original inventory and inspect repeated identifiers. The published table is an estimate based on the package catalogue. The actual files and their current terms must be checked at the original sources before use.
+
+## Try a change
+
+Sort the inventory by decreasing byte count. Calculate the cumulative fraction of all listed bytes accounted for by the first three files. Then compare a plan that processes one item at a time with a plan retaining the entire collection. Expanded images and temporary outputs require additional space.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/sonographr-ultrasound-downloads/comparison.png" alt="Files, Bytes, MiB, Largest by collection. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Files, Bytes, MiB, Largest by collection"><thead><tr><th scope="col">collection</th><th scope="col">Files</th><th scope="col">Bytes</th><th scope="col">MiB</th><th scope="col">Largest</th></tr></thead><tbody>
+<tr><th scope="row">liver</th><td>1</td><td>6.42994e+07</td><td>61.32068</td><td>61.32068</td></tr>
+<tr><th scope="row">monai</th><td>12</td><td>1.260464e+07</td><td>12.02073</td><td>2.251753</td></tr>
+<tr><th scope="row">prostate</th><td>3</td><td>4.489109e+07</td><td>42.81148</td><td>15.31657</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sonographr-ultrasound-downloads/example.R" download="sonographr-ultrasound-downloads-example.R" class="no-external-icon">R script</a><a href="../../examples/sonographr-ultrasound-downloads/observations.csv" download="sonographr-ultrasound-downloads-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/sonographr-ultrasound-downloads/comparison.csv" download="sonographr-ultrasound-downloads-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sonographr-ultrasound-downloads/comparison.png" download="sonographr-ultrasound-downloads-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4743)
+s <- sonographR::ultrasound_downloads()
+dat <- dplyr::select(s, id, collection, bytes)
+tab <- dplyr::summarise(dplyr::group_by(dat, collection), Files = dplyr::n(),
+                        Bytes = sum(bytes), MiB = Bytes / 1024^2, Largest = max(bytes) / 1024^2)
+stopifnot(sum(tab$Files) == nrow(dat), sum(tab$Bytes) == sum(dat$bytes))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check which image results a repeated batch reuses](../spatial-imaging/mssrscopr-mssr-batch.qmd)
+- [Reconcile pending imaging steps against a requested subset](scimagr-sci-run-pipeline.qmd)
+- [Test the sensitivity of a project schedule to an optional stage](tbimagr-tbi-run-pipeline.qmd)
+- [sonographR example and implementation](https://github.com/CTTIR/sonographR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

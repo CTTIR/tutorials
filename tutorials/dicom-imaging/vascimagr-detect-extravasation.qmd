@@ -1,0 +1,127 @@
+---
+title: "Separate component counts from retained volume in a phantom · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many objects disappear when a minimum size rises?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - purrr
+---
+
+## How many objects disappear when a minimum size rises?
+
+A digital volume contains two selected connected regions of different sizes. For each minimum volume, the script runs the complete selection again and compares the retained volume with a simple filter on the first component table. The original grid, intensity settings and two exclusion and reference masks stay fixed throughout.
+
+## Set up the calculation
+
+The calculation uses vascimagR with purrr. Start with the supplied R script in an empty working directory. Find the call to detect_extravasation and inspect the object passed to it before running the remaining lines. The input file contains 2 records. The results table has 6 rows, identified by the Limit column.
+
+These examples study software behaviour on artificial inputs. Begin with the rule for an individual observation, then examine what happens when selected positions are grouped into regions and compared over time. The image exercises read the full synthetic volumes from the installed package and save a compact numerical extract. Use the script to recover the original grid whenever the spatial relationships matter.
+
+## Read the comparison
+
+At a minimum of 0.1 millilitres two regions contribute a total of 1.68. At 0.25 the smaller region of 0.248 drops out, leaving 1.432. The count halves while the total falls by about fifteen percent. At 1.5 neither region remains. A zero total in this final row represents an empty selection within an available image.
+
+Count ranges from 0 to 2. Direct ranges from 0 to 1.68. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Sum the component volumes in the input CSV after applying each size limit. That quick check is valid here because component formation is held fixed and only whole objects are removed. Check the original masks whenever a second operation can change which voxels touch.
+
+## Try a change
+
+Add limits immediately below and above the smaller component. Recreate the curve with a step plot, placing the horizontal segments according to the inclusion rule. Then change an intensity setting and check whether a filter on the original table still works. A changed mask can split or join components.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-detect-extravasation/comparison.png" alt="Count, Total, Direct by Limit. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Total, Direct by Limit"><thead><tr><th scope="col">Limit</th><th scope="col">Count</th><th scope="col">Total</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>2</td><td>1.68</td><td>1.68</td></tr>
+<tr><th scope="row">0.2</th><td>2</td><td>1.68</td><td>1.68</td></tr>
+<tr><th scope="row">0.25</th><td>1</td><td>1.432</td><td>1.432</td></tr>
+<tr><th scope="row">0.4</th><td>1</td><td>1.432</td><td>1.432</td></tr>
+<tr><th scope="row">0.8</th><td>1</td><td>1.432</td><td>1.432</td></tr>
+<tr><th scope="row">1.5</th><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-detect-extravasation/example.R" download="vascimagr-detect-extravasation-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-detect-extravasation/observations.csv" download="vascimagr-detect-extravasation-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/vascimagr-detect-extravasation/comparison.csv" download="vascimagr-detect-extravasation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-detect-extravasation/comparison.png" download="vascimagr-detect-extravasation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4784)
+ct <- vascimagR::vsc_example("spleen", phase = "portal")
+a <- b <- vascimagR::read_image(vascimagR::vsc_example("spleen", "vessels"))
+a$data[!a$data %in% 1:3] <- 0L
+b$data[!b$data %in% 4:6] <- 0L
+find <- function(x) vascimagR::detect_extravasation(ct, exclude = a, organs = b,
+                                                   min_volume_ml = x)
+z <- find(.1)
+dat <- as.data.frame(z)[c("component", "volume_ml", "mean_hu", "max_hu")]
+tab <- purrr::map_dfr(c(.1, .2, .25, .4, .8, 1.5), function(k) {
+  obj <- find(k)
+  data.frame(Limit = k, Count = nrow(obj), Total = sum(obj$volume_ml),
+             Direct = sum(dat$volume_ml[dat$volume_ml >= k]))
+})
+stopifnot(all(diff(tab$Count) <= 0), max(abs(tab$Total - tab$Direct)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Trace the order of conditions in a two-channel rule](vascimagr-ct-phase.qmd)
+- [Track connected regions across three phantom frames](vascimagr-extravasation-dynamics.qmd)
+- [vascimagR example and implementation](https://github.com/CTTIR/vascimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

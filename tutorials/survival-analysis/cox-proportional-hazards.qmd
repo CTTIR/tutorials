@@ -1,6 +1,7 @@
 ---
 title: Cox Proportional Hazards Regression
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Semi-parametric regression for survival data with arbitrary baseline hazard
 categories:
   - Survival Analysis
@@ -56,6 +57,95 @@ cox.zph(fit)
 
 A reporting sentence: "A multivariable Cox proportional-hazards model adjusted for age, sex, and ECOG performance status estimated that each additional year of age increased the hazard of death by 2 % (HR 1.02, 95 % CI 1.00 to 1.04, $p = 0.04$); female sex was associated with a 40 % lower hazard (HR 0.60, 95 % CI 0.42 to 0.85, $p = 0.004$). The proportional-hazards assumption was supported (global Schoenfeld test $p = 0.55$)." Always pair coefficient reporting with PH diagnostics.
 
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Reconstruct follow-up and a product-limit estimate">
+<h3>Reconstruct follow-up and a product-limit estimate</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/cox-proportional-hazards/comparison.png" alt="Remaining, Estimate, Population by Time. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Remaining, Estimate, Population by Time"><thead><tr><th scope="col">Time</th><th scope="col">Remaining</th><th scope="col">Estimate</th><th scope="col">Population</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>120</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>107</td><td>0.8916667</td><td>0.860708</td></tr>
+<tr><th scope="row">2</th><td>93</td><td>0.775</td><td>0.7408182</td></tr>
+<tr><th scope="row">3</th><td>82</td><td>0.6833333</td><td>0.6376282</td></tr>
+<tr><th scope="row">4</th><td>63</td><td>0.6100644</td><td>0.5488116</td></tr>
+<tr><th scope="row">5</th><td>54</td><td>0.5405075</td><td>0.4723666</td></tr>
+<tr><th scope="row">6</th><td>42</td><td>0.4385482</td><td>0.4065697</td></tr>
+<tr><th scope="row">7</th><td>33</td><td>0.3737761</td><td>0.3499377</td></tr>
+<tr><th scope="row">8</th><td>25</td><td>0.3043066</td><td>0.3011942</td></tr>
+<tr><th scope="row">9</th><td>19</td><td>0.265964</td><td>0.2592403</td></tr>
+<tr><th scope="row">10</th><td>14</td><td>0.2099716</td><td>0.2231302</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cox-proportional-hazards/example.R" download="cox-proportional-hazards-example.R" class="no-external-icon">R script</a><a href="../../examples/cox-proportional-hazards/observations.csv" download="cox-proportional-hazards-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cox-proportional-hazards/comparison.csv" download="cox-proportional-hazards-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cox-proportional-hazards/comparison.png" download="cox-proportional-hazards-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(7913401)
+event <- rexp(120, .15)
+end <- runif(120, 3, 15)
+dat <- data.frame(time = pmin(event, end), observed = event <= end)
+times <- sort(dat$time[dat$observed])
+at_risk <- vapply(times, function(t) sum(dat$time >= t), numeric(1))
+survival <- cumprod(1 - 1 / at_risk)
+grid <- 0:10
+tab <- data.frame(Time = grid,
+                  Remaining = sapply(grid, function(t) sum(dat$time >= t)),
+                  Estimate = c(1, survival)[findInterval(grid, times) + 1],
+                  Population = exp(-.15 * grid))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
 ## Practical Tips
 
 - Always check proportional hazards via `cox.zph()` after fitting; reporting Cox HRs without PH diagnostics is no longer acceptable in clinical-trial publications.
@@ -68,3 +158,7 @@ A reporting sentence: "A multivariable Cox proportional-hazards model adjusted f
 ## R Packages Used
 
 `survival` for `coxph()`, `cox.zph()`, and `Surv()`; `broom` for `tidy()` and `glance()` summaries; `survminer` for ggplot-style diagnostic plots; `rms` for `cph()` with built-in spline and bootstrap-validation tools.
+
+## Go further
+
+- [Standardised survival curves from a Cox model](standardized-survival.qmd)

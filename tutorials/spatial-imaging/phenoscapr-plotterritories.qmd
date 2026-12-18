@@ -1,0 +1,126 @@
+---
+title: "Checking class coverage in a coloured territory map · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which class contributes most of the shapes in a tiled display?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Which class contributes most of the shapes in a tiled display?
+
+Each territory is represented by a sequence of vertices and a tile identifier. A long table therefore gives complex shapes more rows than simple ones. Count unique tiles within a class before comparing the frequency of polygons. The vertex total describes drawing complexity.
+
+![Checking class coverage in a coloured territory map](../../examples/phenoscapr-plotterritories/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotTerritories()` to follow the example. Vertices ranges from 177 to 376. The first rows attaining those limits have class values centre and other, respectively. Look for class centre and other in the table. These give the low and high values of Polygons, respectively 31 and 62. Select class centre to see how the values line up in a single case. Its readings are Polygons 31, Vertices 177.
+
+Use **Show changes** to subtract the values for class centre from every row. At other the change in Vertices is 199, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Compare the class ranking based on vertices with the ranking based on polygons. Neither quantity measures area. For an area comparison, reconstruct the rings in their original order, clip them to the same window and subtract any holes. An object near the boundary can contribute a very small visible polygon despite having the same weight as a central object in the tile count.
+
+## Separate the field from its partition
+
+Plot the complete field on equal horizontal and vertical scales before inspecting the chosen subsets. Keep the viewport fixed when changing a tuning parameter. If the partition changes, record both the objects that changed assignment and the area affected. A large region can contain only a few points. A small shift in a dense area can reassign many of them. The preferred stability measure depends on whether the scientific unit is a point or a location.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotTerritories() with phenoscapR">
+<h3>Explore PlotTerritories() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotterritories/comparison.png" alt="Polygons, Vertices by class. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Polygons, Vertices by class"><thead><tr><th scope="col">class</th><th scope="col">Polygons</th><th scope="col">Vertices</th></tr></thead><tbody>
+<tr><th scope="row">centre</th><td>31</td><td>177</td></tr>
+<tr><th scope="row">other</th><td>62</td><td>376</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotterritories/example.R" download="phenoscapr-plotterritories-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotterritories/observations.csv" download="phenoscapr-plotterritories-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotterritories/comparison.csv" download="phenoscapr-plotterritories-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotterritories/comparison.png" download="phenoscapr-plotterritories-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+tiles <- TerritoryTiles(dat, c(50,50), size = 60, cap = 8,
+                        classes = list(centre = "A"), default = "other",
+                        order = c("other","centre"), label = "class")
+view <- PlotTerritories(tiles, colours = list(centre = "#e69f00", other = "#8cd3cd"))
+v <- tiles$tiles
+tab <- as.data.frame(dplyr::summarise(dplyr::group_by(v, class),
+  Polygons = dplyr::n_distinct(tile), Vertices = dplyr::n()))
+png("detail.png",width = 1100, height = 900, res = 132)
+grid::grid.newpage()
+grid::grid.draw(view)
+dev.off()
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the number of polygons across classes, counting each tile just once. Compare it with the number of source points inside the plotting window.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Polygons)
+```
+
+The result from the supplied file is **93**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Thresholds and apparent overlap in two colour channels](../spatial-imaging/phenoscapr-plotfluorescencefield.qmd)
+- [Combining effect and probability filters in a volcano plot](../spatial-imaging/phenoscapr-plotvolcano.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

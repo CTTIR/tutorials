@@ -1,0 +1,130 @@
+---
+title: "Checking neighbourhoods in a t-SNE layout · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much of a point’s original neighbourhood can be recovered from two t-SNE coordinates?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - Rtsne
+  - FNN
+---
+
+## The question
+
+How much of a point’s original neighbourhood can be recovered from two t-SNE coordinates?
+
+The example constructs 180 observations with eight features and a separate pair of spatial coordinates. The first feature has a shift across a vertical boundary. The second feature follows height with noise. There is no unique correct two-dimensional layout for these observations. We can nevertheless test a precise claim about the points drawn close together.
+
+RunTSNE uses Rtsne with perplexity fifteen. Perplexity controls the effective scale of the similarity distribution used in fitting. The audit uses several integer search sizes from two through twenty-five after fitting once. These numbers serve different purposes. Varying the search size asks which neighbourhoods the existing plot represents well. Varying perplexity would produce a different plot to assess.
+
+Extract coordinates by reduction name and preserve object order. The FNN calculation searches for other observations in the eight original features and then in the two returned axes. Given k candidates in each list, a point retains the number of common neighbours divided by k. A random set of k neighbours would retain k divided by 179 on average. The code also computes the tenth percentile because an adequate overall average can coexist with poorly represented points.
+
+## Reading the comparison
+
+At k equal to two, the mean in this run is about 0.61. At twenty-five the mean falls to about 0.43 despite the rising random baseline. The result suggests better preservation at the most local scale in this particular example. The two rows reuse the same objects, so their difference is descriptive. Independent repetitions would require new simulated data in addition to fresh starting coordinates.
+
+Compare with RunUMAP using exactly the same feature table and audit sizes. Check whether individual failures persist across both representations. When the main question concerns physical proximity, compute distances on the measured spatial coordinates directly. A short gap in a t-SNE plot alone cannot establish that two objects were adjacent in the original field.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore phenoscapR with Rtsne and FNN">
+<h3>Explore phenoscapR with Rtsne and FNN</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-runtsne/comparison.png" alt="Retained, Lower, Chance by K. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Retained, Lower, Chance by K"><thead><tr><th scope="col">K</th><th scope="col">Retained</th><th scope="col">Lower</th><th scope="col">Chance</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>0.6083333</td><td>0.5</td><td>0.01117318</td></tr>
+<tr><th scope="row">4</th><td>0.55</td><td>0.25</td><td>0.02234637</td></tr>
+<tr><th scope="row">6</th><td>0.4990741</td><td>0.3166667</td><td>0.03351955</td></tr>
+<tr><th scope="row">8</th><td>0.4826389</td><td>0.25</td><td>0.04469274</td></tr>
+<tr><th scope="row">10</th><td>0.4611111</td><td>0.2</td><td>0.05586592</td></tr>
+<tr><th scope="row">15</th><td>0.4314815</td><td>0.2666667</td><td>0.08379888</td></tr>
+<tr><th scope="row">20</th><td>0.4197222</td><td>0.25</td><td>0.1117318</td></tr>
+<tr><th scope="row">25</th><td>0.4271111</td><td>0.28</td><td>0.1396648</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-runtsne/example.R" download="phenoscapr-runtsne-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-runtsne/observations.csv" download="phenoscapr-runtsne-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/phenoscapr-runtsne/comparison.csv" download="phenoscapr-runtsne-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-runtsne/comparison.png" download="phenoscapr-runtsne-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+n <- 180L
+coords <- data.frame(x = runif(n), y = runif(n))
+group <- factor(ifelse(coords$x < .45, "left", "right"))
+features <- matrix(rnorm(n * 8), ncol = 8)
+features[,1] <- features[,1] + 2 * (group == "right")
+features[,2] <- features[,2] + 3 * coords$y
+colnames(features) <- paste0("feature", 1:8)
+obj <- CreateSpatialObject(features, coords)
+fit <- RunTSNE(obj, use_pca = FALSE, perplexity = 15, seed = 2026L)
+layout <- Embeddings(fit, "tsne")
+dat <- data.frame(features, axis1 = layout[,1], axis2 = layout[,2])
+# k is the size of the audit neighbourhood, with self excluded.
+tab <- purrr::map_dfr(c(2, 4, 6, 8, 10, 15, 20, 25), function(k) {
+  a <- FNN::get.knn(as.matrix(features), k = k)$nn.index
+  b <- FNN::get.knn(as.matrix(layout), k = k)$nn.index
+  fraction <- vapply(seq_len(nrow(a)), function(i)
+    length(intersect(a[i, ], b[i, ]))/k, numeric(1))
+  data.frame(K = k, Retained = mean(fraction), Lower = unname(quantile(fraction,.1)),
+             Chance = k/(nrow(a)-1))
+})
+stopifnot(all(tab$Retained >= 0 & tab$Retained <= 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Testing local fidelity of a spatial UMAP view](phenoscapr-runumap.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [Rtsne package and references](https://cran.r-project.org/package=Rtsne)
+- [FNN package and references](https://cran.r-project.org/package=FNN)

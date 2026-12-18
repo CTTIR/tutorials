@@ -1,0 +1,123 @@
+---
+title: "Find broken identifiers inside a table collection · harbouR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does one validation message correspond to one duplicated identifier?"
+categories:
+  - Research Tools in R
+  - harbouR
+  - purrr
+---
+
+## Does one validation message correspond to one duplicated identifier?
+
+Create an in-memory table with eight records. In a separate copy give an increasing number of records the same internal identifier as the first one. This controlled fault leaves the measured values unchanged. It lets us compare a structural diagnostic with a direct count of distinct row keys.
+
+## Set up the calculation
+
+The calculation uses harbouR with purrr. Start with the supplied R script in an empty working directory. Find the call to hb_validate_dtable and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 4 rows, identified by the Changes column.
+
+Count the records independently of the messages returned by an import or validation routine. A single issue can affect many records. A single record can also make several dependent checks impossible. Keep the original table unchanged, create each altered case in memory and compare it with the initial result. The examples supply either the relevant extract or the full table and the script reconstructs the remaining objects.
+
+## Read the comparison
+
+The original object has eight distinct identifiers and no reported issues. After three replacements only five distinct identifiers remain, while the validator still reports a single issue row. The problem is summarised by type. Counting report messages therefore gives a different measure of severity from counting affected records.
+
+Distinct ranges from 5 to 8. Reports ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The number of unique identifiers plus the number deliberately changed should equal eight for this particular construction. That identity relies on replacing a fresh identifier at every step. The example changes only a temporary object. A real repair should recover the intended identifiers from the original source.
+
+## Try a change
+
+Use two different duplicate groups in another copy. Inspect the diagnostic text and construct a frequency table of identifiers. Count both the number of distinct repeated keys and the number of rows belonging to repeated keys. State which quantity is used when reporting the size of the problem.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/harbour-hb-validate-dtable/comparison.png" alt="Distinct, Reports by Changes. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Distinct, Reports by Changes"><thead><tr><th scope="col">Changes</th><th scope="col">Distinct</th><th scope="col">Reports</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>8</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>7</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>6</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>5</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/harbour-hb-validate-dtable/example.R" download="harbour-hb-validate-dtable-example.R" class="no-external-icon">R script</a><a href="../../examples/harbour-hb-validate-dtable/observations.csv" download="harbour-hb-validate-dtable-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/harbour-hb-validate-dtable/comparison.csv" download="harbour-hb-validate-dtable-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/harbour-hb-validate-dtable/comparison.png" download="harbour-hb-validate-dtable-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4215)
+dat <- data.frame(id = 1:8, reading = c(10, 12, 14, 12, 9, 8, 15, 11))
+obj <- harbouR::hb_dtable(Samples = dat)
+tab <- purrr::map_dfr(0:3, function(k) {
+  x <- obj
+  for (i in seq_len(k)) x$content$tables[[1]]$rows[[i + 1]]$"_id" <-
+    x$content$tables[[1]]$rows[[1]]$"_id"
+  res <- harbouR::hb_validate_dtable(x)
+  ids <- vapply(x$content$tables[[1]]$rows, function(r) r$"_id", character(1))
+  data.frame(Changes = k, Distinct = length(unique(ids)), Reports = nrow(res))
+})
+stopifnot(all(tab$Distinct + tab$Changes == nrow(dat)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure the effect of missing coordinates on validation](../spatial-imaging/cellspecr-cs-validate.qmd)
+- [Test a CSV round trip with missing numerical entries](harbour-hb-read-csv.qmd)
+- [Find incomplete links between two tables](molpathr-mp-validate-db.qmd)
+- [harbouR example and implementation](https://github.com/CTTIR/harbouR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

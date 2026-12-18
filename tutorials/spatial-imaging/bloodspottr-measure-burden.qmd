@@ -1,0 +1,120 @@
+---
+title: "Calibrate the area beneath a spot count · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does a change in pixel pitch affect density but leave coverage fixed?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - dplyr
+---
+
+## Why does a change in pixel pitch affect density but leave coverage fixed?
+
+Reinterpret the same grid at six different physical scales. Each version contains twelve thousand eligible pixels, three hundred marked pixels and twenty-one objects. Pitch is the length of one side of a square pixel in micrometres. Convert that length to millimetres before squaring it to obtain an area.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with dplyr. Start with the supplied R script in an empty working directory. Find the call to measure_burden and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Pitch column.
+
+For this exercise a coloured mark is simply a set of grid cells. The package uses fixed column names for the marked area and the area eligible for counting. Work through the physical unit conversion before reading those names into your own application. Store counts and eligible areas separately so a later analysis can regroup tiles using the appropriate denominator.
+
+## Read the comparison
+
+At a pitch of five the complete field covers 0.3 square millimetres and the density is seventy. Doubling pitch multiplies area by four and divides density by four. The marked fraction stays at 0.025 because the same scale factor appears in both of its area terms.
+
+Area ranges from 0.3 to 10.8. Manual ranges from 1.9444 to 70. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Recover the original count by multiplying the density by physical area for every row. Then divide the number of marked pixels by the number of eligible pixels and compare with the reported fraction. These two checks isolate a unit conversion error from an error in the counting mask.
+
+## Try a change
+
+Keep width fixed at five micrometres and vary only height. Replace the square in the direct formula by a product of the two dimensions. Plot density against height and compare the slope on logarithmic axes with the square-pixel case.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-measure-burden/comparison.png" alt="Area, Fraction, Density, Manual by Pitch. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Fraction, Density, Manual by Pitch"><thead><tr><th scope="col">Pitch</th><th scope="col">Area</th><th scope="col">Fraction</th><th scope="col">Density</th><th scope="col">Manual</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>0.3</td><td>0.025</td><td>70</td><td>70</td></tr>
+<tr><th scope="row">10</th><td>1.2</td><td>0.025</td><td>17.5</td><td>17.5</td></tr>
+<tr><th scope="row">15</th><td>2.7</td><td>0.025</td><td>7.777778</td><td>7.777778</td></tr>
+<tr><th scope="row">20</th><td>4.8</td><td>0.025</td><td>4.375</td><td>4.375</td></tr>
+<tr><th scope="row">25</th><td>7.5</td><td>0.025</td><td>2.8</td><td>2.8</td></tr>
+<tr><th scope="row">30</th><td>10.8</td><td>0.025</td><td>1.944444</td><td>1.944444</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-measure-burden/example.R" download="bloodspottr-measure-burden-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-measure-burden/observations.csv" download="bloodspottr-measure-burden-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-measure-burden/comparison.csv" download="bloodspottr-measure-burden-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-measure-burden/comparison.png" download="bloodspottr-measure-burden-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4068)
+dat <- data.frame(Pitch = seq(5, 30, 5), Marked = 300L, Pixels = 12000L, Spots = 21L)
+z <- with(dat, bloodspottR::measure_burden(Spots, Marked, Pixels, Pitch, Pitch))
+tab <- dplyr::transmute(dat, Pitch, Area = z$tissue_area_mm2,
+                        Fraction = z$red_area_fraction, Density = z$spots_per_mm2,
+                        Manual = Spots / (Pixels * (Pitch / 1000)^2))
+stopifnot(max(abs(tab$Manual - tab$Density)) < 1e-7)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Pool spot densities over unequal image tiles](bloodspottr-aggregate-burden.qmd)
+- [Count distinct events across disjoint fields](bloodspottr-aggregate-event-burden.qmd)
+- [Compare event counts at equal occupied area](bloodspottr-measure-event-burden.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

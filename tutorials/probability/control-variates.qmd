@@ -1,0 +1,127 @@
+---
+title: "Control variates for Monte Carlo integration"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a cheap calculation make the same set of simulated draws more informative?"
+categories:
+  - Probability Theory
+  - stats
+  - matrixStats
+---
+
+## Can a cheap calculation make the same set of simulated draws more informative?
+
+Integrate the exponential function between zero and one by sampling a uniform coordinate and averaging the height. The analytic value here is available as a check. In a harder problem the function might be expensive to evaluate while a simpler function of the same coordinate has a known integral.
+
+## Building the comparison
+
+The average coordinate should be one half. A batch that happens to contain many large coordinates tends to have an unusually large mean height too. Subtract a multiple of the excess of each coordinate above one half. For any fixed multiplier this adjustment has expectation zero. The adjusted and original averages target the same area.
+
+Plot the heights against the coordinates before choosing the multiplier. A straight line captures much of their relationship even though it misses the curvature. Regression on a separate pilot sample supplies a slope. Holding this estimate fixed on new data makes the argument about an expectation of zero especially straightforward.
+
+## Reading the results
+
+Compare standard errors on the remaining five thousand draws. At slope zero the procedure reduces to plain averaging. Increasing the slope first removes shared variation, then starts adding variation again as the correction overshoots. The slope with the smallest absolute error in this particular batch need not minimise sampling variance over repeated batches.
+
+Use the table to find the two adjacent slopes bracketing the pilot estimate. Compare both errors with the unadjusted error and see why choosing the slope by distance from the exact integral would be impossible for the intended application.
+
+## A further experiment
+
+Replace the exponential by a function symmetric around one half. A linear control can then be nearly uncorrelated with the height. Try a squared centred coordinate whose uniform mean is one twelfth. Estimate its coefficient on the pilot rows and compare standard errors on the same held-out coordinates. Include the cost of the pilot when comparing the procedure with a larger unadjusted sample.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Control variates for Monte Carlo integration">
+<h3>Control variates for Monte Carlo integration</h3>
+<img class="example-static" loading="lazy" src="../../examples/control-variates/comparison.png" alt="Estimate, SE, Error by Slope. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, SE, Error by Slope"><thead><tr><th scope="col">Slope</th><th scope="col">Estimate</th><th scope="col">SE</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1.719652</td><td>0.006954361</td><td>0.001369678</td></tr>
+<tr><th scope="row">0.2</th><td>1.719483</td><td>0.006145449</td><td>0.001201355</td></tr>
+<tr><th scope="row">0.4</th><td>1.719315</td><td>0.005338839</td><td>0.001033033</td></tr>
+<tr><th scope="row">0.6</th><td>1.719147</td><td>0.00453576</td><td>0.0008647098</td></tr>
+<tr><th scope="row">0.8</th><td>1.718978</td><td>0.003738488</td><td>0.000696387</td></tr>
+<tr><th scope="row">1</th><td>1.71881</td><td>0.002951733</td><td>0.0005280643</td></tr>
+<tr><th scope="row">1.2</th><td>1.718642</td><td>0.002186873</td><td>0.0003597415</td></tr>
+<tr><th scope="row">1.4</th><td>1.718473</td><td>0.001478297</td><td>0.0001914188</td></tr>
+<tr><th scope="row">1.6</th><td>1.718305</td><td>0.0009599807</td><td>2.3096e-05</td></tr>
+<tr><th scope="row">1.8</th><td>1.718137</td><td>0.0009955007</td><td>-0.0001452268</td></tr>
+<tr><th scope="row">2</th><td>1.717968</td><td>0.001547171</td><td>-0.0003135495</td></tr>
+<tr><th scope="row">2.2</th><td>1.7178</td><td>0.002264886</td><td>-0.0004818723</td></tr>
+<tr><th scope="row">2.4</th><td>1.717632</td><td>0.003032975</td><td>-0.000650195</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/control-variates/example.R" download="control-variates-example.R" class="no-external-icon">R script</a><a href="../../examples/control-variates/observations.csv" download="control-variates-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/control-variates/comparison.csv" download="control-variates-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/control-variates/comparison.png" download="control-variates-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(823)
+dat <- data.frame(x=runif(6000))
+dat$y <- exp(dat$x)
+pilot <- dat[1:1000,]
+b <- coef(lm(y~x,pilot))[[2]]
+hold <- dat[-(1:1000),]
+slopes <- seq(0,2.4,.2)
+adjust <- sapply(slopes,function(a) hold$y-a*(hold$x-.5))
+tab <- data.frame(Slope=slopes,Estimate=colMeans(adjust),
+                  SE=matrixStats::colSds(adjust)/sqrt(nrow(hold)))
+tab$Error <- tab$Estimate-expm1(1)
+print(c(pilot=b,adjusted=mean(hold$y-b*(hold$x-.5))))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [The Probability Density Function](probability-density-function.qmd)
+- [Collisions in a finite set of labels](birthday-collisions.qmd)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [matrixStats package documentation](https://cran.r-project.org/package=matrixStats)

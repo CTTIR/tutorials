@@ -1,0 +1,120 @@
+---
+title: "Reconstruct the comparison family in a multiple-test report · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which comparisons enter a reported multiple-testing adjustment?"
+categories:
+  - Inferential Statistics
+  - cellreportR
+  - dplyr
+---
+
+## Which comparisons enter a reported multiple-testing adjustment?
+
+Five groups are compared with the same control on one simulated measurement channel. The call returns detailed objects as well as a summary. The raw probabilities in that summary define the family for this exercise. Extract them before sorting or filtering any comparisons.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_test_all and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 5 records. The results table has 5 rows, identified by the Index column.
+
+Treat identifiers as part of the design. A row may identify an object, an independent replicate or a group comparison. Counting at the wrong level changes the denominator and can alter the conclusion. An audit starts with a small example in which the number of eligible records is known. Carry those identifiers through each transformation, then compare the input and result keys before interpreting a summary or its uncertainty.
+
+## Read the comparison
+
+Recomputing the Benjamini and Hochberg adjustment from all five values reproduces the reported column. The smallest probability is multiplied by five here. More generally the ranked products are constrained by a cumulative minimum from the largest rank downwards. Reading each row in isolation can obscure that dependence.
+
+Raw ranges from 0 to 0.90099. Rebuilt ranges from 1.1596e-14 to 0.90099. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The summary table is stored as an attribute of the collection of comparisons. It contains several adjustment columns. The script selects the requested adjusted column and compares it with a calculation on the raw probabilities. Preserve the treatment labels in the input table so the row indices in the chart can be traced back to the original comparisons.
+
+## Try a change
+
+Discard the two largest probabilities and repeat the adjustment on the remaining subset. Explain why the resulting differences are expected. Write a short rule that defines the comparison family before observing the results, including the treatment of additional measurement channels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-test-all/comparison.png" alt="Raw, Adjusted, Rebuilt by Index. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Adjusted, Rebuilt by Index"><thead><tr><th scope="col">Index</th><th scope="col">Raw</th><th scope="col">Adjusted</th><th scope="col">Rebuilt</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2.319257e-15</td><td>1.159628e-14</td><td>1.159628e-14</td></tr>
+<tr><th scope="row">2</th><td>0.009839838</td><td>0.01639973</td><td>0.01639973</td></tr>
+<tr><th scope="row">3</th><td>3.027826e-14</td><td>7.569565e-14</td><td>7.569565e-14</td></tr>
+<tr><th scope="row">4</th><td>0.9009937</td><td>0.9009937</td><td>0.9009937</td></tr>
+<tr><th scope="row">5</th><td>0.1889245</td><td>0.2361557</td><td>0.2361557</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-test-all/example.R" download="cellreportr-cr-test-all-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-test-all/observations.csv" download="cellreportr-cr-test-all-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-test-all/comparison.csv" download="cellreportr-cr-test-all-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-test-all/comparison.png" download="cellreportr-cr-test-all-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4118)
+e <- cellreportR::cr_example_experiment(seed=47,n_cells_per_well=15)
+v <- cellreportR::cr_test_all(e,"marker_1","Untreated",tests="welch",
+                             p_adjust="BH",level="replicate")
+dat <- as.data.frame(attr(v,"summary"))
+print(names(dat))
+tab <- dplyr::transmute(dat,Index=seq_len(nrow(dat)),Raw=p_value,
+                        Adjusted=p_adj,Rebuilt=p.adjust(p_value,"BH"))
+stopifnot(max(abs(tab$Rebuilt-tab$Adjusted))<1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Counting matches between two sets of centroids](../research-tools/cellreportr-cr-centroid-overlap.qmd)
+- [Which observations enter a two-group comparison](cellreportr-cr-test.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

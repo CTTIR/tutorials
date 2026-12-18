@@ -1,0 +1,128 @@
+---
+title: "How a citation network changes with the rank limit · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which works disappear from a graph of the most cited papers?"
+categories:
+  - "Research Tools in R"
+  - scimapR
+  - dplyr
+---
+
+## Which works disappear from a graph of the most cited papers?
+
+Sort simulated works by their citation count and retain references whose two endpoints both occur among the top k. Count the internal edges and the distinct linked works for each limit. The network view uses sixty candidates. Isolated candidates need separate accounting because an edge list does not contain them.
+
+![How a citation network changes with the rank limit](../../examples/scimapr-sm-plot-citation-network/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `scimapR::sm_plot_citation_network()` to follow the example. Look for RankLimit 20 and 120 in the table. These give the low and high values of Edges, respectively 17 and 665. Select RankLimit 60 to see how the values line up in a single case. Its readings are Edges 148, Linked 60.
+
+Open **Explore relationships** and select Linked vertically. Switch the horizontal choice between row number and Edges. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+At a limit of twenty only sixteen works appear as linked endpoints. Count edges separately from unique ordered pairs if the source can repeat references. Increase the cutoff and inspect which older nodes gain links from newly admitted works. The layout may rearrange existing nodes even when their mutual edges are unchanged. Compare identifiers and the edge table before comparing screen positions.
+
+## A corpus is a selected population
+
+The example corpus is simulated and its boundaries are known. With an external collection, record the included years, document types, languages and matching rules. Check whether a change in apparent structure coincides with a change in source coverage. Rebuild the display on a common subset of years and sources before attributing a difference to behaviour. Layout and aggregation choices can amplify small changes in the records.
+
+## Reproduce the result in R
+
+The accompanying extract contains 1,869 rows with the following fields in file order — `from`, `to`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_plot_citation_network() with scimapR">
+<h3>Explore sm_plot_citation_network() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-plot-citation-network/comparison.png" alt="Edges, Linked by RankLimit. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Edges, Linked by RankLimit"><thead><tr><th scope="col">RankLimit</th><th scope="col">Edges</th><th scope="col">Linked</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>17</td><td>16</td></tr>
+<tr><th scope="row">40</th><td>66</td><td>38</td></tr>
+<tr><th scope="row">60</th><td>148</td><td>60</td></tr>
+<tr><th scope="row">80</th><td>288</td><td>80</td></tr>
+<tr><th scope="row">100</th><td>451</td><td>100</td></tr>
+<tr><th scope="row">120</th><td>665</td><td>120</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-plot-citation-network/example.R" download="scimapr-sm-plot-citation-network-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-plot-citation-network/observations.csv" download="scimapr-sm-plot-citation-network-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-plot-citation-network/comparison.csv" download="scimapr-sm-plot-citation-network-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-plot-citation-network/comparison.png" download="scimapr-sm-plot-citation-network-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+corpus <- sm_example_corpus(n_works = 200, seed = 42)
+works <- dplyr::arrange(corpus$works, dplyr::desc(cited_by_count))
+dat <- data.frame(from = match(corpus$references$work_id, works$work_id),
+                  to = match(corpus$references$cited_work_id, works$work_id))
+tab <- purrr::map_dfr(seq(20,120,20), function(k) {
+  hit <- subset(dat, from <= k & to <= k)
+  data.frame(RankLimit = k, Edges = nrow(hit),
+             Linked = length(unique(c(hit$from,hit$to))))
+})
+p <- sm_plot_citation_network(corpus, top_n = 60)
+ggplot2::ggsave("detail.png", p, width = 8.5, height = 5.7, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count unlinked candidates at the smallest rank limit. An endpoint-based graph omits those candidates from the drawing.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$RankLimit[1]-x$Linked[1]
+```
+
+The result from the supplied file is **4**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Counting returning and departing collaborators](../research-tools/scimapr-sm-plot-collab-turnover.qmd)
+- [Diagnosing a thematic map with no horizontal separation](../research-tools/scimapr-sm-plot-thematic-map.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)

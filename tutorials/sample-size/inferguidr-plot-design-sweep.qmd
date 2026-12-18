@@ -1,0 +1,134 @@
+---
+title: "Reading a power curve in total participants · inferguidR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can two power functions appear to disagree by a factor of two in sample size?"
+categories:
+  - "Sample Size & Power"
+  - inferguidR
+  - pwr
+---
+
+## Why can two power functions appear to disagree by a factor of two in sample size?
+
+For a balanced two-sample comparison, one interface labels the horizontal axis with the whole study and the other accepts the size of one arm. The design holds the standardised difference at one half. Dividing every total by two before passing it to pwr makes the curves comparable.
+
+![Reading a power curve in total participants](../../examples/inferguidr-plot-design-sweep/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `inferguidR::plot_design_sweep()` to follow the example. The first minimum of Power is 0.1850957 at Total 20. The maximum is 0.7752659 at Total 120.
+
+Choose **Explore relationships** and put Power on the horizontal axis and Reference on the vertical axis. Follow the row slider from 20 to 120. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Try a target of 0.70 and locate the first grid point above it. For 0.80 the curve still falls short at a total of 120, so extend the grid before interpolating. A grid with steps of ten brackets the crossing but leaves several feasible even totals unevaluated. Repeat in steps of two inside that bracket before choosing an allocation. If an odd total is available, specify both group sizes explicitly. The calculation conditions on an assumed difference and equal variability. It provides no information about how plausible that difference is.
+
+## Planning around a boundary
+
+Define the rejection criterion and desired power before rounding a proposed design. For integer group sizes evaluate the chosen design and the next smaller feasible one under the same assumptions. Keep an unrounded calculation only as an intermediate result. If participants can be lost before analysis, distinguish the number recruited from the number contributing an outcome and document how attrition enters each arm.
+
+## Reproduce the result in R
+
+The accompanying extract contains 11 rows with the following fields in file order — `total`, `effect`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore plot_design_sweep() with inferguidR">
+<h3>Explore plot_design_sweep() with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/inferguidr-plot-design-sweep/comparison.png" alt="Power, Reference by Total. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Reference by Total"><thead><tr><th scope="col">Total</th><th scope="col">Power</th><th scope="col">Reference</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0.1850957</td><td>0.1850957</td></tr>
+<tr><th scope="row">30</th><td>0.262443</td><td>0.262443</td></tr>
+<tr><th scope="row">40</th><td>0.337939</td><td>0.337939</td></tr>
+<tr><th scope="row">50</th><td>0.4101003</td><td>0.4101003</td></tr>
+<tr><th scope="row">60</th><td>0.4778965</td><td>0.4778965</td></tr>
+<tr><th scope="row">70</th><td>0.5406879</td><td>0.5406879</td></tr>
+<tr><th scope="row">80</th><td>0.5981469</td><td>0.5981469</td></tr>
+<tr><th scope="row">90</th><td>0.6501855</td><td>0.6501855</td></tr>
+<tr><th scope="row">100</th><td>0.6968934</td><td>0.6968934</td></tr>
+<tr><th scope="row">110</th><td>0.7384866</td><td>0.7384866</td></tr>
+<tr><th scope="row">120</th><td>0.7752659</td><td>0.7752659</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/inferguidr-plot-design-sweep/example.R" download="inferguidr-plot-design-sweep-example.R" class="no-external-icon">R script</a><a href="../../examples/inferguidr-plot-design-sweep/observations.csv" download="inferguidr-plot-design-sweep-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/inferguidr-plot-design-sweep/comparison.csv" download="inferguidr-plot-design-sweep-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/inferguidr-plot-design-sweep/comparison.png" download="inferguidr-plot-design-sweep-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+set.seed(2026)
+dat <- data.frame(total = seq(20,120,10), effect = .5)
+spec <- analysis_spec("t_means_two_independent", "post_hoc",
+  inputs = list(d = .5, n1 = 20, n2 = 20, alpha = .05),
+  options = list(tails = "two"))
+scan <- xy_plot_data(spec, "power", "sample_size", 20, 120, 10)
+view <- plot_design_sweep(scan)
+pts <- scan$points
+tab <- data.frame(Total = pts$x, Power = pts$y,
+  Reference = vapply(pts$x, function(n)
+    pwr::pwr.t.test(n = n / 2, d = .5, type = "two.sample")$power, 0))
+stopifnot(max(abs(tab$Power - tab$Reference)) < .0001)
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the first total in the grid that reaches seventy percent power in both implementations. Subtract two and repeat the original calculations at the smaller allocation to check how coarse the grid is.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+min(x$Total[x$Power >= .70 & x$Reference >= .70])
+```
+
+The result from the supplied file is **110**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Connecting an ROC curve to the fraction selected](../classification-metrics/inferguidr-plot-classification.qmd)
+- [Unequal allocation in a small exact design](../sample-size/inferguidr-boschloo-plotdata-allocation.qmd)
+- [inferguidR in the package guide](../../methods.qmd#inferguidr) · [source for the example version](https://github.com/CTTIR/inferguidR/tree/54c6deb8b4f05c752c54f6e6c2ef4c78b5ecdd16) · [R package versions](../../examples/packages.csv)

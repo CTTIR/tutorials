@@ -1,0 +1,121 @@
+---
+title: "Compare a file median with a pooled character fraction · bambamR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a median record fraction differ from a pooled fraction?"
+categories:
+  - Statistical Computing
+  - bambamR
+  - dplyr
+---
+
+## How does a median record fraction differ from a pooled fraction?
+
+A summary of small text records can describe a typical record or a typical character. Use three records per file and give the last record four times the length of the others. The input supplies arbitrary character fractions directly. The example builds only the numerical summary object needed to compare three ways of aggregating these values.
+
+## Set up the calculation
+
+The calculation uses bambamR with dplyr. Start with the supplied R script in an empty working directory. Find the call to bb_qc_summary and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 4 rows, identified by the File column.
+
+The examples isolate the arithmetic of text summaries. A record is a short artificial string with a known length or a supplied numerical fraction. A file groups several records together. Check the record distribution before forming a file summary and keep the number of characters separate from the number of records. The complete examples require no external observations.
+
+## Read the comparison
+
+In file A the median fraction is 0.2 and the ordinary mean is close to one third. The pooled fraction is about 0.567 because the longest record has the largest fraction. File D gives 0.4 under every calculation. Its identical record fractions make the choice of weights irrelevant.
+
+Direct ranges from 0.2 to 0.7. Summary ranges from 0.2 to 0.7. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Match summary rows to the original file names and calculate the median independently. For a pooled fraction multiply each record fraction by its width, sum the resulting counts and divide by the total width. Check whether a software report describes records or their combined contents before comparing it with another table.
+
+## Try a change
+
+Exchange the first and last record lengths in file A without changing their fractions. The median and unweighted mean should stay fixed. Predict the new pooled fraction before running the code. Then make all widths equal to see which two summaries must agree and which can still differ.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bambamr-bb-qc-summary/comparison.png" alt="Direct, Mean, Pooled, Summary by File. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Direct, Mean, Pooled, Summary by File"><thead><tr><th scope="col">File</th><th scope="col">Direct</th><th scope="col">Mean</th><th scope="col">Pooled</th><th scope="col">Summary</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>0.2</td><td>0.3333333</td><td>0.5666667</td><td>0.2</td></tr>
+<tr><th scope="row">B</th><td>0.2</td><td>0.3</td><td>0.25</td><td>0.2</td></tr>
+<tr><th scope="row">C</th><td>0.7</td><td>0.5333333</td><td>0.3166667</td><td>0.7</td></tr>
+<tr><th scope="row">D</th><td>0.4</td><td>0.4</td><td>0.4</td><td>0.4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bambamr-bb-qc-summary/example.R" download="bambamr-bb-qc-summary-example.R" class="no-external-icon">R script</a><a href="../../examples/bambamr-bb-qc-summary/observations.csv" download="bambamr-bb-qc-summary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bambamr-bb-qc-summary/comparison.csv" download="bambamr-bb-qc-summary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bambamr-bb-qc-summary/comparison.png" download="bambamr-bb-qc-summary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4059)
+dat <- data.frame(File = rep(LETTERS[1:4], each = 3), Width = rep(c(10, 10, 40), 4),
+                  Share = c(0, .2, .8, .2, .5, .2, .7, .8, .1, .4, .4, .4))
+parts <- split(dat, dat$File)
+q <- structure(list(read_counts = lapply(parts, nrow),
+                    gc_content = lapply(parts, function(x) x$Share), mapping_rate = list()),
+               class = "bb_qc")
+result <- bambamR::bb_qc_summary(q)
+tab <- dplyr::summarise(dplyr::group_by(dat, File), Direct = median(Share),
+                        Mean = mean(Share), Pooled = weighted.mean(Share, Width))
+tab$Summary <- result$median_gc[match(tab$File, result$file)]
+stopifnot(all(tab$Summary == tab$Direct))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconcile record lengths across small text files](bambamr-bb-qc.qmd)
+- [bambamR example and implementation](https://github.com/CTTIR/bambamR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

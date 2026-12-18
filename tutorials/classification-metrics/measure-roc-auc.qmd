@@ -1,0 +1,146 @@
+---
+title: "Area under an empirical ROC curve"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A score orders two items correctly if the positive item receives the larger value."
+categories:
+  - Classification Metrics
+  - classification
+  - infercalcR
+  - roc-auc
+---
+
+## The question
+
+A score orders two items correctly if the positive item receives the larger value. Ranking every positive against every negative gives a direct interpretation of the area. A tie contributes half a point. Comparing two packages on the same labels helps reveal an accidental reversal of the positive category.
+
+## Set up the comparison
+
+The example generates 250 observations. A normally distributed signal determines the probability of a positive label through a logistic curve. A second, independent normal variable perturbs the score. The labels stay fixed across nine scenarios so that every comparison concerns the same items. No model is refitted during this exercise.
+
+At zero added noise the chosen statistic is 0.70484. At a noise multiplier of one the value is 0.6535, and at two it is 0.60731. The increments are linked because the same random disturbance is reused at each multiplier. To estimate variability across new samples, repeat the complete data generation with independent seeds.
+
+## Read the table
+
+Read the score scale before choosing a cutoff. The logistic transformation keeps every simulated score strictly inside the unit interval. A threshold of one half is declared for the classification specification. The summary considered here uses the full set of scores. Replacing them by binary decisions would discard information the calculation needs.
+
+The mean probability in the first scenario is 0.49509 and the last is 0.49686. The corresponding full areas are 0.70484 and 0.60731. These two comparisons respectively track the average forecast level and ordering. Inspecting them together helps identify which property is changing.
+
+## Compare implementations
+
+The same score vector passes from infercalcR to two independent R interfaces. For yardstick, set the positive level first in the truth factor. For pROC the control level comes first and the direction is fixed explicitly. The assertion compares full areas under these conventions. The final check compares the area returned by infercalcR with yardstick on the same scores.
+
+## Interpretation
+
+Repeat after applying a monotone transformation to the probabilities. Discrimination should stay unchanged even when calibration changes appreciably. A comparison of raw probability errors reveals the distinction.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Evaluate roc auc">
+<h3>Evaluate roc auc</h3>
+<img class="example-static" loading="lazy" src="../../examples/measure-roc-auc/comparison.png" alt="roc_auc, MeanScore, AUCcheck by Noise. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="roc_auc, MeanScore, AUCcheck by Noise"><thead><tr><th scope="col">Noise</th><th scope="col">roc_auc</th><th scope="col">MeanScore</th><th scope="col">AUCcheck</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.7048379</td><td>0.4950899</td><td>0.7048379</td></tr>
+<tr><th scope="row">0.25</th><td>0.7005275</td><td>0.4955729</td><td>0.7005275</td></tr>
+<tr><th scope="row">0.5</th><td>0.6881112</td><td>0.4960856</td><td>0.6881112</td></tr>
+<tr><th scope="row">0.75</th><td>0.6697761</td><td>0.4963601</td><td>0.6697761</td></tr>
+<tr><th scope="row">1</th><td>0.6534997</td><td>0.496399</td><td>0.6534997</td></tr>
+<tr><th scope="row">1.25</th><td>0.6379954</td><td>0.4963714</td><td>0.6379954</td></tr>
+<tr><th scope="row">1.5</th><td>0.6281523</td><td>0.4964202</td><td>0.6281523</td></tr>
+<tr><th scope="row">1.75</th><td>0.6175373</td><td>0.4965906</td><td>0.6175373</td></tr>
+<tr><th scope="row">2</th><td>0.6073083</td><td>0.4968582</td><td>0.6073083</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/measure-roc-auc/example.R" download="measure-roc-auc-example.R" class="no-external-icon">R script</a><a href="../../examples/measure-roc-auc/observations.csv" download="measure-roc-auc-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/measure-roc-auc/comparison.csv" download="measure-roc-auc-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/measure-roc-auc/comparison.png" download="measure-roc-auc-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(431)
+signal <- rnorm(250)
+dat <- data.frame(signal, noise = rnorm(250),
+                  label = rbinom(250, 1, plogis(signal)))
+compare <- function(s) {
+  d <- transform(dat, score = plogis(signal + s * noise))
+  spec <- classification_spec(d, truth = "label", positive_label = 1,
+                              scores = "score", cutoff = .5,
+                              score_scale = "probability")
+  summary <- classification_auc(spec)
+  row <- summary[summary$metric_id == "roc_auc", ]
+  stopifnot(row$status[1] == "ok")
+  c(roc_auc = row$value[1], MeanScore = mean(d$score))
+}
+grid <- seq(0, 2, by = .25)
+tab <- data.frame(Noise = grid, t(sapply(grid, compare)))
+
+# Compare with yardstick and pROC using the same positive class and direction.
+compare_auc <- function(s) {
+  p <- plogis(dat$signal + s * dat$noise)
+  truth <- factor(dat$label, levels = c(1, 0))
+  a <- yardstick::roc_auc_vec(truth, p, event_level = "first")
+  b <- pROC::roc(dat$label, p, levels = 0:1, direction = "<", quiet = TRUE)
+  stopifnot(abs(a - as.numeric(pROC::auc(b))) < 1e-9)
+  reference <- a
+  expected <- tab[match(s, tab$Noise), 2]
+  stopifnot(abs(expected - reference) < 1e-7)
+  a
+}
+tab$AUCcheck <- vapply(grid, compare_auc, numeric(1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Diagnostic Test Accuracy](../clinical-biostatistics/diagnostic-accuracy.qmd)
+- [Metrics in yardstick](https://yardstick.tidymodels.org/reference/metrics.html)
+- [Classification calculations in infercalcR](https://github.com/CTTIR/infercalcR)

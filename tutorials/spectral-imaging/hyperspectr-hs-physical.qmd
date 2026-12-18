@@ -1,0 +1,132 @@
+---
+title: "Checking a reflectance cube before taking logarithms · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When should a physical-value conversion leave a band unchanged?"
+categories:
+  - "Spectral Imaging"
+  - hyperspectR
+  - dplyr
+---
+
+## When should a physical-value conversion leave a band unchanged?
+
+Fill a small cube with positive fractions and label the processing mode explicitly. Under the exploratory policy the band means after conversion should agree with the input means. The independent log transformation in the last column uses the negative base-ten logarithm of each band mean.
+
+## Inspect the comparison
+
+Use `hyperspectR::hs_physical()` to follow the example. Absorbance ranges from 0.09016549 to 0.8312694. The first rows attaining those limits have Wavelength values 680 and 440, respectively. The first minimum of Raw is 0.1474792 at Wavelength 440. The maximum is 0.8125208 at Wavelength 680.
+
+Use **Show changes** to subtract the values for Wavelength 440 from every row. At 680 the change in Absorbance is -0.7411039, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+A logarithm reverses the order on this reflectance scale after the minus sign. Averaging transformed pixels generally gives a different value because the transformation is nonlinear. Compare those two summaries on the band with the largest relative variation. Check for zero values before transforming a new cube and document how they are handled. A successful identity check verifies the chosen convention, without establishing instrument accuracy.
+
+## Preserve the measurement scale
+
+Retain the original numeric array, the band coordinates and the processing description together. Before calculating a ratio or drawing a composite, expose a single band as a two-dimensional array and read one known location from it. Compare that number with the value at the same indices in the cube. This catches axis permutations that a plausible colour image can hide. A display stretch is best recorded separately so that it can be changed without recalculating the measurements.
+
+## Reproduce the result in R
+
+The accompanying extract contains 13 rows with the following fields in file order — `wavelength`, `value`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hs_physical() with hyperspectR">
+<h3>Explore hs_physical() with hyperspectR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-physical/comparison.png" alt="Raw, Checked, Absorbance by Wavelength. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Checked, Absorbance by Wavelength"><thead><tr><th scope="col">Wavelength</th><th scope="col">Raw</th><th scope="col">Checked</th><th scope="col">Absorbance</th></tr></thead><tbody>
+<tr><th scope="row">440</th><td>0.1474792</td><td>0.1474792</td><td>0.8312694</td></tr>
+<tr><th scope="row">460</th><td>0.2028993</td><td>0.2028993</td><td>0.6927195</td></tr>
+<tr><th scope="row">480</th><td>0.2583194</td><td>0.2583194</td><td>0.5878429</td></tr>
+<tr><th scope="row">500</th><td>0.3137396</td><td>0.3137396</td><td>0.5034307</td></tr>
+<tr><th scope="row">520</th><td>0.3691597</td><td>0.3691597</td><td>0.4327857</td></tr>
+<tr><th scope="row">540</th><td>0.4245799</td><td>0.4245799</td><td>0.3720406</td></tr>
+<tr><th scope="row">560</th><td>0.48</td><td>0.48</td><td>0.3187588</td></tr>
+<tr><th scope="row">580</th><td>0.5354201</td><td>0.5354201</td><td>0.2713053</td></tr>
+<tr><th scope="row">600</th><td>0.5908403</td><td>0.5908403</td><td>0.2285299</td></tr>
+<tr><th scope="row">620</th><td>0.6462604</td><td>0.6462604</td><td>0.1895924</td></tr>
+<tr><th scope="row">640</th><td>0.7016806</td><td>0.7016806</td><td>0.1538606</td></tr>
+<tr><th scope="row">660</th><td>0.7571007</td><td>0.7571007</td><td>0.1208463</td></tr>
+<tr><th scope="row">680</th><td>0.8125208</td><td>0.8125208</td><td>0.09016549</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-physical/example.R" download="hyperspectr-hs-physical-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-physical/observations.csv" download="hyperspectr-hs-physical-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperspectr-hs-physical/comparison.csv" download="hyperspectr-hs-physical-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-physical/comparison.png" download="hyperspectr-hs-physical-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectR)
+set.seed(2026)
+wl <- seq(440,680,20)
+z <- array(seq(.12,.84,length.out = 12*10*length(wl)), c(12,10,length(wl)))
+cube <- hsi_cube(z,wl)
+dat <- data.frame(wavelength = wl, value = apply(z,3,mean))
+cube$metadata$processing_mode <- "reflectance"
+checked <- hs_physical(cube, policy = "exploratory")
+tab <- dplyr::transmute(dat, Wavelength = wavelength,
+  Raw = value, Checked = apply(checked$data,3,mean),
+  Absorbance = -log10(value))
+stopifnot(max(abs(tab$Raw-tab$Checked)) < 1e-9)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Back-transform the absorbance summary to recover the band means and report the maximum difference. This also checks the base of the logarithm.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(10^(-x$Absorbance)-x$Raw))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Trimming the tails of a fitted spectral fraction](../spectral-imaging/hyperspectr-hs-beer-lambert.qmd)
+- [Tracing a colour composite back to its bands](../spectral-imaging/hyperspectr-hs-plot-rgb.qmd)
+- [hyperspectR in the package guide](../../methods.qmd#hyperspectr) · [source for the example version](https://github.com/CTTIR/hyperspectR/tree/4c58fe93b9dbd83edeb5d003f73a5f5b5d07b1ff) · [R package versions](../../examples/packages.csv)

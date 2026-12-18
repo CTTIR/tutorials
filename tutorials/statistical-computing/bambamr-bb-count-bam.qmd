@@ -1,0 +1,123 @@
+---
+title: "Compare stored record counts with a line inventory · bambamR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does a count of stored records differ from the number of text lines?"
+categories:
+  - Statistical Computing
+  - bambamR
+  - purrr
+---
+
+## Why does a count of stored records differ from the number of text lines?
+
+Four tiny artificial files contain a fixed two-line description followed by a variable number of records. Convert each to the corresponding binary container using the companion reader. Count the stored records and compare them with the planned number of data rows. The example uses repeated letters and fictional positions solely to test the file structure.
+
+## Set up the calculation
+
+The calculation uses bambamR with purrr. Start with the supplied R script in an empty working directory. Find the call to bb_count_bam and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the File column.
+
+The file or table is built entirely from invented observations. Write down the expected number of rows and the meaning of each column before asking another reader to import the structure. Retain the original identifiers for comparison. A successful read establishes only that the representation was accepted. Comparing selected values and totals checks what the returned object actually contains.
+
+## Read the comparison
+
+The first text file contains five lines and yields three records. The last contains fifteen lines and yields thirteen records. In each case two lines describe the file itself. A naive line count would overestimate the data volume, with the largest relative discrepancy in the smallest file.
+
+TotalLines ranges from 5 to 15. Expected ranges from 3 to 13. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read the expected record count directly from the construction table and compare it with the package result after conversion. Also inspect the difference between total lines and stored entries. A fixed subtraction works for these controlled files only. A different header can contain a different number of descriptive lines.
+
+## Try a change
+
+Add a further valid comment to the text header and repeat the conversion. The textual length should change while the number of data records remains constant. Then compare two files with the same record count but different line lengths. A byte count, a line count and a record count answer three separate questions.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bambamr-bb-count-bam/comparison.png" alt="TotalLines, Stored, Expected by File. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="TotalLines, Stored, Expected by File"><thead><tr><th scope="col">File</th><th scope="col">TotalLines</th><th scope="col">Stored</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>5</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">B</th><td>7</td><td>5</td><td>5</td></tr>
+<tr><th scope="row">C</th><td>10</td><td>8</td><td>8</td></tr>
+<tr><th scope="row">D</th><td>15</td><td>13</td><td>13</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bambamr-bb-count-bam/example.R" download="bambamr-bb-count-bam-example.R" class="no-external-icon">R script</a><a href="../../examples/bambamr-bb-count-bam/observations.csv" download="bambamr-bb-count-bam-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bambamr-bb-count-bam/comparison.csv" download="bambamr-bb-count-bam-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bambamr-bb-count-bam/comparison.png" download="bambamr-bb-count-bam-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4051)
+dat <- data.frame(File = LETTERS[1:4], Rows = c(3, 5, 8, 13))
+tab <- purrr::map2_dfr(dat$File, dat$Rows, function(key, n) {
+  p <- tempfile(fileext = ".sam")
+  rows <- paste(paste0("item", seq_len(n)), 0, "demo", 10 * seq_len(n),
+                60, "4M", "*", 0, 0, "AAAA", "IIII", sep = "\t")
+  writeLines(c("@HD\tVN:1.6\tSO:coordinate", "@SQ\tSN:demo\tLN:1000", rows), p)
+  out <- Rsamtools::asBam(p, destination = tempfile(), indexDestination = FALSE)
+  count <- bambamR::bb_count_bam(out)
+  data.frame(File = key, TotalLines = length(readLines(p)), Stored = count, Expected = n)
+})
+stopifnot(all(tab$Stored == tab$Expected))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check a relational import against a follow-up table](../research-tools/molpathr-mp-build-db.qmd)
+- [Map spatial CSV columns to coordinates and features](../spatial-imaging/phenoscapr-readspatial.qmd)
+- [bambamR example and implementation](https://github.com/CTTIR/bambamR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)
+- [Rsamtools file handling](https://bioconductor.org/packages/Rsamtools/)

@@ -1,0 +1,132 @@
+---
+title: "Track membership while regrouping drawing layers · hexmakR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a group of layers be reorganised without losing an element?"
+categories:
+  - Data Visualisation
+  - hexmakR
+  - ggplot2
+---
+
+## Can a group of layers be reorganised without losing an element?
+
+A layered figure may contain a frame, a central symbol and a caption. Grouping a subset of the symbol lets an editor move or style several paths together. The example takes progressively larger selections from the existing icon group, gives each selection a name and checks the resulting membership.
+
+## Set up the calculation
+
+The calculation uses hexmakR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to hex_group_layers and inspect the object passed to it before running the remaining lines. The input file contains 47 records. The results table has 8 rows, identified by the Requested column.
+
+The layer inventory comes from the installed package design. Its identifiers describe editable elements in a drawing. A layer may contain many points and a group may contain many layers. The downloadable file contains the relevant layer records. To recover the full paths and their grouping, start with the design call in the script and repeat the edit on a fresh object.
+
+## Read the comparison
+
+![](../../examples/hexmakr-hex-group-layers/detail.png){fig-alt="The bars rise one step per requested member while the complete drawing keeps all 47 layers." width="100%"}
+
+The bars rise one step per requested member while the complete drawing keeps all 47 layers. The number of groups stays at four for these partial selections. A new named group can take members from an existing group without creating additional paths. Counting groups and counting drawn elements give different answers.
+
+Selected ranges from 1 to 8. Layers remains at 47. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For each trial recover the new group by its label and compare its members against the requested identifiers. The set comparison checks presence in both directions. Add a separate check for duplicated identifiers when the same element might have been selected through multiple groups.
+
+## Try a change
+
+Select the entire original icon instead of the first few members. Inspect whether an empty original group remains. Then reverse the order of the requested identifiers. Compare membership as a set and compare drawing order as a sequence, since both properties matter when layers overlap.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hexmakr-hex-group-layers/comparison.png" alt="Selected, Groups, Layers by Requested. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Selected, Groups, Layers by Requested"><thead><tr><th scope="col">Requested</th><th scope="col">Selected</th><th scope="col">Groups</th><th scope="col">Layers</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">6</th><td>6</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">7</th><td>7</td><td>4</td><td>47</td></tr>
+<tr><th scope="row">8</th><td>8</td><td>4</td><td>47</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hexmakr-hex-group-layers/example.R" download="hexmakr-hex-group-layers-example.R" class="no-external-icon">R script</a><a href="../../examples/hexmakr-hex-group-layers/observations.csv" download="hexmakr-hex-group-layers-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hexmakr-hex-group-layers/comparison.csv" download="hexmakr-hex-group-layers-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hexmakr-hex-group-layers/comparison.png" download="hexmakr-hex-group-layers-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4219)
+d <- hexmakR::hex_design("phenoscapR")
+dat <- hexmakR::hex_layers(d)
+ids <- hexmakR::hex_groups(d)$icon$members
+tab <- do.call(rbind, lapply(seq_len(min(8, length(ids))), function(k) {
+  z <- hexmakR::hex_group_layers(d, ids[seq_len(k)], "Selection")
+  groups <- hexmakR::hex_groups(z)
+  selected <- groups[[which(vapply(groups, function(x) x$label == "Selection", logical(1)))]]
+  stopifnot(setequal(selected$members, ids[seq_len(k)]))
+  data.frame(Requested = k, Selected = length(selected$members), Groups = length(groups),
+             Layers = nrow(hexmakR::hex_layers(z)))
+}))
+g <- ggplot2::ggplot(tab, ggplot2::aes(Requested, Selected)) +
+  ggplot2::geom_col(width = .7, fill = "#0F6969") + ggplot2::theme_minimal(base_size = 15)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Audit layer structure across light, dark and monochrome variants](hexmakr-hex-design.qmd)
+- [Test whether a colour edit stays inside one layer](hexmakr-hex-edit-layer.qmd)
+- [hexmakR example and implementation](https://github.com/CTTIR/hexmakR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

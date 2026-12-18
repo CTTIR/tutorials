@@ -1,0 +1,130 @@
+---
+title: "Brown-Forsythe test (median-centred Levene test)"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A single large reading can pull a group mean away from most observations."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - F
+  - levene-test
+---
+
+## The question
+
+A single large reading can pull a group mean away from most observations. The median-centred version of Levene’s test first computes the absolute distance to each group median. A comparison of the mean distances then looks for a systematic difference in spread. This is the scale version of the Brown–Forsythe procedure.
+
+## Design and assumptions
+
+Before comparing dispersion, check whether a multiplicative change in scale is plausible. A change of measurement units multiplies a variance by the square of the conversion factor. Mixing units within one sample can create an artificial increase that persists under several different spread statistics.
+
+The example passes x, group to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies group and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Repeat the transformation using the group means and inspect which distances move. The resulting Levene comparison can be sensitive to a different part of the distribution. Unequal shapes can also change average absolute distances, so inspect the within-group distributions before interpreting the result as a pure scale effect.
+
+For an independent check, consult `car::leveneTest`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives a statistic of 3.6744, a p-value of 0.056906. At a five percent level this comparison leaves the null hypothesis compatible with the example. Establishing practical equivalence would require an explicit margin and an appropriate interval or test.
+
+Mean ranges from 3 for A to 4.6 for B. Median ranges from 3 for A to 4 for B. SD ranges from 0.83666 for C to 3.3615 for B.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/brown-forsythe/comparison.png" alt="Mean, Median, SD by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Median, SD by Group"><thead><tr><th scope="col">Group</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>3</td><td>3</td><td>1.581139</td></tr>
+<tr><th scope="row">B</th><td>4.6</td><td>4</td><td>3.361547</td></tr>
+<tr><th scope="row">C</th><td>3.2</td><td>3</td><td>0.83666</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/brown-forsythe/example.R" download="brown-forsythe-example.R" class="no-external-icon">R script</a><a href="../../examples/brown-forsythe/observations.csv" download="brown-forsythe-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/brown-forsythe/comparison.csv" download="brown-forsythe-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/brown-forsythe/comparison.png" download="brown-forsythe-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "variance_brown_forsythe"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(x = c(1, 2, 3, 4, 5, 1, 2, 4, 7, 9, 2, 3, 3, 4, 4), group = c("A", "A",
+"A", "A", "A", "B", "B", "B", "B", "B", "C", "C", "C", "C", "C"))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(group = inputs$group, x = inputs$x)
+by_group <- split(dat$x, dat$group)
+tab <- data.frame(Group = names(by_group),
+                  Mean = sapply(by_group, mean),
+                  Median = sapply(by_group, median),
+                  SD = sapply(by_group, sd))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+print(car::leveneTest(inputs$x, factor(inputs$group), center = median))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [Levene's Test of Variances](levene-test.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

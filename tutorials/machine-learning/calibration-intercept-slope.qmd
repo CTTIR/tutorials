@@ -1,0 +1,135 @@
+---
+title: "Calibration intercepts and slopes on a fresh sample"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A garden model predicts whether a flower will open tomorrow."
+categories:
+  - Machine Learning
+  - calibration
+  - prediction
+  - logistic
+---
+
+## Introduction
+
+A garden model predicts whether a flower will open tomorrow. A new season might raise the overall opening frequency or make the forecasts look too extreme. Both changes can preserve the order of the forecasts. To tell them apart, examine frequencies on the scale of log odds.
+
+## Prerequisites
+
+Use the binomial regression functions in base R. The weather index in this example already equals the log odds issued by the original model. Each of nine weather conditions represents 200 flowers. The counts are rounded expectations from three scenarios so that sampling noise barely obscures the comparison.
+
+## Theory
+
+An offset model holds the coefficient of the original log odds at one and estimates a common shift. This is calibration in the large on the logit scale. A second fit estimates both an intercept and a slope. Its intercept describes the fitted log odds where the original probability was one half. These two intercepts can differ.
+
+## Assumptions and design
+
+A slope below one compresses extreme forecasts towards the middle. At an original log odds of two, a slope of one half and zero intercept yield a revised log odds of one. The corresponding probability drops from about 0.88 to 0.73. A negative original value moves towards zero as well.
+
+## Output and results
+
+The unchanged counts recover a slope of one. A common shift of 0.6 produces an offset estimate of 0.598, a free intercept of 0.596 and a slope of 0.994. The stretched predictions give a slope of 0.497 with both intercepts near zero. Rounding the expected counts explains the small discrepancies.
+
+## Interpretation
+
+The offset fit alone misses the distortion in the third row. Conversely, an intercept from the free fit can be unstable when all forecasts lie far from one half. Plot the observed range of probabilities and check how many observations support each end. A smooth curve can reveal bends that a single slope conceals.
+
+## Comparing approaches
+
+The calibration_summary function in infercalcR combines these summaries with a grouped table and Brier score. Grouped proportions are especially helpful for inspecting frequency, although the group boundaries can hide a local departure. A calibration model learned here would need evaluation on another sample before judging its performance.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/calibration-intercept-slope/comparison.png" alt="offset.fit, intercept, slope by Scenario. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="offset.fit, intercept, slope by Scenario"><thead><tr><th scope="col">Scenario</th><th scope="col">offset.fit</th><th scope="col">intercept</th><th scope="col">slope</th></tr></thead><tbody>
+<tr><th scope="row">original</th><td>-3.007574e-17</td><td>-7.440658e-17</td><td>0.9997586</td></tr>
+<tr><th scope="row">shifted</th><td>0.5981815</td><td>0.5964957</td><td>0.9944841</td></tr>
+<tr><th scope="row">stretched</th><td>1.445569e-16</td><td>8.918124e-17</td><td>0.497185</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/calibration-intercept-slope/example.R" download="calibration-intercept-slope-example.R" class="no-external-icon">R script</a><a href="../../examples/calibration-intercept-slope/observations.csv" download="calibration-intercept-slope-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/calibration-intercept-slope/comparison.csv" download="calibration-intercept-slope-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/calibration-intercept-slope/comparison.png" download="calibration-intercept-slope-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+weather <- seq(-2, 2, by = 0.5)
+n <- rep(200, length(weather))
+fit <- function(a, b) {
+  open <- round(n * plogis(a + b * weather))
+  y <- cbind(open, n - open)
+  fixed <- glm(y ~ offset(weather), family = binomial())
+  free <- glm(y ~ weather, family = binomial())
+  c(level = unname(coef(fixed)[1]), unname(coef(free)))
+}
+results <- rbind(original = fit(0, 1), shifted = fit(0.6, 1),
+                 stretched = fit(0, 0.5))
+colnames(results) <- c("offset fit", "intercept", "slope")
+stopifnot(abs(results[3, 3] - 0.5) < 0.02)
+round(results, 3)
+
+dat <- data.frame(weather, n, original = round(n * plogis(weather)),
+                  shift = round(n * plogis(.6 + weather)),
+                  stretch = round(n * plogis(.5 * weather)))
+tab <- data.frame(Scenario = rownames(results), results)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the population, the scale of the offset and both fitted coefficients. In a real garden, flowers measured on one day may share weather beyond the recorded index. Resampling whole days can give a more appropriate uncertainty assessment than treating every flower as independent.
+
+## Further reading
+
+- [Calibration Plots](calibration-plots.qmd)
+- [Validation of probabilities in rms](https://rdrr.io/cran/rms/man/val.prob.html)

@@ -1,0 +1,135 @@
+---
+title: "Match region names to the pixels in an exported mask · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can the export of a rectangular annotation be checked by name?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - ggplot2
+---
+
+## How can the export of a rectangular annotation be checked by name?
+
+A set of four boxes is drawn on a frame one hundred units wide and sixty high. Names are assigned before rasterisation. After export a legend links the names to integer values and records the number of selected pixels. Counting the values in a full-size preview supplies a second route to the same quantities.
+
+## Set up the calculation
+
+The calculation uses segmantR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to sg_roi_mask_legend and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Region column.
+
+Check the coordinate convention before comparing an annotation and its raster representation. Store which dimension is horizontal, where the origin lies and whether a rectangle includes its far boundary. The R script constructs the original objects and saves the values used in the comparison. A reduced preview is useful for navigation, but counts of the original labels belong with the full grid.
+
+## Read the comparison
+
+![](../../examples/segmantr-sg-roi-mask-legend/detail.png){fig-alt="The rightmost box D spans nineteen horizontal and thirteen vertical units, giving 247 pixels." width="100%"}
+
+The rightmost box D spans nineteen horizontal and thirteen vertical units, giving 247 pixels. This is a useful diagnostic because swapping the frame dimensions would put that box outside the narrower canvas. A table containing a zero for D could otherwise pass a comparison against an equally clipped preview.
+
+Value ranges from 1 to 4. Measured ranges from 247 to 486. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read each legend value and count the pixels carrying that value in the full mask. The example tests both equality and presence. It also uses nonoverlapping boxes, so there is no need to decide which region receives a shared pixel. An overlap would require an explicit ordering rule.
+
+## Try a change
+
+Move one box partly beyond the edge of the frame. Compare the nominal rectangle area from its corners with the number of pixels actually retained. Keep a separate column for that discrepancy. Then restore the original box and verify that all four names once again have positive counts.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-mask-legend/comparison.png" alt="Value, Legend, Measured by Region. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Value, Legend, Measured by Region"><thead><tr><th scope="col">Region</th><th scope="col">Value</th><th scope="col">Legend</th><th scope="col">Measured</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1</td><td>375</td><td>375</td></tr>
+<tr><th scope="row">B</th><td>2</td><td>486</td><td>486</td></tr>
+<tr><th scope="row">C</th><td>3</td><td>420</td><td>420</td></tr>
+<tr><th scope="row">D</th><td>4</td><td>247</td><td>247</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-mask-legend/example.R" download="segmantr-sg-roi-mask-legend-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-mask-legend/observations.csv" download="segmantr-sg-roi-mask-legend-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-mask-legend/comparison.csv" download="segmantr-sg-roi-mask-legend-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-mask-legend/comparison.png" download="segmantr-sg-roi-mask-legend-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4695)
+dat <- data.frame(Name = LETTERS[1:4], Left = c(5, 27, 49, 71), Top = c(5, 18, 8, 24),
+                  Right = c(20, 45, 59, 90), Bottom = c(30, 45, 50, 37))
+layer <- segmantR::sg_roi_layer("boxes")
+for (i in seq_len(nrow(dat))) {
+  row <- dat[i, ]
+  rect <- segmantR::sg_roi_rect(row$Left, row$Top, row$Right, row$Bottom, label = row$Name)
+  layer <- segmantR::sg_roi_layer_add(layer, rect)
+}
+obj <- segmantR::sg_roi_project(segmantR::sg_roi_frame(c(100, 60)), layer)
+m <- segmantR::sg_roi_mask(obj, "labelled")
+key <- segmantR::sg_roi_mask_legend(m)
+full <- segmantR::sg_roi_mask_preview(m, max_dim = 100)
+tab <- data.frame(Region = key$label, Value = key$value, Legend = key$n_px,
+                  Measured = vapply(key$value, function(x) sum(full == x), numeric(1)))
+stopifnot(all(tab$Measured == tab$Legend), all(tab$Measured > 0))
+g <- ggplot2::ggplot(dat) +
+  ggplot2::geom_rect(ggplot2::aes(xmin = Left, xmax = Right, ymin = Top, ymax = Bottom, fill = Name)) +
+  ggplot2::scale_y_reverse() + ggplot2::coord_equal() + ggplot2::theme_minimal(base_size = 14)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Link a zoom request to a region of interest](../spectral-imaging/hyperannotatr-at-canvas-fit.qmd)
+- [Check the area fraction of a downsampled annotation](../spectral-imaging/hyperannotatr-at-mask-preview.qmd)
+- [Reconcile object labels with measured pixel counts](segmantr-sg-mask-legend.qmd)
+- [Find small objects that vanish in a mask preview](segmantr-sg-roi-mask-preview.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

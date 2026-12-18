@@ -1,0 +1,120 @@
+---
+title: "Check which image results a repeated batch reuses · mssrscopR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many image results are reused when an identical batch runs again?"
+categories:
+  - Spatial Image Analysis
+  - mssrscopR
+  - dplyr
+---
+
+## How many image results are reused when an identical batch runs again?
+
+Construct three small images from the same ordered grid. One follows the original sequence, one reverses it and the third squares it. Keep their identifiers, transformation settings and temporary output directory fixed. Run the batch three times and inspect its explicit record of which results were reused.
+
+## Set up the calculation
+
+The calculation uses mssrscopR with dplyr. Start with the supplied R script in an empty working directory. Find the call to mssr_batch and inspect the object passed to it before running the remaining lines. The input file contains 20 records. The results table has 3 rows, identified by the Pass column.
+
+A catalogue row, a requested operation and a saved result represent different stages of a project. Decide which one the summary table counts and preserve its identifier. Compare the returned status with the expected inventory before making statements about completed work. The examples create temporary objects or read a supplied file list without requiring a personal image collection.
+
+## Read the comparison
+
+All three images are calculated on the first pass. The second and third passes report three reused results each. The two images with reversed values have the same mean. Distinct image identifiers and the stored calculation records help keep their results separate even when a summary of the inputs looks identical.
+
+Images remains at 3. Fresh ranges from 0 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Count the reused and fresh results separately and add them to recover the number of images. Inspect unsuccessful statuses separately in a production run, since a result that was not reused is not necessarily a successful new result. The supplied exercise uses only artificial matrices and a new temporary directory.
+
+## Try a change
+
+Modify a single position in one frame and repeat the call using the same output directory. Inspect each image status before deciding whether the stored result remains usable. Repeat with a changed transformation width. A change to a shared setting can affect a larger part of the batch than a change to one image.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/mssrscopr-mssr-batch/comparison.png" alt="Images, Reused, Fresh by Pass. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Images, Reused, Fresh by Pass"><thead><tr><th scope="col">Pass</th><th scope="col">Images</th><th scope="col">Reused</th><th scope="col">Fresh</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>0</td><td>3</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>3</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mssrscopr-mssr-batch/example.R" download="mssrscopr-mssr-batch-example.R" class="no-external-icon">R script</a><a href="../../examples/mssrscopr-mssr-batch/observations.csv" download="mssrscopr-mssr-batch-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mssrscopr-mssr-batch/comparison.csv" download="mssrscopr-mssr-batch-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mssrscopr-mssr-batch/comparison.png" download="mssrscopr-mssr-batch-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4461)
+dat <- data.frame(Row = 1:20, A = 1:20, B = 20:1, C = (1:20)^2)
+frames <- lapply(dat[2:4], function(x) matrix(as.double(x), 4, 5))
+out <- tempfile("demo-")
+run <- function(k) {
+  z <- mssrscopR::mssr_batch(frames, out, settings = list(fwhm = 2))
+  data.frame(Pass = k, Images = nrow(z), Reused = sum(z$reused), Fresh = sum(!z$reused))
+}
+tab <- dplyr::bind_rows(run(1), run(2), run(3))
+stopifnot(all(tab$Reused == c(0, 3, 3)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconcile pending imaging steps against a requested subset](../dicom-imaging/scimagr-sci-run-pipeline.qmd)
+- [Test the sensitivity of a project schedule to an optional stage](../dicom-imaging/tbimagr-tbi-run-pipeline.qmd)
+- [Estimate collection sizes from a file inventory](../dicom-imaging/sonographr-ultrasound-downloads.qmd)
+- [mssrscopR example and implementation](https://github.com/CTTIR/mssrscopR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

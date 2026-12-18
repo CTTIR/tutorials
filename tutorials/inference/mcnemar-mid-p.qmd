@@ -1,0 +1,129 @@
+---
+title: "Mid-p McNemar test"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When only twelve pairs disagree, feasible tail probabilities are separated by noticeable steps."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - exact-conditional
+  - mcnemar-test
+---
+
+## The question
+
+When only twelve pairs disagree, feasible tail probabilities are separated by noticeable steps. In a mid-p calculation the observed boundary receives half its usual probability. With nine changes in one direction and three in the other, the rule reduces the two-sided exact value by the probability of exactly nine successes in twelve fair trials.
+
+## Design and assumptions
+
+The measurements within a pair or trajectory belong together. If one item was measured three times in a day, treating those readings as independent items would change the reference distribution. Document the matching key, the order of the occasions and the policy for incomplete records.
+
+The example passes counts to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies pair and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Compute the mass at nine and compare the ordinary two-sided value of about 0.146 with the adjusted value near 0.092. The mid-p rule can exceed the nominal rejection probability for some null configurations. Its reduced conservatism therefore comes with a qualification that should be visible in the report.
+
+A useful cross-check is to reconstruct the small table by hand, reverse the row and column labels together and repeat the calculation. Check which quantities are invariant and which depend on the named positive direction.
+
+## Reading the results
+
+The first result row gives an estimate of 0.75, a p-value of 0.092285. The corresponding 95 percent limits are 0.42814 and 0.94514. Carry the limits on the same scale as the reported estimate. At a five percent level this comparison leaves the null hypothesis compatible with the example. Establishing practical equivalence would require an explicit margin and an appropriate interval or test.
+
+Count ranges from 3 for n01 to 20 for n00. Fraction ranges from 0.06383 for n01 to 0.42553 for n00.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/mcnemar-mid-p/comparison.png" alt="Count, Fraction by Pair. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Fraction by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Count</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">n00</th><td>20</td><td>0.4255319</td></tr>
+<tr><th scope="row">n01</th><td>3</td><td>0.06382979</td></tr>
+<tr><th scope="row">n10</th><td>9</td><td>0.1914894</td></tr>
+<tr><th scope="row">n11</th><td>15</td><td>0.3191489</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mcnemar-mid-p/example.R" download="mcnemar-mid-p-example.R" class="no-external-icon">R script</a><a href="../../examples/mcnemar-mid-p/observations.csv" download="mcnemar-mid-p-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mcnemar-mid-p/comparison.csv" download="mcnemar-mid-p-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mcnemar-mid-p/comparison.png" download="mcnemar-mid-p-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "mcnemar_midp"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(counts = c(n00 = 20, n01 = 3, n10 = 9, n11 = 15))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(pair = names(inputs$counts), n = as.vector(inputs$counts))
+tab <- data.frame(Pair = dat$pair, Count = dat$n, Fraction = dat$n / sum(dat$n))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+off <- c(inputs$counts["n10"], inputs$counts["n01"])
+exact <- broom::tidy(binom.test(max(off), sum(off)))
+mid <- exact$p.value - dbinom(max(off), sum(off), .5)
+stopifnot(abs(mid - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the registered planning comparison uses different assumptions. Simulate the intended analysis over a range of plausible inputs and retain the fraction of repetitions satisfying the original criterion.
+
+## Further reading
+
+- [McNemar's Test](mcnemar-test.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

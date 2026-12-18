@@ -1,0 +1,122 @@
+---
+title: "Moving-block bootstrap for a series mean"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much uncertainty disappears when a time series is resampled one observation at a time?"
+categories:
+  - Time-Series Analysis
+  - boot
+  - stats
+---
+
+## How much uncertainty disappears when a time series is resampled one observation at a time?
+
+An observation in a positively correlated series is likely to resemble its neighbours. A run of unusually high readings can therefore occur without much independent evidence for a high long-run mean. Treating every reading as independent gives a misleading account of how much the mean would vary between series.
+
+## Building the comparison
+
+Generate a stationary first-order autoregression with coefficient 0.75. The sample contains 240 ordered values. A block bootstrap draws contiguous runs from overlapping candidate starts and joins them until a new series is formed. Values retain their original order inside a run. At the join between runs the original dependence is interrupted.
+
+The fixed-block option in boot uses the supplied length and disables wrapping here. A length of one gives an independent resampling benchmark. Longer blocks preserve more local structure but provide fewer independently selected pieces in each replicate. Endpoints also participate in fewer possible blocks than central observations when wrapping is disabled.
+
+## Reading the results
+
+For every candidate length calculate 999 means and record their standard deviation and two empirical quantiles. The estimated standard error is about 0.093 for single readings and about 0.212 for blocks of thirty. The quantiles describe the distribution of resampled means. A trend in these widths is useful evidence about sensitivity to block choice.
+
+The chosen candidate lengths divide 240 evenly. That removes a partial last block as an explanation for differences here. The candidate runs used for sampling still overlap in the original series.
+
+## A further experiment
+
+Compare lengths around the point where the sample autocorrelation becomes small. There is no reason to choose the length producing the narrowest interval. Repeat with a longer series and independent seeds to assess Monte Carlo noise. An unmodelled trend or a seasonal pattern can make candidate blocks incomparable. Address those features before treating all starting positions as interchangeable.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Moving-block bootstrap for a series mean">
+<h3>Moving-block bootstrap for a series mean</h3>
+<img class="example-static" loading="lazy" src="../../examples/moving-block-bootstrap/comparison.png" alt="SE, Low, High by Block. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="SE, Low, High by Block"><thead><tr><th scope="col">Block</th><th scope="col">SE</th><th scope="col">Low</th><th scope="col">High</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.09251634</td><td>0.003424666</td><td>0.3689036</td></tr>
+<tr><th scope="row">2</th><td>0.1187584</td><td>-0.02526644</td><td>0.4324593</td></tr>
+<tr><th scope="row">3</th><td>0.1461597</td><td>-0.08856045</td><td>0.4923188</td></tr>
+<tr><th scope="row">4</th><td>0.1650752</td><td>-0.1393476</td><td>0.5024956</td></tr>
+<tr><th scope="row">6</th><td>0.1731323</td><td>-0.1436568</td><td>0.5320643</td></tr>
+<tr><th scope="row">8</th><td>0.2005323</td><td>-0.1882022</td><td>0.5911798</td></tr>
+<tr><th scope="row">12</th><td>0.2115251</td><td>-0.2108082</td><td>0.5963133</td></tr>
+<tr><th scope="row">16</th><td>0.2284076</td><td>-0.2726505</td><td>0.6336777</td></tr>
+<tr><th scope="row">24</th><td>0.233873</td><td>-0.2622855</td><td>0.6779652</td></tr>
+<tr><th scope="row">30</th><td>0.2116211</td><td>-0.1565952</td><td>0.6579209</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/moving-block-bootstrap/example.R" download="moving-block-bootstrap-example.R" class="no-external-icon">R script</a><a href="../../examples/moving-block-bootstrap/observations.csv" download="moving-block-bootstrap-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/moving-block-bootstrap/comparison.csv" download="moving-block-bootstrap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/moving-block-bootstrap/comparison.png" download="moving-block-bootstrap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(839)
+dat <- data.frame(y=as.numeric(arima.sim(list(ar=.75),n=240)))
+summarise <- function(k) {
+ r <- boot::tsboot(dat$y,statistic=mean,R=999,l=k,sim="fixed",
+                  endcorr=FALSE,parallel="no")
+ data.frame(Block=k,SE=sd(r$t[,1]),Low=quantile(r$t[,1],.025),
+            High=quantile(r$t[,1],.975),row.names=NULL)
+}
+tab <- do.call(rbind,lapply(c(1,2,3,4,6,8,12,16,24,30),summarise))
+print(sd(dat$y)/sqrt(nrow(dat)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Interpreting ACF and PACF](acf-pacf-interpretation.qmd)
+- [Separating a level shift from a slope change](interrupted-series.qmd)
+- [boot package documentation](https://cran.r-project.org/package=boot)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

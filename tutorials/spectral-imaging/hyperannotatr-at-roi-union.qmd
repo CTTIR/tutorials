@@ -1,0 +1,127 @@
+---
+title: "Merging spectral sampling windows of unequal size · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much distinct image area contributes to a pooled spectrum?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - sf
+---
+
+## The question
+
+How much distinct image area contributes to a pooled spectrum?
+
+An annotation of fifty square units is paired with a smaller one of thirty-five. The second extends two units above the first and shifts to the right. Pooling two mean spectra with weights proportional to their original areas counts the overlap twice. The geometric union defines which locations enter a single pooled mean, while the signal values at those locations still need to be extracted from the cube.
+
+The at_roi_union function keeps the result in the annotation workflow. For shifts of one, two and three the narrower window fits horizontally inside the larger one. Only three of the five vertical units coincide. The intersection therefore stays at twenty-one and the union stays at sixty-four. Beyond that point each step removes three units of overlap. At the final shift the area of the union reaches eighty-two.
+
+A plateau here can be explained entirely by geometry. It says nothing about the stability of an average spectrum. Even when the area stays constant, the upper strip moves across new columns. To study sensitivity to the annotation, compare the mean of a single band at the three plateau positions and retain a common wavelength grid. Compare this with an intersection mask when the question requires support in both windows.
+
+## Check the support before averaging bands
+
+The comparison builds the same corners in sf and combines closed rings in a plane. The result is measured in square coordinate units. If the image grid has unequal pixel spacing across axes, multiply by both spacing factors for a physical area. Check whether each system expects a pixel centre or a corner at the origin. A uniform half-pixel shift preserves area but can change the spectrum extracted at the edge.
+
+The sf route checks the translation from a window to a polygon. Its geometry engine can be shared with other spatial packages. Compare with the arithmetic result above as well. A second check is to draw both outlines over the same numbered grid, select the nearest band to a chosen wavelength and count the finite pixels in the combined region. Keep excluded readings separate from readings with a measured intensity of zero.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hyperannotatR with sf">
+<h3>Explore hyperannotatR with sf</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-roi-union/comparison.png" alt="Area, Overlap, Reference by Shift. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Overlap, Reference by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Area</th><th scope="col">Overlap</th><th scope="col">Reference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>64</td><td>21</td><td>64</td></tr>
+<tr><th scope="row">2</th><td>64</td><td>21</td><td>64</td></tr>
+<tr><th scope="row">3</th><td>64</td><td>21</td><td>64</td></tr>
+<tr><th scope="row">4</th><td>67</td><td>18</td><td>67</td></tr>
+<tr><th scope="row">5</th><td>70</td><td>15</td><td>70</td></tr>
+<tr><th scope="row">6</th><td>73</td><td>12</td><td>73</td></tr>
+<tr><th scope="row">7</th><td>76</td><td>9</td><td>76</td></tr>
+<tr><th scope="row">8</th><td>79</td><td>6</td><td>79</td></tr>
+<tr><th scope="row">9</th><td>82</td><td>3</td><td>82</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-roi-union/example.R" download="hyperannotatr-at-roi-union-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-roi-union/observations.csv" download="hyperannotatr-at-roi-union-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/hyperannotatr-at-roi-union/comparison.csv" download="hyperannotatr-at-roi-union-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-roi-union/comparison.png" download="hyperannotatr-at-roi-union-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+# Compare areas in Cartesian units. The input coordinates are corners.
+dat <- data.frame(shift = 1:9, left = 0, bottom = 0, right = 10, top = 5)
+sf_box <- function(x, y, w, h) {
+  ring <- cbind(x + c(0, w, w, 0, 0), y + c(0, 0, h, h, 0))
+  sf::st_sfc(sf::st_polygon(list(ring)))
+}
+a <- at_roi_rect(0, 0, 10, 5, label = "fixed")
+tab <- purrr::map_dfr(dat$shift, function(u) {
+  y <- 2
+  b <- at_roi_rect(u, y, u + 7, y + 5, label = "moving")
+  region <- at_roi_union(a, b)
+  reference <- sf::st_union(sf_box(0, 0, 10, 5), sf_box(u, y, 7, 5))
+  area <- at_roi_area(region)
+  shared <- at_roi_area(at_roi_intersect(a, b))
+  data.frame(Shift = u, Area = area, Overlap = shared,
+             Reference = as.numeric(sf::st_area(reference)))
+})
+stopifnot(max(abs(tab$Reference - tab$Area)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Removing shared support from a spectral reference](hyperannotatr-at-roi-difference.qmd)
+- [Measuring exclusive coverage in spectral annotations](hyperannotatr-at-roi-symdiff.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [sf package and references](https://cran.r-project.org/package=sf)

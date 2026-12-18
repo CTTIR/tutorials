@@ -1,0 +1,131 @@
+---
+title: "Checking a triangulation one edge at a time · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Should an object excluded from analysis still affect the geometry?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Should an object excluded from analysis still affect the geometry?
+
+Four coordinates define a small Delaunay triangulation. All participate in geometric construction, while one fails the eligibility rule for analysis. Construct the triangulation once and keep the edge flags. Dropping a point before construction can create a new neighbour relation between two retained points.
+
+## Inspect the comparison
+
+Use `phenoscapR::BuildExactDelaunayEdges()` to follow the example. The first minimum of Direct is 3 at Edge 2. The maximum is 5 at Edge 3.
+
+Choose **Explore relationships** and put Direct on the horizontal axis and Eligible on the vertical axis. Follow the row slider from 1 to 5. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Recalculate each edge length from its two endpoint coordinates. Equality of those distances checks units and endpoint lookup. It says little about whether a particular diagonal is uniquely determined. Try four corners on a common circle and document the tie rule. Then translate the entire point set and verify that the eligible distances remain unchanged. A length cap and an eligibility flag answer different questions.
+
+## Two representations of a graph
+
+Keep one table for vertices and another for connections. An endpoint should map to exactly one vertex inside the same frame. Check for self-links and for pairs repeated in reverse order before treating a graph as simple and undirected. For an independent check, create a symmetric matrix with a one for each permitted connection. Its row sums give degrees, and half its total counts distinct undirected connections.
+
+## Reproduce the result in R
+
+The extract has 4 rows and 9 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore BuildExactDelaunayEdges() with phenoscapR">
+<h3>Explore BuildExactDelaunayEdges() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-buildexactdelaunayedges/comparison.png" alt="Length, Direct, Eligible by Edge. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Length, Direct, Eligible by Edge"><thead><tr><th scope="col">Edge</th><th scope="col">Length</th><th scope="col">Direct</th><th scope="col">Eligible</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>4</td><td>4</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>3</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>5</td><td>5</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>4.123106</td><td>4.123106</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>3.162278</td><td>3.162278</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-buildexactdelaunayedges/example.R" download="phenoscapr-buildexactdelaunayedges-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-buildexactdelaunayedges/observations.csv" download="phenoscapr-buildexactdelaunayedges-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-buildexactdelaunayedges/comparison.csv" download="phenoscapr-buildexactdelaunayedges-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-buildexactdelaunayedges/comparison.png" download="phenoscapr-buildexactdelaunayedges-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+nodes <- data.frame(
+    sample = "one", frame = "image", id = c("a", "b", "c", "d"),
+    x = c(0, 4, 0, 3), y = c(0, 0, 3, 4), input = 1:4, orientation = 1:4,
+    geometry = TRUE, eligible = c(TRUE, TRUE, TRUE, FALSE)
+  )
+  frames <- data.frame(sample = "one", frame = "image", unit = "um")
+  graph <- BuildExactDelaunayEdges(nodes, frames, "sample", "frame", "id",
+    "x", "y", "input", "orientation", "geometry", "eligible", "unit", "um",
+    "orientation_rank", "span_padding_v1", "distance_leq",
+    eps = 1e-9, mode = "stock", caps = c(short = 3, long = 5)
+  )
+dat <- nodes
+edges <- graph$full_edges
+tab <- dplyr::transmute(edges, Edge = seq_len(nrow(edges)),
+  Length = distance, Direct = sqrt((x1-x2)^2 + (y1-y2)^2),
+  Eligible = as.integer(analysis_edge))
+stopifnot(max(abs(tab$Length-tab$Direct)) < 1e-8)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the total length of eligible edges from the independently calculated distances. Excluded geometric edges make no contribution.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Direct[x$Eligible == 1])
+```
+
+The result from the supplied file is **12**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Edge correction for Ripley’s K in a finite window](../spatial-imaging/phenoscapr-ripleysk.qmd)
+- [Pruning a Delaunay graph by edge length](../spatial-imaging/phenoscapr-delaunaynetwork.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

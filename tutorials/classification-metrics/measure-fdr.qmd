@@ -1,0 +1,149 @@
+---
+title: "The false discovery fraction among selections"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Among selected fruit, count the fraction that will be returned as unripe."
+categories:
+  - Classification Metrics
+  - classification
+  - infercalcR
+  - fdr
+---
+
+## The question
+
+Among selected fruit, count the fraction that will be returned as unripe. This observed fraction is the complement of precision. The expected false discovery rate in a multiple-testing experiment involves a further average over repetitions and requires a separate sampling argument.
+
+## Set up the comparison
+
+In this sorting exercise each piece of fruit has an independent ripeness label and a decision to select or leave it. A correct selection is TP and a missed ripe item is FN. An unnecessary selection is FP and a correct exclusion is TN. The reference assessment covers both trays, including items left behind.
+
+In delivery A, twenty-four ripe items pass the rule, six are missed, seven unripe items pass and sixty-three are left behind. The expression `FP/(TP + FP)` gives 0.22581 for this delivery. Here N denotes the number of items assessed. The direct calculation in the script uses the original columns and checks every batch against the corresponding infercalcR result.
+
+## Read the table
+
+In delivery C seven more unripe items are selected than in A, with the same number of ripe items recovered. The result rises to 0.36842. Delivery D instead adds seventy correctly excluded items to A. This leaves the result unchanged. Comparing those changes isolates the influence of a false selection from a change in the size of the reference group.
+
+The smallest value in the eight examples occurs in E at 0.08. The largest occurs in H at 0.6. Check their ripe and selected counts alongside the chosen measure. These are constructed examples of different deliveries. Their ordering cannot establish how one rule would compare with another rule on the same items.
+
+## Compare implementations
+
+Rebuild the individual labels by repeating each of the four possible outcomes according to its count. The yardstick accuracy calculation should now match the accuracy row returned from the aggregated table. This second check verifies that the two representations agree on correct decisions. The comparison reconstructs this measure from the component rates in yardstick. Keep the positive label first in both factors. Test the final value before rounding the rates because a small denominator can amplify a printing error.
+
+## Interpretation
+
+For a conditional fraction, first find the group mentioned in its denominator. If the entire group is absent, mark the estimate as unavailable. Assigning zero would imply observed performance in a group for which the delivery provides no information. Retain the original counts with the fraction.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Evaluate fdr">
+<h3>Evaluate fdr</h3>
+<img class="example-static" loading="lazy" src="../../examples/measure-fdr/comparison.png" alt="fdr, Ripe, Selected, AccuracyCheck by Batch. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="fdr, Ripe, Selected, AccuracyCheck by Batch"><thead><tr><th scope="col">Batch</th><th scope="col">fdr</th><th scope="col">Ripe</th><th scope="col">Selected</th><th scope="col">AccuracyCheck</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>0.2258065</td><td>30</td><td>31</td><td>0.87</td></tr>
+<tr><th scope="row">B</th><td>0.1818182</td><td>30</td><td>22</td><td>0.84</td></tr>
+<tr><th scope="row">C</th><td>0.3684211</td><td>30</td><td>38</td><td>0.8</td></tr>
+<tr><th scope="row">D</th><td>0.2258065</td><td>30</td><td>31</td><td>0.9235294</td></tr>
+<tr><th scope="row">E</th><td>0.08</td><td>60</td><td>50</td><td>0.82</td></tr>
+<tr><th scope="row">F</th><td>0.3333333</td><td>20</td><td>24</td><td>0.88</td></tr>
+<tr><th scope="row">G</th><td>0.2857143</td><td>40</td><td>42</td><td>0.78</td></tr>
+<tr><th scope="row">H</th><td>0.6</td><td>15</td><td>30</td><td>0.79</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/measure-fdr/example.R" download="measure-fdr-example.R" class="no-external-icon">R script</a><a href="../../examples/measure-fdr/observations.csv" download="measure-fdr-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/measure-fdr/comparison.csv" download="measure-fdr-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/measure-fdr/comparison.png" download="measure-fdr-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+# Simulated deliveries with known counts by ripeness and selection
+dat <- data.frame(batch = LETTERS[1:8],
+                  tp = c(24,18,24,24,46,16,30,12),
+                  fn = c(6,12,6,6,14,4,10,3),
+                  fp = c(7,4,14,7,4,8,12,18),
+                  tn = c(63,66,56,133,36,72,48,67))
+evaluate <- function(j) {
+  counts <- unlist(dat[j, c("tp", "fn", "fp", "tn")])
+  values <- classification_metrics(counts)
+  row <- values[values$metric_id == "fdr", ]
+  stopifnot(nrow(row) == 1, row$status == "ok")
+  row$value
+}
+value <- vapply(seq_len(nrow(dat)), evaluate, numeric(1))
+direct <- with(dat, fp/(tp + fp))
+stopifnot(max(abs(value - direct)) < 1e-10)
+tab <- data.frame(Batch = dat$batch, fdr = value,
+                  Ripe = dat$tp + dat$fn, Selected = dat$tp + dat$fp)
+
+# Compare with yardstick on the individual labels reconstructed from the cells.
+audit_batch <- function(i) {
+  sizes <- unlist(dat[i, c("tp", "fn", "fp", "tn")])
+  labels <- function(v) factor(rep(v, sizes), levels = c(1, 0))
+  observed <- labels(c(1, 1, 0, 0))
+  selected <- labels(c(1, 0, 1, 0))
+  fixed <- classification_metrics(sizes)
+  accuracy <- fixed$value[fixed$metric_id == "accuracy"]
+  stopifnot(abs(accuracy - yardstick::accuracy_vec(observed, selected)) < 1e-10)
+  precision <- yardstick::precision_vec(observed, selected)
+  reference <- 1 - precision
+  stopifnot(abs(value[i] - reference) < 1e-9)
+  accuracy
+}
+tab$AccuracyCheck <- vapply(seq_len(nrow(dat)), audit_batch, numeric(1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Precision–recall curves and average precision](../machine-learning/average-precision.qmd)
+- [Metrics in yardstick](https://yardstick.tidymodels.org/reference/metrics.html)
+- [Classification calculations in infercalcR](https://github.com/CTTIR/infercalcR)

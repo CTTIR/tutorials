@@ -1,0 +1,124 @@
+---
+title: "Monte Carlo precision for an estimated probability"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many repetitions do we need to quote an estimated probability to within half a percentage point?"
+categories:
+  - Statistical Foundations
+  - purrr
+  - stats
+---
+
+## How many repetitions do we need to quote an estimated probability to within half a percentage point?
+
+A simulation is itself a sample. If a simulated run meets a criterion with probability fifteen percent, the number meeting it in a fixed batch follows a binomial law under independence. The proportion varies from one batch to another even when the underlying experiment is completely specified.
+
+## Building the comparison
+
+Use a uniform random number below 0.15 as a transparent stand-in for a much longer computation. A reader can inspect the complete sequence of draws, count successes in the first hundred and compare the result with longer prefixes. The known probability lets us observe the error of this particular run as well as estimate its typical size.
+
+The standard error is the square root of the estimated proportion times its complement divided by the number of draws, with the division inside the square root. Multiplication by the usual normal quantile gives an approximate interval half-width. A fourfold increase in independent runs roughly halves that width. The successive prefixes overlap, so their apparent smoothness is no measure of independence.
+
+## Reading the results
+
+Work backwards from the desired half-width. The calculation printed below uses the expected proportion first and the largest possible Bernoulli variance second. A planning value close to a boundary can be optimistic if the actual rate lies nearer one half. With rare outcomes a zero count would even imply a zero plug-in error. Examine an interval for a binomial proportion in that case.
+
+Check the checkpoint at one hundred runs. The estimate happens to equal the true rate, yet its estimated standard error exceeds three percentage points. Even a perfect match on a small batch is compatible with substantial uncertainty.
+
+## A further experiment
+
+Repeat the whole calculation with twenty independent seeds and compare the spread at the final checkpoint with the predicted standard error. If a simulation reuses observations or relies on correlated draws, identify independent units or estimate the long-run variance before using the same planning argument. Decide the run length in advance for an ordinary fixed-size interval.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Monte Carlo precision for an estimated probability">
+<h3>Monte Carlo precision for an estimated probability</h3>
+<img class="example-static" loading="lazy" src="../../examples/monte-carlo-error/comparison.png" alt="Estimate, MCSE, HalfWidth by Draws. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, MCSE, HalfWidth by Draws"><thead><tr><th scope="col">Draws</th><th scope="col">Estimate</th><th scope="col">MCSE</th><th scope="col">HalfWidth</th></tr></thead><tbody>
+<tr><th scope="row">100</th><td>0.15</td><td>0.03570714</td><td>0.06998471</td></tr>
+<tr><th scope="row">250</th><td>0.176</td><td>0.02408518</td><td>0.04720609</td></tr>
+<tr><th scope="row">500</th><td>0.168</td><td>0.01671981</td><td>0.03277022</td></tr>
+<tr><th scope="row">1000</th><td>0.165</td><td>0.01173776</td><td>0.02300559</td></tr>
+<tr><th scope="row">2500</th><td>0.1624</td><td>0.007376347</td><td>0.01445737</td></tr>
+<tr><th scope="row">5000</th><td>0.1556</td><td>0.005126181</td><td>0.01004713</td></tr>
+<tr><th scope="row">10000</th><td>0.1497</td><td>0.003567771</td><td>0.006992703</td></tr>
+<tr><th scope="row">15000</th><td>0.1506667</td><td>0.002920802</td><td>0.005724666</td></tr>
+<tr><th scope="row">20000</th><td>0.1499</td><td>0.002524183</td><td>0.004947308</td></tr>
+<tr><th scope="row">25000</th><td>0.14888</td><td>0.002251353</td><td>0.004412571</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/monte-carlo-error/example.R" download="monte-carlo-error-example.R" class="no-external-icon">R script</a><a href="../../examples/monte-carlo-error/observations.csv" download="monte-carlo-error-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/monte-carlo-error/comparison.csv" download="monte-carlo-error-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/monte-carlo-error/comparison.png" download="monte-carlo-error-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(822)
+dat <- data.frame(u=runif(25000))
+sizes <- c(100,250,500,1000,2500,5000,10000,15000,20000,25000)
+summary_at <- function(n) {
+  p <- mean(dat$u[seq_len(n)]<.15)
+  se <- sqrt(p*(1-p)/n)
+  data.frame(Draws=n,Estimate=p,MCSE=se,HalfWidth=qnorm(.975)*se)
+}
+tab <- purrr::map_dfr(sizes,summary_at)
+needed <- ceiling(qnorm(.975)^2 * c(.15*.85,.25)/.005^2)
+print(needed)
+stopifnot(needed[2]>needed[1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Sampling Distributions](sampling-distributions.qmd)
+- [Simpson's paradox and direct standardisation](simpson-reversal.qmd)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

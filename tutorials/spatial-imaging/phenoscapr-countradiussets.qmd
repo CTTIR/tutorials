@@ -1,0 +1,129 @@
+---
+title: "Counting overlapping sets inside a radius · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should neighbours at exactly zero and exactly five units be counted?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## How should neighbours at exactly zero and exactly five units be counted?
+
+The query and a second object share the origin. A third object lies at coordinates three and four, exactly five units away. Excluding the query by its identifier preserves the distinct object at zero distance. The set flags let the same neighbour contribute to two different summaries.
+
+## Inspect the comparison
+
+Use `phenoscapR::CountRadiusSets()` to follow the example. The first minimum of A is 1 at Radius 1. The maximum is 2 at Radius 5. B stays at 1 to the displayed precision across all 5 rows.
+
+Follow A and B together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Radius before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Follow the jump at the last radius and compare it with the inclusive distance convention. Adding A and B counts double-counts the object belonging to both sets. Use the union of identifiers for a unique total. Move the third point by a small positive amount and expand the search bound if necessary. This exposes differences between rounding coordinates for display and rounding before a neighbour search.
+
+## A neighbourhood needs a frame
+
+Specify the spatial unit, the observed boundary and whether a query can find itself. Two points from separate fields can share coordinates without ever having been neighbours. Carry a frame key through the search and compare the largest requested radius with the width of that frame. Near a boundary the available part of a neighbourhood is smaller. A count per full disc can therefore vary with position even under constant density.
+
+## Reproduce the result in R
+
+The extract has 3 rows and 9 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore CountRadiusSets() with phenoscapR">
+<h3>Explore CountRadiusSets() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-countradiussets/comparison.png" alt="Neighbours, A, B by Radius. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Neighbours, A, B by Radius"><thead><tr><th scope="col">Radius</th><th scope="col">Neighbours</th><th scope="col">A</th><th scope="col">B</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>2</td><td>2</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-countradiussets/example.R" download="phenoscapr-countradiussets-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-countradiussets/observations.csv" download="phenoscapr-countradiussets-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-countradiussets/comparison.csv" download="phenoscapr-countradiussets-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-countradiussets/comparison.png" download="phenoscapr-countradiussets-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+nodes <- data.frame(
+  sample = "sample-1", frame = "image-1", id = c("a", "b", "c"),
+  x = c(0, 0, 3), y = c(0, 0, 4),
+  query = c(TRUE, FALSE, FALSE), reference = TRUE,
+  set_a = c(FALSE, TRUE, TRUE), set_b = c(FALSE, TRUE, FALSE)
+)
+frames <- data.frame(sample = "sample-1", frame = "image-1", unit = "um")
+out <- CountRadiusSets(nodes, frames, "sample", "frame", "id", "x", "y",
+  "query", "reference", c("set_a", "set_b"), "unit", "um",
+  radii = 1:5, search_radius = 5
+)
+dat <- nodes
+tab <- dplyr::transmute(out$query_counts, Radius = radius, Neighbours = n_reference_neighbors,
+  A = out$set_counts$count[out$set_counts$set == "set_a"],
+  B = out$set_counts$count[out$set_counts$set == "set_b"])
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the largest excess of the two set counts over the number of distinct neighbours. The overlap in the constructed example explains the excess.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$A+x$B-x$Neighbours)
+```
+
+The result from the supplied file is **1**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Counting cross-group edges with an empty frame](../spatial-imaging/phenoscapr-countdisjointedges.qmd)
+- [Checking nearest partners with a second search engine](../spatial-imaging/phenoscapr-nearestpartnerpairs.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

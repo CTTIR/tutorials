@@ -1,0 +1,123 @@
+---
+title: "Audit the fields of a model description without fitting a model · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What information does a model description contain before any extra notes are added?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## What information does a model description contain before any extra notes are added?
+
+Use an inert sixteen-byte file as a stand-in for a binary attachment. The example constructs a metadata object with zero training epochs. Add a description, a grid label and a purpose field one at a time. Read the resulting card as a table. The calculation examines only the structure of the description.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_model_card and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Added column.
+
+Use only the tiny demonstration attachments created by the script. The direct comparison concerns the names and values of metadata fields. The exercise requires neither trained weights nor a training dataset. For an actual model the corresponding record would need to describe the input specification, version, evaluation data and limitations before a reader could assess where the model might be applicable.
+
+## Read the comparison
+
+The baseline table has five fields. Each additional note raises that count by one, ending with eight distinct fields. A longer card is easier to audit only when the new entries answer relevant questions. The example labels the object as synthetic and performs no fitting or prediction. The small attachment cannot be used as a model.
+
+Fields ranges from 5 to 8. Found ranges from 0 to 3. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the names in the returned field column with the requested set and count unique names. The calculation ignores file paths and timestamps so the result remains reproducible across machines. The example uses a temporary attachment and the printed table is intended only for local inspection.
+
+## Try a change
+
+Replace the example notes with a list of the fields needed to reproduce a particular analysis. Check for missing and empty entries separately. A field for a dataset name can be present without recording which version or split was used. Count presence before assessing whether the supplied value is informative.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-model-card/comparison.png" alt="Fields, Distinct, Found by Added. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Fields, Distinct, Found by Added"><thead><tr><th scope="col">Added</th><th scope="col">Fields</th><th scope="col">Distinct</th><th scope="col">Found</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>5</td><td>5</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>6</td><td>6</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>7</td><td>7</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>8</td><td>8</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-model-card/example.R" download="segmantr-sg-model-card-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-model-card/observations.csv" download="segmantr-sg-model-card-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-model-card/comparison.csv" download="segmantr-sg-model-card-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-model-card/comparison.png" download="segmantr-sg-model-card-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4679)
+file <- tempfile()
+writeBin(as.raw(1:16), file)
+dat <- data.frame(Scenario = 1:4, Optional = 0:3)
+extra <- list(example = "Synthetic", grid = "Small", purpose = "Documentation")
+tab <- purrr::map_dfr(dat$Optional, function(k) {
+  obj <- segmantR::new_sg_trained_model(model_path = file, backend = "cellpose",
+          base_model = "cyto3", training_metrics = list(n_epochs = 0L),
+          model_card = extra[seq_len(k)])
+  card <- segmantR::sg_model_card(obj)
+  data.frame(Added = k, Fields = nrow(card), Distinct = length(unique(card$field)),
+             Found = sum(card$field %in% names(extra)))
+})
+stopifnot(all(tab$Added == tab$Found))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check a model metadata round trip with dummy files](segmantr-sg-package-model.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

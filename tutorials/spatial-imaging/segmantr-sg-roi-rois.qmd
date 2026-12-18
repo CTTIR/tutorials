@@ -1,0 +1,129 @@
+---
+title: "Compare pooled and typical region sizes · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does one large object do to a typical area?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - matrixStats
+---
+
+## What does one large object do to a typical area?
+
+Consider eight disjoint square regions ordered by increasing area. The final side length is fifteen and the next largest is five. The difference in area is therefore ninefold. The exercise adds one observation at a time to a sorted list and tracks how much the largest observation contributes to the sum.
+
+## Set up the calculation
+
+The calculation uses segmantR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to sg_roi_rois and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 8 rows, identified by the Kept column.
+
+The script constructs the grid in memory. The downloadable table records the sizes used to draw the shapes. All measurements use a single pixel grid with equal horizontal and vertical units. There is no physical calibration. Before applying the same calculation to another drawing, decide whether the quantity of interest is a geometric area, a count of labelled pixels or a proportion relative to a specified field.
+
+## Read the comparison
+
+With seven shapes the mean area is about 10.86 and the median is nine. After adding the last square, the mean jumps to 37.625 and the median stays at nine. That square contributes about three quarters of the total. Sorting creates an intentional sensitivity analysis. The rows have no time interpretation.
+
+Mean ranges from 4 to 37.625. PeakShare ranges from 0.25714 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the sum from the region table with a separate sum of the squared sides. The mean describes area per annotated object. The median describes the central position after sorting. For the proportion of an image occupied by the shapes, return to the total and supply the image area.
+
+## Try a change
+
+Remove the final object and replace it with nine objects each of side five. The combined area stays constant but the count changes. Recalculate both summaries and compare them with the original. This mimics the effect of splitting a large annotation into smaller units without changing the amount covered.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-rois/comparison.png" alt="Mean, Median, PeakShare by Kept. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Median, PeakShare by Kept"><thead><tr><th scope="col">Kept</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">PeakShare</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>4</td><td>4</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>4</td><td>4</td><td>0.5</td></tr>
+<tr><th scope="row">3</th><td>5.666667</td><td>4</td><td>0.5294118</td></tr>
+<tr><th scope="row">4</th><td>6.5</td><td>6.5</td><td>0.3461538</td></tr>
+<tr><th scope="row">5</th><td>7</td><td>9</td><td>0.2571429</td></tr>
+<tr><th scope="row">6</th><td>8.5</td><td>9</td><td>0.3137255</td></tr>
+<tr><th scope="row">7</th><td>10.85714</td><td>9</td><td>0.3289474</td></tr>
+<tr><th scope="row">8</th><td>37.625</td><td>9</td><td>0.7475083</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-rois/example.R" download="segmantr-sg-roi-rois-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-rois/observations.csv" download="segmantr-sg-roi-rois-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-rois/comparison.csv" download="segmantr-sg-roi-rois-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-rois/comparison.png" download="segmantr-sg-roi-rois-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4703)
+dat <- data.frame(Side = c(2, 2, 3, 3, 3, 4, 5, 15), X = 1 + 6 * (0:7))
+region <- segmantR::sg_roi_layer("shapes")
+for (i in seq_len(nrow(dat))) {
+  box <- with(dat, segmantR::sg_roi_rect(X[i], 2, X[i] + Side[i], 2 + Side[i], label = "A"))
+  region <- segmantR::sg_roi_layer_add(region, box)
+}
+proj <- segmantR::sg_roi_project(segmantR::sg_roi_frame(c(64, 64)), region)
+a <- sort(segmantR::sg_roi_rois(proj)$area_px)
+tab <- do.call(rbind, lapply(seq_along(a), function(n) {
+  z <- matrix(a[seq_len(n)], nrow = 1)
+  data.frame(Kept = n, Mean = mean(z), Median = matrixStats::rowMedians(z),
+             PeakShare = max(z) / sum(z))
+}))
+stopifnot(sum(a) == sum(dat$Side^2))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check layers against a shared image frame](segmantr-sg-roi-project.qmd)
+- [Detect conflicting revisions of a label mask](segmantr-sg-mask-revision.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

@@ -1,0 +1,128 @@
+---
+title: "Exact binomial test of one proportion"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A batch contains twenty independent opportunities for an event."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - exact
+  - one-proportion-test
+---
+
+## The question
+
+A batch contains twenty independent opportunities for an event. Seven successes give an observed fraction of 0.35. How surprising is this if the underlying chance is one fifth? Enumerating the twenty-one possible counts preserves the shape and discreteness of the sampling distribution, including the long upper tail.
+
+## Design and assumptions
+
+Count each independent observation in one mutually exclusive category. A structural zero is an impossible outcome and changes the set of allowable tables. A sampling zero is a possible category with no observations this time. Keep that distinction when calculating a reference probability.
+
+The example passes events, n, p0 to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies outcome and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Check the result against the two-sided binomial test in base R. Its probability ordering includes outcomes no more probable than the observed count. Doubling a single tail can give a different result with an asymmetric distribution. The score approximation is useful when expected counts are comfortably large.
+
+For an independent check, consult `stats::binom.test`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives an estimate of 0.35, a p-value of 0.098222. The corresponding 95 percent limits are 0.15391 and 0.59219. Carry the limits on the same scale as the reported estimate. At a five percent level this comparison leaves the null hypothesis compatible with the example. Establishing practical equivalence would require an explicit margin and an appropriate interval or test.
+
+Observed ranges from 7 for Event to 13 for Other. Expected ranges from 4 for Event to 16 for Other.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/exact-binomial-one-sample/comparison.png" alt="Observed, Expected by Outcome. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, Expected by Outcome"><thead><tr><th scope="col">Outcome</th><th scope="col">Observed</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">Event</th><td>7</td><td>4</td></tr>
+<tr><th scope="row">Other</th><td>13</td><td>16</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/exact-binomial-one-sample/example.R" download="exact-binomial-one-sample-example.R" class="no-external-icon">R script</a><a href="../../examples/exact-binomial-one-sample/observations.csv" download="exact-binomial-one-sample-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/exact-binomial-one-sample/comparison.csv" download="exact-binomial-one-sample-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/exact-binomial-one-sample/comparison.png" download="exact-binomial-one-sample-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "binomial_exact_one_sample"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(events = 7, n = 20, p0 = 0.2)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(events = inputs$events, n = inputs$n, p0 = inputs$p0)
+tab <- data.frame(Outcome = c("Event", "Other"),
+                  Observed = c(dat$events, dat$n - dat$events),
+                  Expected = dat$n * c(dat$p0, 1 - dat$p0))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(binom.test(inputs$events, inputs$n, p = inputs$p0))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [One-Proportion Test](one-proportion-test.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

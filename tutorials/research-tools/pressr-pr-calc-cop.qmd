@@ -1,0 +1,125 @@
+---
+title: "Centres of pressure in physical coordinates · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a small threshold change a weighted position?"
+categories:
+  - Research Tools in R
+  - pressR
+  - matrixStats
+---
+
+## How does a small threshold change a weighted position?
+
+Place two sensors twenty millimetres apart and transfer one unit of pressure from left to right at each step. The total load stays at ten. Without a threshold the centre advances two millimetres at every step. The weighted average is easy to calculate by hand because one sensor sits at the origin.
+
+## Set up the calculation
+
+The calculation uses pressR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to pr_calc_cop and inspect the object passed to it before running the remaining lines. The input file contains 11 records. The results table has 11 rows, identified by the Time column.
+
+The array of sensor readings and the coordinate table must use the same order. A permutation of sensor columns leaves every row total intact while moving the estimated centre. Test the mapping with a single active location in each corner. Its weighted position should equal its recorded coordinate. Next activate two corners with equal loads. Their midpoint checks the units and origin without requiring a complicated reference calculation.
+
+## Read the comparison
+
+The second calculation removes readings at or below two before normalising the weights. At time two the right reading is excluded and the estimated position remains at the origin. At time three it suddenly contributes. The abrupt jump belongs to the processing rule even though the input changes smoothly.
+
+Location ranges from 0 to 20. Offset ranges from -4 to 4. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The weighted reference uses positions zero and twenty and the unmodified input at each time. It checks the reference trace without the cut. For a second check, replace small readings by zero before calculating the weighted mean and require a positive sum of retained weights. This reproduces the discontinuity using only two numbers at each time.
+
+## Try a change
+
+Scale both pressure traces by ten while keeping the cut fixed. Then scale the cut by ten as well. Compare the location at each time point. Add an all-zero row and decide how to display a centre that is undefined because no positive weight remains.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-calc-cop/comparison.png" alt="Location, Thresholded, Offset by Time. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Location, Thresholded, Offset by Time"><thead><tr><th scope="col">Time</th><th scope="col">Location</th><th scope="col">Thresholded</th><th scope="col">Offset</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>2</td><td>0</td><td>-2</td></tr>
+<tr><th scope="row">2</th><td>4</td><td>0</td><td>-4</td></tr>
+<tr><th scope="row">3</th><td>6</td><td>6</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>8</td><td>8</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>10</td><td>10</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>12</td><td>12</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>14</td><td>14</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>16</td><td>20</td><td>4</td></tr>
+<tr><th scope="row">9</th><td>18</td><td>20</td><td>2</td></tr>
+<tr><th scope="row">10</th><td>20</td><td>20</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-calc-cop/example.R" download="pressr-pr-calc-cop-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-calc-cop/observations.csv" download="pressr-pr-calc-cop-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-calc-cop/comparison.csv" download="pressr-pr-calc-cop-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-calc-cop/comparison.png" download="pressr-pr-calc-cop-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4538)
+dat <- data.frame(t=0:10,left=10:0,right=0:10)
+lay <- pressR::pr_layout_from_index_map(matrix(1:2,1),spacing_mm=20)
+trial <- pressR::pr_trial(as.matrix(dat[,2:3]),dat$t,lay)
+raw <- pressR::pr_calc_cop(trial)
+cut <- pressR::pr_calc_cop(trial,threshold=2)
+check <- apply(dat[,2:3],1,function(x)matrixStats::weightedMean(c(0,20),x))
+stopifnot(max(abs(raw$x-check))<1e-8)
+tab <- data.frame(Time=dat$t,Location=raw$x,Thresholded=cut$x,Offset=cut$x-check)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [How a spatial mask changes the centre of pressure](pressr-pr-calc-cop-masked.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

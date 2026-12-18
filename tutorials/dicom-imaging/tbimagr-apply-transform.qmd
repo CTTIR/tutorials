@@ -1,0 +1,122 @@
+---
+title: "Check label preservation after a rigid alignment · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which label counts change when we resample an aligned image?"
+categories:
+  - DICOM Imaging
+  - tbimagR
+  - RNifti
+---
+
+## Which label counts change when we resample an aligned image?
+
+Use the two artificial volumes and the categorical mask distributed with the package. Estimate a rigid transformation from the intensity images, then apply it to the label array using nearest-neighbour interpolation. This separates the estimation of spatial alignment from the rule used to assign a label to a new grid position.
+
+## Set up the calculation
+
+The calculation uses tbimagR with RNifti. Start with the supplied R script in an empty working directory. Find the call to apply_transform and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 48 records. The results table has 3 rows, identified by the Label column.
+
+Record the dimensions, voxel spacings and spatial transform of both source and output grids. A surface lives in continuous coordinates, while a label array stores a category at each grid position. Transforming the continuous geometry and assigning discrete labels back to the grid are separate operations. Match units before comparing any physical sizes.
+
+## Read the comparison
+
+Label three falls from 418 to 412 positions and label six falls from 581 to 578 in the supplied run. The background gains nine positions. Nearest-neighbour interpolation preserves the set of allowable values while moving boundaries through a discrete grid. Individual label volumes can therefore change even under a rigid transform.
+
+Before ranges from 418 to 5.2431e+05. Difference ranges from -6 to 9. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Confirm that each output value belongs to the original label set and that all counts sum to the target grid size. The example uses RNiftyReg with one thread. The downloadable extract reports selected positions by plane. The R script loads the complete package volumes and recreates the transformation.
+
+## Try a change
+
+Apply the same transform to an artificial continuous intensity gradient with linear interpolation. Inspect several values close to a label boundary. Explain why averaging values can be appropriate for a continuous gradient while yielding meaningless intermediate identifiers in a categorical image.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-apply-transform/comparison.png" alt="Before, After, Difference by Label. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Before, After, Difference by Label"><thead><tr><th scope="col">Label</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>524313</td><td>524322</td><td>9</td></tr>
+<tr><th scope="row">3</th><td>418</td><td>412</td><td>-6</td></tr>
+<tr><th scope="row">6</th><td>581</td><td>578</td><td>-3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-apply-transform/example.R" download="tbimagr-apply-transform-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-apply-transform/observations.csv" download="tbimagr-apply-transform-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tbimagr-apply-transform/comparison.csv" download="tbimagr-apply-transform-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-apply-transform/comparison.png" download="tbimagr-apply-transform-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4752)
+moving <- tbimagR::tbi_example("ct_marshall2_followup")
+fixed <- tbimagR::tbi_example("ct_marshall2")
+labels <- tbimagR::tbi_example("ct_marshall2_followup", "mask")
+reg <- tbimagR::register_images(moving, fixed, threads = 1L)
+out <- tbimagR::apply_transform(labels, reg, interpolation = "nearest")
+before <- as.array(RNifti::readNifti(labels))
+ids <- sort(unique(as.vector(before)))
+dat <- data.frame(Plane = seq_len(dim(before)[3]),
+                  Selected = apply(before > 0, 3, sum))
+tab <- data.frame(Label = ids, Before = vapply(ids, function(i) sum(before == i), numeric(1)),
+                  After = vapply(ids, function(i) sum(out$data == i), numeric(1)))
+tab$Difference <- tab$After - tab$Before
+stopifnot(all(out$data %in% ids), sum(tab$After) == length(out$data))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconstruct the physical extent of a binary volume](scimagr-sci-reconstruct-surface.qmd)
+- [tbimagR example and implementation](https://github.com/CTTIR/tbimagR)
+- [RNifti documentation and references](https://cran.r-project.org/package=RNifti)

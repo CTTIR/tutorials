@@ -1,0 +1,118 @@
+---
+title: "Verify the frame key of a long motion table · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which key identifies a single position in a movement trace?"
+categories:
+  - Time-Series Analysis
+  - gaitR
+  - dplyr
+---
+
+## Which key identifies a single position in a movement trace?
+
+Simulate a short recording and extract two marker trajectories into one long table. Each frame now occurs twice, once for each point. A record is uniquely identified by a point name together with the frame number. This key is the basis for joining coordinates, checking missing observations and reshaping the result.
+
+## Set up the calculation
+
+The calculation uses gaitR with dplyr. Start with the supplied R script in an empty working directory. Find the call to gait_points_long and inspect the object passed to it before running the remaining lines. The package installation includes the example source. The CSV contains a compact extract. Use the complete script to load the original array or file. The input file contains 884 records. The results table has 2 rows, identified by the point column.
+
+A movement analysis has a chain of coordinate and timing conventions. Verify the sampling interval in the original trace, the alignment of the events used to cut it into cycles and the positions at which a curve is sampled. A calculation may be reproducible with the wrong phase convention. Keep the event times and labelled coordinates available alongside the final scalar summary.
+
+## Read the comparison
+
+Both trajectories contain 442 samples covering 4.41 seconds. There are 441 intervals between those samples. Dividing the interval count by elapsed time recovers the sampling rate of one hundred hertz. Dividing the sample count by the same duration would give a slightly higher rate.
+
+Samples remains at 442. Rate remains at 100. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script introduces an exact duplicate after checking the original table. Confirm that the composite key detects it. A check on frame alone would have failed even for the unmodified recording. For a collection of recordings, include the recording identifier in the key before combining tables.
+
+## Try a change
+
+Remove one interior frame from one point and repeat the calculation. The composite key remains unique, but the count and inferred rate change. Compare the observed frame numbers with a complete sequence and distinguish missing positions from a genuinely different sampling interval.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-gait-points-long/comparison.png" alt="Samples, Unique, Seconds, Rate by point. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Samples, Unique, Seconds, Rate by point"><thead><tr><th scope="col">point</th><th scope="col">Samples</th><th scope="col">Unique</th><th scope="col">Seconds</th><th scope="col">Rate</th></tr></thead><tbody>
+<tr><th scope="row">LHEE</th><td>442</td><td>442</td><td>4.41</td><td>100</td></tr>
+<tr><th scope="row">RHEE</th><td>442</td><td>442</td><td>4.41</td><td>100</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-gait-points-long/example.R" download="gaitr-gait-points-long-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-gait-points-long/observations.csv" download="gaitr-gait-points-long-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gaitr-gait-points-long/comparison.csv" download="gaitr-gait-points-long-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-gait-points-long/comparison.png" download="gaitr-gait-points-long-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4188)
+tr <- gaitR::gait_simulate(n_strides = 4)
+dat <- gaitR::gait_points_long(tr, names = c("LHEE", "RHEE"))
+stopifnot(!anyDuplicated(dat[c("point", "frame")]))
+tab <- dplyr::summarise(dplyr::group_by(dat, point), Samples = dplyr::n(),
+                          Unique = dplyr::n_distinct(frame), Seconds = max(time) - min(time),
+                          Rate = (Samples - 1) / Seconds)
+bad <- rbind(dat, dat[1, ])
+stopifnot(anyDuplicated(bad[c("point", "frame")]) > 0,
+          max(abs(tab$Rate - tr$rate)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Test the tolerance window for matching motion events](gaitr-gait-compare-events.qmd)
+- [Check log-distance scaling with an artificial coordinate basis](gaitr-gait-deviation-index.qmd)
+- [gaitR example and implementation](https://github.com/CTTIR/gaitR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

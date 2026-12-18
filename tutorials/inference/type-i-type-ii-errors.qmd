@@ -1,6 +1,7 @@
 ---
 title: Type I and Type II Errors
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Rejecting a true null (alpha) and failing to reject a false null (beta); power and the trade-off
 categories:
   - Inferential Statistics
@@ -83,6 +84,94 @@ Empirical Type I error is close to the nominal 0.05; empirical power at $d = 0.5
 ## Interpretation
 
 In study design, sample size is chosen to achieve a pre-specified power at the minimum effect size of interest. Reporting post-hoc power based on observed effects is misleading and discouraged.
+
+Imagine 1,000 repetitions under a true null hypothesis and 1,000 more at one specified alternative. At a size of five percent and power of eighty percent, expect about 50 false rejections in the first series and 200 missed effects in the second. These rates use different denominators. Neither describes the chance that a particular reported result is false.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare sampling variation under a fixed mean difference">
+<h3>Compare sampling variation under a fixed mean difference</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/type-i-type-ii-errors/comparison.png" alt="Mean, SE, Reject by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, SE, Reject by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">SE</th><th scope="col">Reject</th></tr></thead><tbody>
+<tr><th scope="row">10</th><td>0.4112874</td><td>0.3123445</td><td>0.16</td></tr>
+<tr><th scope="row">20</th><td>0.3734384</td><td>0.2221498</td><td>0.33</td></tr>
+<tr><th scope="row">30</th><td>0.3516325</td><td>0.1807728</td><td>0.44</td></tr>
+<tr><th scope="row">40</th><td>0.3466895</td><td>0.1540371</td><td>0.56</td></tr>
+<tr><th scope="row">50</th><td>0.3746039</td><td>0.1405101</td><td>0.77</td></tr>
+<tr><th scope="row">60</th><td>0.3285936</td><td>0.1257357</td><td>0.75</td></tr>
+<tr><th scope="row">70</th><td>0.3562262</td><td>0.117321</td><td>0.88</td></tr>
+<tr><th scope="row">80</th><td>0.350882</td><td>0.1099298</td><td>0.9</td></tr>
+<tr><th scope="row">90</th><td>0.3549742</td><td>0.1056125</td><td>0.96</td></tr>
+<tr><th scope="row">100</th><td>0.3536599</td><td>0.09967858</td><td>0.95</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/type-i-type-ii-errors/example.R" download="type-i-type-ii-errors-example.R" class="no-external-icon">R script</a><a href="../../examples/type-i-type-ii-errors/observations.csv" download="type-i-type-ii-errors-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/type-i-type-ii-errors/comparison.csv" download="type-i-type-ii-errors-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/type-i-type-ii-errors/comparison.png" download="type-i-type-ii-errors-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(9502818)
+n <- seq(10, 100, 10)
+experiment <- function(k) {
+  x <- rnorm(k, .35)
+  c(Mean = mean(x), SE = sd(x)/sqrt(k), P = t.test(x)$p.value)
+}
+dat <- do.call(rbind, lapply(n, function(k)
+  data.frame(N = k, t(replicate(100, experiment(k))))))
+dat$Reject <- as.numeric(dat$P < .05)
+tab <- aggregate(cbind(Mean, SE, Reject) ~ N, dat, mean)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

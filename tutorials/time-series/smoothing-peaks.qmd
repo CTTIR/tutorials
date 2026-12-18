@@ -1,0 +1,139 @@
+---
+title: "Smoothing a curve while preserving peaks"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A colour spectrum contains a strong peak near 532 nanometres and a smaller neighbour."
+categories:
+  - Time-Series Analysis
+  - smoothing
+  - spectra
+  - filtering
+---
+
+## Introduction
+
+A colour spectrum contains a strong peak near 532 nanometres and a smaller neighbour. Smoothing may make the line easier to read while shifting the apparent maximum towards the neighbour. How can we choose a filter when both the position and the height of the peak matter?
+
+## Prerequisites
+
+Use base R and signal. The invented spectrum is sampled every two nanometres and has a known underlying intensity at each wavelength. Add independent noise with a fixed seed. The two filters receive exactly the same noisy observations and a window of fifteen points spanning 28 nanometres.
+
+## Theory
+
+A centred moving average gives every point in the window equal weight. On a curved peak most neighbouring points lie below the top, so averaging pulls it down. If the second peak enters one side of the window, the average can reach its maximum away from the original centre.
+
+## Assumptions and design
+
+A Savitzky–Golay filter fits a local polynomial on the regular grid. Evaluating a cubic at the centre allows the fitted line to follow curvature. Some effective weights can be negative, so a sharp change can lead to overshoot. Irregular wavelength spacing calls for a local fit using the actual coordinates.
+
+## Output and results
+
+The observed maximum occurs at 534 nanometres. Averaging puts it at 540 with height 0.681. The local polynomial returns a maximum at 532 with height 0.861. Its interior root mean squared error is about 0.036, compared with 0.085 for the average and 0.058 for the noisy measurements.
+
+## Interpretation
+
+The centred average loses seven readings at either boundary. The polynomial implementation returns values there using a different arrangement of neighbours. The comparison therefore uses the common interior. A peak at the first measured wavelength would need a separate boundary experiment before these results could guide a choice.
+
+## Comparing approaches
+
+The hs_smooth function in hyperspectR applies Savitzky–Golay smoothing to spectral data. The ls_smooth interface in libscanR offers a spectrum-oriented workflow. Record the wavelength grid, window and polynomial degree when exchanging results. A quicker visual check is to overlay the residuals with the unsmoothed peaks.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/smoothing-peaks/comparison.png" alt="location, shift, height, rmse by Filter. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="location, shift, height, rmse by Filter"><thead><tr><th scope="col">Filter</th><th scope="col">location</th><th scope="col">shift</th><th scope="col">height</th><th scope="col">rmse</th></tr></thead><tbody>
+<tr><th scope="row">Raw</th><td>534</td><td>2</td><td>1.046547</td><td>0.05759351</td></tr>
+<tr><th scope="row">Mean</th><td>540</td><td>8</td><td>0.681002</td><td>0.08498132</td></tr>
+<tr><th scope="row">Cubic</th><td>532</td><td>0</td><td>0.8614735</td><td>0.03569701</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/smoothing-peaks/example.R" download="smoothing-peaks-example.R" class="no-external-icon">R script</a><a href="../../examples/smoothing-peaks/observations.csv" download="smoothing-peaks-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/smoothing-peaks/comparison.csv" download="smoothing-peaks-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/smoothing-peaks/comparison.png" download="smoothing-peaks-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(8)
+x <- seq(400, 700, 2)
+truth <- exp(-((x - 532) / 10)^2) + .6 * exp(-((x - 552) / 8)^2)
+y <- truth + rnorm(length(x), sd = .05)
+ma <- as.numeric(stats::filter(y, rep(1/15, 15), sides = 2))
+sg <- signal::sgolayfilt(y, p = 3, n = 15)
+inside <- 8:(length(x) - 7)
+metrics <- function(z) {
+  k <- inside[which.max(z[inside])]
+  c(location = x[k], shift = x[k] - 532, height = z[k],
+    rmse = sqrt(mean((z[inside] - truth[inside])^2)))
+}
+stopifnot(sum(is.na(ma)) == 14, all(is.finite(sg)))
+round(rbind(raw = metrics(y), average = metrics(ma), local = metrics(sg)), 3)
+matplot(x, cbind(y, ma, sg), type = "l", lty = 1:3,
+        col = c("grey55", "navy", "darkorange3"),
+        xlab = "Wavelength (nm)", ylab = "Relative intensity")
+legend("topright", c("Observed", "Mean", "Local polynomial"),
+       lty = 1:3, col = c("grey55", "navy", "darkorange3"))
+
+dat <- data.frame(x, y, truth)
+tab <- data.frame(Filter = c("Raw","Mean","Cubic"),
+                  rbind(metrics(y), metrics(ma), metrics(sg)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the peak shift in nanometres as well as a whole-curve error. Repeat the simulation at several noise levels and separations. A filter that locates one strong peak accurately can still erase the smaller peak, a failure that a single maximum and an averaged error would both miss.
+
+## Further reading
+
+- [Moving Averages](moving-averages.qmd)
+- [Savitzky–Golay filters in signal](https://rdrr.io/cran/signal/man/sgolayfilt.html)

@@ -1,0 +1,125 @@
+---
+title: "Verify adjusted comparisons behind a chart annotation · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does the probability printed over a pair of groups include a multiplicity adjustment?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## Does the probability printed over a pair of groups include a multiplicity adjustment?
+
+The PlantGrowth data include a control and two treatment groups. Compare each treatment with the same control and let the plotting layer display the two results. The family contains precisely those two comparisons. Extract their numerical values before formatting and repeat the Holm calculation independently with the standard adjustment function.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to StatCompare and inspect the object passed to it before running the remaining lines. The input file contains 30 records. The results table has 2 rows, identified by the Contrast column.
+
+The capitalised name identifies a ggplot2 statistical object. Use the lower case plotting function in the script to add it to the chart. The first figure comes from the resulting plot. The numerical comparison below it inspects the data retained by the trained layer or the associated result object. Keep these full values when checking a short annotation because the label has already been rounded.
+
+## Read the comparison
+
+![](../../examples/infereportr-statcompare/detail.png){fig-alt="Two brackets connect the treatment groups to the control and their labels show the adjusted probabilities." width="100%"}
+
+Two brackets connect the treatment groups to the control and their labels show the adjusted probabilities. For the second treatment the unadjusted value of about 0.0479 becomes 0.0958. The first treatment retains a value near 0.2504. The smaller of the two raw values is doubled at the first step of this particular adjustment.
+
+Raw ranges from 0.047899 to 0.25038. Direct ranges from 0.095799 to 0.25038. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script checks the statistical object behind the bracket layer and then matches the reported probabilities with a separate adjustment of the unrounded values. Read the contrast names alongside the numbers. Switching the reference group can change both the family of comparisons and the sign of a reported difference.
+
+## Try a change
+
+Request all three pairwise comparisons and state which question the additional contrast answers. Check the family size in the result and calculate the adjustment over the expanded set. Do this before looking at which comparison is smallest. Choosing a family after inspecting the probabilities makes its interpretation difficult.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-statcompare/comparison.png" alt="Raw, Reported, Direct by Contrast. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Reported, Direct by Contrast"><thead><tr><th scope="col">Contrast</th><th scope="col">Raw</th><th scope="col">Reported</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">trt1 minus ctrl</th><td>0.2503825</td><td>0.2503825</td><td>0.2503825</td></tr>
+<tr><th scope="row">trt2 minus ctrl</th><td>0.04789926</td><td>0.09579851</td><td>0.09579851</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-statcompare/example.R" download="infereportr-statcompare-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-statcompare/observations.csv" download="infereportr-statcompare-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-statcompare/comparison.csv" download="infereportr-statcompare-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-statcompare/comparison.png" download="infereportr-statcompare-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4402)
+dat <- datasets::PlantGrowth
+g <- ggplot2::ggplot(dat, ggplot2::aes(group, weight)) +
+  ggplot2::geom_point(shape = 1, size = 3, colour = "#176D71") +
+  infereportR::stat_compare(method = "t_means_two_independent_welch",
+                            reference = "ctrl", adjust = "holm") +
+  ggplot2::theme_minimal(base_size = 14)
+stopifnot(inherits(infereportR::StatCompare, "ggproto"), inherits(g$layers[[2]]$stat, "StatCompare"))
+z <- infercalcR::result_data(infereportR::inference_results(g)[[1]])
+tab <- data.frame(Contrast = z$contrast, Raw = z$p.value, Reported = z$p.reported,
+                  Direct = p.adjust(z$p.value, method = "holm"))
+stopifnot(max(abs(tab$Reported - tab$Direct)) < 1e-8)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Find out which observations contribute to a correlation label](infereportr-statcorrelation.qmd)
+- [Check the fitted line separately from the reported correlation](infereportr-statcorrelationfit.qmd)
+- [Recalculate group means and their displayed intervals](infereportr-statmeans.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

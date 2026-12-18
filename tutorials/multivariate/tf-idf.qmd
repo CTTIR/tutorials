@@ -1,0 +1,137 @@
+---
+title: "Term weighting with TF–IDF"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A bookseller wants two words that distinguish a short description from the rest of a catalogue."
+categories:
+  - Multivariate Methods
+  - text
+  - frequencies
+  - weighting
+---
+
+## Introduction
+
+A bookseller wants two words that distinguish a short description from the rest of a catalogue. The first description reads blue blue atlas. Does repeating blue make it the better label? The answer changes when the catalogue contains many descriptions using that word.
+
+## Prerequisites
+
+Use four invented descriptions and a fixed vocabulary in base R. Count each occurrence within a document. Across documents, count only whether a word appears at least once. These two counts are easy to confuse when the same word occurs twice in the first description.
+
+## Theory
+
+Term frequency divides the word count by the total number of tokens in its document. Inverse document frequency takes the natural logarithm of the number of documents divided by the number containing the word. Multiplying the two gives a large weight to terms that are prominent locally and relatively uncommon across the collection.
+
+## Assumptions and design
+
+This version uses no smoothing and no extra normalisation of the final vector. Every vocabulary entry occurs somewhere in the collection. An entry with zero document frequency would cause division by zero. A term present in all descriptions has zero inverse frequency even if it is repeated many times.
+
+## Output and results
+
+In the first description blue accounts for two of three tokens. It occurs in two of four descriptions. Multiplying two thirds by the logarithm of two gives 0.4621. Atlas has the same document frequency but half the within-document count, so its initial weight is 0.2310.
+
+## Interpretation
+
+Append three more copies of the second description. Blue now appears in five of seven documents and atlas in two of seven. Their weights in the unchanged first description become 0.2243 and 0.4176. Atlas overtakes blue entirely because the comparison collection changed.
+
+## Comparing approaches
+
+The bind_tf_idf function in tidytext works on a long table of word counts. For a different question, a semantic network such as sm_network_semantic in scimapR can use similarities between representations of whole works. A large term weight alone says little about whether two different words mean the same thing.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/tf-idf/comparison.png" alt="blue, atlas by Copies. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="blue, atlas by Copies"><thead><tr><th scope="col">Copies</th><th scope="col">blue</th><th scope="col">atlas</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.4620981</td><td>0.2310491</td></tr>
+<tr><th scope="row">1</th><td>0.3405504</td><td>0.3054302</td></tr>
+<tr><th scope="row">2</th><td>0.2703101</td><td>0.3662041</td></tr>
+<tr><th scope="row">3</th><td>0.2243148</td><td>0.4175877</td></tr>
+<tr><th scope="row">4</th><td>0.191788</td><td>0.4620981</td></tr>
+<tr><th scope="row">5</th><td>0.167543</td><td>0.5013591</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tf-idf/example.R" download="tf-idf-example.R" class="no-external-icon">R script</a><a href="../../examples/tf-idf/observations.csv" download="tf-idf-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tf-idf/comparison.csv" download="tf-idf-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tf-idf/comparison.png" download="tf-idf-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+docs <- c("blue blue atlas", "blue travel", "red atlas", "red travel")
+weight <- function(d) {
+  tokens <- strsplit(d, " ")
+  count <- t(vapply(tokens, function(z)
+    tabulate(match(z, c("blue", "atlas", "red", "travel")), 4),
+    integer(4)))
+  tf <- count / rowSums(count)
+  idf <- log(length(d) / colSums(count > 0))
+  setNames(tf[1, ] * idf, c("blue", "atlas", "red", "travel"))
+}
+before <- weight(docs)
+after <- weight(c(docs, rep(docs[2], 3)))
+stopifnot(abs(before["blue"] - 2/3 * log(4/2)) < 1e-10)
+rbind(before, after)
+
+dat <- data.frame(docs)
+tab <- data.frame(Copies = 0:5, t(sapply(0:5, function(n)
+  weight(c(docs, rep(docs[2], n)))[1:2])))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the tokenisation, log base, duplicate policy and collection used to fit the weights. For evaluation on unseen descriptions, learn the vocabulary and inverse frequencies on the training collection. State how a previously unseen term is handled and keep that convention fixed during evaluation.
+
+## Further reading
+
+- [Building a keyword co-occurrence map](keyword-cooccurrence.qmd)
+- [Term weights in tidytext](https://juliasilge.github.io/tidytext/reference/bind_tf_idf.html)

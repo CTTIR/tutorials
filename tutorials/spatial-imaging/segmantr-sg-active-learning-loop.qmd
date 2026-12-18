@@ -1,0 +1,124 @@
+---
+title: "Budget image patches across annotation rounds · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many image patches will a series of annotation rounds prepare?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## How many image patches will a series of annotation rounds prepare?
+
+Construct a ninety-six by ninety-six artificial texture. Request three patches per round and compare plans containing one through four rounds. The routine prepares batches of annotation tasks. Count the resulting patch objects directly. No corrections are supplied and no model is fitted or evaluated in this exercise.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_active_learning_loop and inspect the object passed to it before running the remaining lines. The CSV records the example inputs or their tabular extract. The script constructs the remaining objects and settings in memory. The input file contains 9,216 records. The results table has 4 rows, identified by the Rounds column.
+
+Use a simple constructed image before working with a large annotation project. Count the eligible positions, the labelled objects and the planned review patches separately. Each is a different unit. A patch can contain several objects or include only part of one object, while repeated observations of a position do not increase the unique area of the field.
+
+## Read the comparison
+
+Four rounds prepare twelve patches. At sixteen by sixteen pixels each, those patches represent 3,072 pixel visits. Overlapping patches may show the same image positions several times. The figure therefore reports total visits. Unique spatial coverage requires the coordinates of the sampled patches and an explicit union operation.
+
+Planned ranges from 3 to 12. PixelVisits ranges from 768 to 3072. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The package checks for a Python environment containing Cellpose 3.x even when only preparing tasks. The example used reticulate with Cellpose 3.1.1.2. Compare the planned count, the recorded total and the sum of actual patch-list lengths across rounds. All three should agree before allocating review time.
+
+## Try a change
+
+Keep the total patch count fixed and change the patch width. Predict the resulting number of pixel visits before rerunning the exercise. Estimate review time using a fixed cost per patch plus a cost per inspected pixel. Compare that estimate with a calculation based on patch count alone.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-active-learning-loop/comparison.png" alt="Planned, Recorded, Prepared, PixelVisits by Rounds. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Planned, Recorded, Prepared, PixelVisits by Rounds"><thead><tr><th scope="col">Rounds</th><th scope="col">Planned</th><th scope="col">Recorded</th><th scope="col">Prepared</th><th scope="col">PixelVisits</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>3</td><td>3</td><td>768</td></tr>
+<tr><th scope="row">2</th><td>6</td><td>6</td><td>6</td><td>1536</td></tr>
+<tr><th scope="row">3</th><td>9</td><td>9</td><td>9</td><td>2304</td></tr>
+<tr><th scope="row">4</th><td>12</td><td>12</td><td>12</td><td>3072</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-active-learning-loop/example.R" download="segmantr-sg-active-learning-loop-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-active-learning-loop/observations.csv" download="segmantr-sg-active-learning-loop-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-active-learning-loop/comparison.csv" download="segmantr-sg-active-learning-loop-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-active-learning-loop/comparison.png" download="segmantr-sg-active-learning-loop-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4667)
+# Select a Python environment containing Cellpose 3.x in reticulate before running.
+# This exercise prepares patch batches only. It never fits a model.
+pixels <- outer(seq_len(96), seq_len(96), function(x, y) sin(x / 8) * cos(y / 8))
+dat <- data.frame(expand.grid(y = 1:96, x = 1:96), Signal = as.vector(pixels))
+image <- segmantR::new_sg_image(pixels, channels = "signal")
+tab <- purrr::map_dfr(1:4, function(n) {
+  run <- segmantR::sg_active_learning_loop(image, n_rounds = n,
+                                           patches_per_round = 3L, patch_size = 16L)
+  actual <- sum(vapply(run$rounds, function(r) length(r$task$patches), integer(1)))
+  data.frame(Rounds = n, Planned = n * 3, Recorded = run$metrics$total_patches,
+             Prepared = actual, PixelVisits = actual * 16^2)
+})
+stopifnot(all(tab$Prepared == tab$Planned))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check connected object proposals at frame borders](segmantr-sg-instance-proposals.qmd)
+- [Compare adjacent masks on their shared support](segmantr-sg-temporal-consistency.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

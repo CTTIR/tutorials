@@ -1,0 +1,125 @@
+---
+title: "Which observations enter a two-group comparison · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many independent units support the comparison shown in a report?"
+categories:
+  - Inferential Statistics
+  - cellreportR
+  - dplyr
+---
+
+## How many independent units support the comparison shown in a report?
+
+A simulated experiment provides two levels at which a Welch comparison can be computed. The row-level calculation uses individual observations. The replicate-level calculation first reduces the observations to a smaller set of summaries. Changing the requested number of observations per well alters the available row counts.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_test and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 6 records. The results table has 6 rows, identified by the Request column.
+
+Treat identifiers as part of the design. A row may identify an object, an independent replicate or a group comparison. Counting at the wrong level changes the denominator and can alter the conclusion. An audit starts with a small example in which the number of eligible records is known. Carry those identifiers through each transformation, then compare the input and result keys before interpreting a summary or its uncertainty.
+
+## Read the comparison
+
+The recorded number of replicates stays at 32 throughout the exercise while the observed row count rises from a few hundred to more than a thousand. The row statistic can change substantially. Each row of the comparison table comes from a fresh simulation, so these changes include variation in the generated measurements.
+
+Rows ranges from 321 to 1272. RepStat ranges from 9.1603 to 18.199. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The two rows of statistics are combined only after both levels have been requested. Inspect the printed level column before interpreting the extracted rows. The number of observations per well is a simulation parameter. The actual row counts come from the returned comparison, which explains why simple multiplication can miss the displayed totals.
+
+## Try a change
+
+Take a fixed simulated experiment and duplicate the rows within each replicate without generating new values. Predict the effect on each standard error. Before choosing a test, identify the level at which units could have been allocated independently and explain how repeated observations are related.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-test/comparison.png" alt="Rows, Replicates, RowStat, RepStat by Request. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rows, Replicates, RowStat, RepStat by Request"><thead><tr><th scope="col">Request</th><th scope="col">Rows</th><th scope="col">Replicates</th><th scope="col">RowStat</th><th scope="col">RepStat</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>321</td><td>32</td><td>18.29107</td><td>14.06641</td></tr>
+<tr><th scope="row">10</th><td>343</td><td>32</td><td>18.47654</td><td>9.16027</td></tr>
+<tr><th scope="row">15</th><td>512</td><td>32</td><td>23.56555</td><td>14.00706</td></tr>
+<tr><th scope="row">20</th><td>653</td><td>32</td><td>26.93768</td><td>18.19925</td></tr>
+<tr><th scope="row">30</th><td>924</td><td>32</td><td>29.60814</td><td>16.78169</td></tr>
+<tr><th scope="row">40</th><td>1272</td><td>32</td><td>35.46602</td><td>15.26196</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-test/example.R" download="cellreportr-cr-test-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-test/observations.csv" download="cellreportr-cr-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-test/comparison.csv" download="cellreportr-cr-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-test/comparison.png" download="cellreportr-cr-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4117)
+dat <- data.frame(rows=c(5,10,15,20,30,40),seed=32)
+tab <- purrr::map_dfr(dat$rows,function(n) {
+  study <- cellreportR::cr_example_experiment(seed=32,n_cells_per_well=n)
+  fit <- cellreportR::cr_test(study,"marker_1","CompoundA_high","Untreated",
+                             test="welch",level="both")
+  out <- dplyr::bind_rows(fit$cell_level,fit$rep_level)
+  print(out)
+  stopifnot(nrow(out)==2)
+  data.frame(Request=n,Rows=sum(out$n_x[1],out$n_y[1]),
+    Replicates=sum(out$n_x[2],out$n_y[2]),RowStat=out$statistic[1],
+    RepStat=out$statistic[2])
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Counting matches between two sets of centroids](../research-tools/cellreportr-cr-centroid-overlap.qmd)
+- [Reconstruct the comparison family in a multiple-test report](cellreportr-cr-test-all.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

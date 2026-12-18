@@ -1,6 +1,7 @@
 ---
 title: Power for Correlation Tests
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Sample size for Pearson and Spearman correlations via Fisher's z transformation"
 categories:
   - "Sample Size & Power"
@@ -27,7 +28,7 @@ with $\mathrm{SE}(z) \approx 1/\sqrt{n - 3}$. The required sample size to detect
 
 $$n \approx \left(\frac{z_{1-\alpha/2} + z_{1-\beta}}{\mathrm{atanh}(\rho)}\right)^2 + 3.$$
 
-Cohen's effect-size benchmarks for $r$ are 0.10 (small), 0.30 (medium), and 0.50 (large). Spearman's rank correlation has slightly less efficient inference under bivariate Normality (asymptotic relative efficiency $9/\pi^2 \approx 0.91$), so a 9 % inflation in $n$ converts a Pearson sample-size calculation to its Spearman equivalent.
+For a rank correlation, the planning assumptions need to reflect the handling of ties and the form of dependence. Under bivariate normality near independence, the asymptotic relative efficiency of the Spearman test against Pearson is $9/\pi^2$. This gives a rough local comparison. It does not supply a universal conversion for every correlation or marginal distribution.
 
 ## Assumptions
 
@@ -45,6 +46,7 @@ pwr.r.test(r = 0.10, power = 0.80)
 r_grid <- seq(0.1, 0.6, by = 0.05)
 pw <- sapply(r_grid, function(r) pwr.r.test(r = r, n = 50)$power)
 data.frame(r = r_grid, power_n50 = round(pw, 2))
+sapply(c(.20, .40), function(r) ceiling(pwr.r.test(r = r, power = .80)$n))
 ```
 
 ## Output & Results
@@ -53,7 +55,91 @@ data.frame(r = r_grid, power_n50 = round(pw, 2))
 
 ## Interpretation
 
-A reporting sentence: "To detect a medium correlation of $r = 0.30$ with 80 % power at two-sided $\alpha = 0.05$, a sample of 85 participants is required. With the planned $n = 50$, achievable power for the same effect is 56 %, leaving the study substantially under-powered. The protocol therefore enrols 90 participants to allow for 5 % attrition. Sensitivity analyses across $\rho \in [0.20, 0.40]$ show required $n$ ranging from 47 to 191." Always report sensitivity over a plausible $\rho$ range.
+For a two-sided test at the 5 percent level with 80 percent power, a target correlation of 0.30 requires 85 complete pairs. At 50 pairs, power is about 57.2 percent. For target correlations of 0.20 and 0.40, respectively, the requirements are 194 and 46 complete pairs. A modest change in the assumed correlation can therefore change the feasibility of the study.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Precision and power under a normal mean model">
+<h3>Precision and power under a normal mean model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/power-correlation/comparison.png" alt="Power, Width, Detectable by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Width, Detectable by N"><thead><tr><th scope="col">N</th><th scope="col">Power</th><th scope="col">Width</th><th scope="col">Detectable</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0.2009556</td><td>0.8765225</td><td>0.6264535</td></tr>
+<tr><th scope="row">40</th><td>0.3526081</td><td>0.619795</td><td>0.4429695</td></tr>
+<tr><th scope="row">60</th><td>0.4906856</td><td>0.5060605</td><td>0.3616831</td></tr>
+<tr><th scope="row">80</th><td>0.6087795</td><td>0.4382613</td><td>0.3132267</td></tr>
+<tr><th scope="row">100</th><td>0.705418</td><td>0.3919928</td><td>0.2801585</td></tr>
+<tr><th scope="row">120</th><td>0.781908</td><td>0.3578388</td><td>0.2557486</td></tr>
+<tr><th scope="row">140</th><td>0.8408792</td><td>0.3312944</td><td>0.2367772</td></tr>
+<tr><th scope="row">160</th><td>0.8853791</td><td>0.3098975</td><td>0.2214848</td></tr>
+<tr><th scope="row">180</th><td>0.9183621</td><td>0.2921742</td><td>0.2088178</td></tr>
+<tr><th scope="row">200</th><td>0.9424375</td><td>0.2771808</td><td>0.198102</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/power-correlation/example.R" download="power-correlation-example.R" class="no-external-icon">R script</a><a href="../../examples/power-correlation/observations.csv" download="power-correlation-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/power-correlation/comparison.csv" download="power-correlation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/power-correlation/comparison.png" download="power-correlation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(472864)
+dat <- data.frame(n = seq(20, 200, 20), sd = 1, difference = .25)
+se <- dat$sd/sqrt(dat$n)
+cut <- qnorm(.975)
+shift <- dat$difference/se
+power <- pnorm(-cut-shift) + pnorm(cut-shift, lower.tail = FALSE)
+tab <- data.frame(N = dat$n, Power = power, Width = 2*cut*se,
+                  Detectable = (cut + qnorm(.8))*se)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

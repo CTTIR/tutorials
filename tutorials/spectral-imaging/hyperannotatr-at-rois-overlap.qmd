@@ -1,0 +1,124 @@
+---
+title: "Pairwise overlap and double counting in a layer · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much shared area disappears when a layer is reduced to pairwise totals?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - dplyr
+---
+
+## How much shared area disappears when a layer is reduced to pairwise totals?
+
+Four equal boxes overlap within a single layer. With four regions there are six unordered pairs. For each pair, the horizontal overlap is the common width of ten minus the distance between the left edges. Multiplication by the height of six converts the result to area.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with dplyr. Start with the supplied R script in an empty working directory. Find the call to at_rois_overlap and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 6 rows, identified by the Pair column.
+
+A pairwise similarity table is symmetric when both objects use the same definition of area. Store each unordered pair once. Self-comparisons supply a useful check on the diagonal but can inflate a summary of agreement if left in the average. Where similar pairs are presented for review, show both outlines and their identifiers. Two overlapping pairs that share one member need not imply that the two remaining objects overlap to the same extent.
+
+## Read the comparison
+
+The two leftmost boxes have a shared area of 48 and a union of 72. A point lying inside three boxes contributes to three different pairwise intersections. The sum of the Intersection column therefore has a different interpretation from the number of unique pixels covered by multiple boxes.
+
+Intersection ranges from 18 to 48. Jaccard ranges from 0.17647 to 0.66667. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent distances are computed from the left coordinates. Sorting preserves the multiset of areas while avoiding assumptions about the order in which the software enumerates pairs. A stronger verification would attach the two source identifiers to every distance and compare each pair by its unordered key. Retain those identifiers for a visual review.
+
+## Try a change
+
+Use the known coordinates to draw one horizontal line through the centres. Partition the line at every left and right edge. Multiply each segment length by six, grouping by the number of active boxes. Compare the resulting coverage counts with the pairwise totals.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-rois-overlap/comparison.png" alt="Intersection, Union, Jaccard by Pair. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Intersection, Union, Jaccard by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Intersection</th><th scope="col">Union</th><th scope="col">Jaccard</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>48</td><td>72</td><td>0.6666667</td></tr>
+<tr><th scope="row">2</th><td>36</td><td>84</td><td>0.4285714</td></tr>
+<tr><th scope="row">3</th><td>18</td><td>102</td><td>0.1764706</td></tr>
+<tr><th scope="row">4</th><td>48</td><td>72</td><td>0.6666667</td></tr>
+<tr><th scope="row">5</th><td>30</td><td>90</td><td>0.3333333</td></tr>
+<tr><th scope="row">6</th><td>42</td><td>78</td><td>0.5384615</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-rois-overlap/example.R" download="hyperannotatr-at-rois-overlap-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-rois-overlap/observations.csv" download="hyperannotatr-at-rois-overlap-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-rois-overlap/comparison.csv" download="hyperannotatr-at-rois-overlap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-rois-overlap/comparison.png" download="hyperannotatr-at-rois-overlap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4258)
+dat <- data.frame(x=c(2,4,6,9),label=LETTERS[1:4])
+layer <- hyperannotatR::at_layer("boxes",labels=dat$label)
+for (i in seq_len(nrow(dat))) {
+  u <- dat$x[i]
+  region <- hyperannotatR::at_roi_rect(u,1,u+10,7,label=dat$label[i])
+  layer <- hyperannotatR::at_layer_add(layer,region)
+}
+out <- hyperannotatR::at_rois_overlap(layer)
+reference <- 6*(10-as.numeric(dist(dat$x)))
+stopifnot(max(abs(sort(reference)-sort(out$overlap_px)))<1e-8)
+tab <- dplyr::transmute(out,Pair=seq_len(nrow(out)),
+                        Intersection=overlap_px,Union=120-overlap_px,Jaccard=jaccard)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Detect duplicated regions using an overlap matrix](../spatial-imaging/segmantr-sg-roi-rois-overlap.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

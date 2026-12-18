@@ -1,6 +1,7 @@
 ---
 title: Bayesian Logistic Regression
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Logistic regression with MCMC-based posterior for binary outcomes
 categories:
   - Bayesian Statistics
@@ -41,20 +42,103 @@ d$y <- rbinom(200, 1, plogis(-1 + 1.2 * d$x))
 fit <- brm(y ~ x, data = d, family = bernoulli,
            prior = prior(normal(0, 2.5), class = "b") +
                    prior(normal(0, 5), class = "Intercept"),
-           chains = 4, iter = 2000, refresh = 0)
+           chains = 4, iter = 2000, seed = 2026, refresh = 0)
 summary(fit)
 
 # Odds ratios
-exp(fixef(fit))
+quantile(exp(posterior::as_draws_df(fit)$b_x), c(.025, .5, .975))
 ```
 
 ## Output & Results
 
-`summary(fit)` reports posterior mean, standard error, and 95 % CrI on the log-odds scale together with $\hat R$ and effective sample size; `exp(fixef(fit))` returns the same summaries on the odds-ratio scale. `posterior_predict()` delivers Bernoulli replicates that feed `pp_check()` to test calibration.
+Each draw of the slope is a change in log odds for a one-unit increase in x. Exponentiate the draws first and take quantiles of the resulting odds ratios. This preserves the asymmetry on the original odds scale. Exponentiating every column of a coefficient table would also transform a standard deviation as if it were a coefficient, producing a number without the intended interpretation.
 
 ## Interpretation
 
-A reporting sentence: "A Bayesian logistic regression with weakly informative $\mathcal N(0, 2.5)$ priors estimated the odds ratio for $x$ at 3.4 (95 % CrI 2.5 to 4.5); under the model, a one-standard-deviation increase in $x$ triples the odds of success." When predicted probabilities are required, summarise `posterior_epred()` rather than transforming `fixef()` by hand — only the former propagates the joint uncertainty in intercept and slope.
+The seeded fit produced a median odds ratio around 3.64 and a central 95% interval of about 2.46 to 5.74. The ratio implied by the generating slope is exp(1.2), about 3.32. A constant odds ratio corresponds to different changes in probability depending on the starting point. For each draw, transform the linear predictors at x equal to zero and one with the inverse logit. Subtract the two probabilities within the draw to obtain a distribution for that specific absolute difference.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Updating an event probability as observations arrive">
+<h3>Updating an event probability as observations arrive</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/logistic-regression-bayes/comparison.png" alt="Mean, Lower, Upper by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Lower, Upper by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Lower</th><th scope="col">Upper</th></tr></thead><tbody>
+<tr><th scope="row">10</th><td>0.9166667</td><td>0.7150858</td><td>0.997701</td></tr>
+<tr><th scope="row">20</th><td>0.8181818</td><td>0.636576</td><td>0.9455364</td></tr>
+<tr><th scope="row">30</th><td>0.71875</td><td>0.5538661</td><td>0.8577715</td></tr>
+<tr><th scope="row">40</th><td>0.6666667</td><td>0.5191336</td><td>0.7991659</td></tr>
+<tr><th scope="row">50</th><td>0.6346154</td><td>0.500682</td><td>0.7587376</td></tr>
+<tr><th scope="row">60</th><td>0.6129032</td><td>0.4896331</td><td>0.7292711</td></tr>
+<tr><th scope="row">70</th><td>0.6388889</td><td>0.525425</td><td>0.7450423</td></tr>
+<tr><th scope="row">80</th><td>0.6341463</td><td>0.5277298</td><td>0.7343631</td></tr>
+<tr><th scope="row">90</th><td>0.6304348</td><td>0.5299041</td><td>0.7255925</td></tr>
+<tr><th scope="row">100</th><td>0.6078431</td><td>0.5117662</td><td>0.699913</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/logistic-regression-bayes/example.R" download="logistic-regression-bayes-example.R" class="no-external-icon">R script</a><a href="../../examples/logistic-regression-bayes/observations.csv" download="logistic-regression-bayes-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/logistic-regression-bayes/comparison.csv" download="logistic-regression-bayes-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/logistic-regression-bayes/comparison.png" download="logistic-regression-bayes-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(16584597)
+dat <- data.frame(success = rbinom(100, 1, .6))
+n <- seq(10, 100, 10)
+a <- 1 + cumsum(dat$success)[n]
+b <- 2 + n - a
+tab <- data.frame(N = n, Mean = a/(a+b),
+                  Lower = qbeta(.025, a, b), Upper = qbeta(.975, a, b))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

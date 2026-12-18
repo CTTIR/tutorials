@@ -1,6 +1,7 @@
 ---
 title: Principles of Blocking
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Local control of nuisance variability for precision gains
 categories:
   - Experimental Design
@@ -56,6 +57,88 @@ The script reports residual mean-square error with and without blocking. When th
 ## Interpretation
 
 A reporting sentence: "Blocking on production batch reduced residual mean-square error from 3.8 to 0.24, a 16-fold reduction. The treatment $F$-ratio increased from $F_{2, 9} = 1.1$ ($p = 0.37$) without blocking to $F_{2, 6} = 17.3$ ($p = 0.003$) with blocking, demonstrating that batch was the dominant nuisance source and that blocking restored the detection power lost to batch-level drift." Always report residual MSE before and after blocking when justifying the design choice.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/blocking-principles/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-1.28323</td><td>-0.8616671</td><td>0.4215624</td></tr>
+<tr><th scope="row">2</th><td>-1.394307</td><td>-0.7293433</td><td>0.6649636</td></tr>
+<tr><th scope="row">3</th><td>0.2200524</td><td>1.253691</td><td>1.033639</td></tr>
+<tr><th scope="row">4</th><td>0.2870609</td><td>0.7950163</td><td>0.5079555</td></tr>
+<tr><th scope="row">5</th><td>-0.2726415</td><td>0.4300564</td><td>0.7026979</td></tr>
+<tr><th scope="row">6</th><td>-0.1390792</td><td>0.2028704</td><td>0.3419496</td></tr>
+<tr><th scope="row">7</th><td>0.6559495</td><td>1.973472</td><td>1.317523</td></tr>
+<tr><th scope="row">8</th><td>-1.00856</td><td>-0.3696785</td><td>0.6388811</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/blocking-principles/example.R" download="blocking-principles-example.R" class="no-external-icon">R script</a><a href="../../examples/blocking-principles/observations.csv" download="blocking-principles-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/blocking-principles/comparison.csv" download="blocking-principles-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/blocking-principles/comparison.png" download="blocking-principles-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(2407569)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

@@ -1,0 +1,123 @@
+---
+title: "Audit annotation areas across repeated images · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can repeated images retain separate annotation totals?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - dplyr
+---
+
+## How can repeated images retain separate annotation totals?
+
+Load the same example cube four times and register one rectangular region per entry. Give every rectangle the same label and height. Increase the width by six pixels at each step. This arrangement deliberately makes the file name a poor identifier while leaving an exact answer available for the area of each annotation.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with dplyr. Start with the supplied R script in an empty working directory. Find the call to at_summary_table and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 4 records. The results table has 4 rows, identified by the Entry column.
+
+Explicitly drawn regions and masks derived from the image can both be summarised by area. They differ in how the pixels were chosen. Save the region definition alongside the measurement, especially when the selection uses the same intensity that will later be summarised. Compare a simple known rectangle with the derived mask to check orientation and grid alignment.
+
+## Read the comparison
+
+The four areas form the sequence 90, 180, 270 and 360 square pixels. The cumulative total reaches nine hundred. A summary by label pools all four contributions. A summary by image retains the separate entries. These are four annotation exercises on the same underlying image and cannot establish variability between independent images.
+
+Expected ranges from 90 to 360. Pooled ranges from 90 to 900. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The package may assign temporary identifiers in a different order each time the session is created. The comparison sorts the area values and checks their multiset against the ascending widths. This verifies sizes and multiplicities. A pairing check would additionally require a stored crosswalk of the original entries.
+
+## Try a change
+
+Give two rectangles the same width, then move one to a new location. The total area will remain unchanged. To recover the identity of each rectangle, preserve the entry identifier and its coordinates alongside the area table. Check whether grouping by a display name would combine them.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-summary-table/comparison.png" alt="Expected, Measured, Pooled by Entry. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Expected, Measured, Pooled by Entry"><thead><tr><th scope="col">Entry</th><th scope="col">Expected</th><th scope="col">Measured</th><th scope="col">Pooled</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>90</td><td>90</td><td>90</td></tr>
+<tr><th scope="row">2</th><td>180</td><td>180</td><td>270</td></tr>
+<tr><th scope="row">3</th><td>270</td><td>270</td><td>540</td></tr>
+<tr><th scope="row">4</th><td>360</td><td>360</td><td>900</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-summary-table/example.R" download="hyperannotatr-at-summary-table-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-summary-table/observations.csv" download="hyperannotatr-at-summary-table-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-summary-table/comparison.csv" download="hyperannotatr-at-summary-table-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-summary-table/comparison.png" download="hyperannotatr-at-summary-table-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4261)
+dat <- data.frame(Entry = 1:4, Width = 6 * (1:4), Height = 15)
+src <- hyperannotatR::at_example_path("cube")
+session <- hyperannotatR::at_session(rep(src, 4), labels = "Panel")
+session <- hyperannotatR::at_batch_apply(session, function(project, image, idx, ...) {
+  r <- hyperannotatR::at_roi_rect(5, 5, 5 + dat$Width[idx], 20, label = "Panel")
+  hyperannotatR::at_add_roi(project, "annotations", r)
+}, progress = FALSE)
+areas <- hyperannotatR::at_summary_table(session, by = "image")
+totals <- hyperannotatR::at_summary_table(session, by = "label")
+tab <- dplyr::transmute(dat, Entry, Expected = Width * Height,
+                        Measured = sort(areas$total_area_px), Pooled = cumsum(Measured))
+stopifnot(all(tab$Expected == tab$Measured),
+          tail(tab$Pooled, 1) == sum(totals$total_area_px))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the area retained by a relative mask](../spatial-imaging/mssrscopr-mssr-mask.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

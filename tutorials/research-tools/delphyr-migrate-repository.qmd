@@ -1,0 +1,124 @@
+---
+title: "Reconcile response counts across a table migration (simulation) · delphyr"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Will a change in table layout preserve unanswered items?"
+categories:
+  - Research Tools in R
+  - delphyr
+  - tidyr
+---
+
+## Will a change in table layout preserve unanswered items?
+
+A wide table has one row per panel member. A long table has one row per member and item. These layouts have different row counts even when they describe identical information. Converting six rows and three items to long form should produce eighteen positions when unanswered items are retained.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to delphyr::migrate_repository against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with tidyr on artificial data. No external model, instrument or service is run. The downloadable input has 6 records and the result has 3 rows.
+
+When a record moves through several processing steps, decide which columns identify the original unit and which merely describe an event. Counting all rows is useful for measuring storage or workload. A distinct count answers a different question about how many original units were represented. Compare both before explaining a change in the totals.
+
+## Read the comparison
+
+The first item has five recorded scores, the second has four and the third has six. Comparing those counts before and after the conversion checks a more meaningful quantity than the raw number of rows. The three empty positions remain visible and can be distinguished from the lowest possible score.
+
+Wide ranges from 4 to 6. Omitted ranges from 0 to 2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Preserve a unique pairing of member and item when checking a migrated table. The calculation illustrates a reconciliation step that can be performed on exports. It does not apply any database changes or establish the correctness of a particular migration.
+
+## Try a change
+
+Repeat the pivot with missing values removed. The count of observed responses remains the same while the long table becomes shorter. Try to recover the number of unanswered items using only the shorter table. Which information from the original roster would you need?
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/delphyr-migrate-repository/comparison.png" alt="Wide, Long, Omitted by Item. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Wide, Long, Omitted by Item"><thead><tr><th scope="col">Item</th><th scope="col">Wide</th><th scope="col">Long</th><th scope="col">Omitted</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>5</td><td>5</td><td>1</td></tr>
+<tr><th scope="row">B</th><td>4</td><td>4</td><td>2</td></tr>
+<tr><th scope="row">C</th><td>6</td><td>6</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/delphyr-migrate-repository/example.R" download="delphyr-migrate-repository-example.R" class="no-external-icon">R script</a><a href="../../examples/delphyr-migrate-repository/observations.csv" download="delphyr-migrate-repository-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/delphyr-migrate-repository/comparison.csv" download="delphyr-migrate-repository-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/delphyr-migrate-repository/comparison.png" download="delphyr-migrate-repository-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4144)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- delphyr::migrate_repository
+planned <- quote(delphyr::migrate_repository(repo))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Id = 1:6, A = c(4,5,NA,7,8,2), B = c(5,NA,NA,8,3,4), C = 2:7)
+long <- tidyr::pivot_longer(dat, cols = A:C, names_to = "Item", values_to = "Score")
+tab <- data.frame(Item = names(dat)[-1], Wide = colSums(!is.na(dat[-1])),
+                  Long = as.vector(table(long$Item[!is.na(long$Score)])),
+                  Omitted = colSums(is.na(dat[-1])))
+stopifnot(all(tab$Long == tab$Wide), nrow(long) == 18)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count analytical requests without duplicating retries (simulation)](delphyr-request-analysis.qmd)
+- [delphyr example and implementation](https://github.com/CTTIR/delphyR/tree/main/packages/delphyr)
+- [tidyr documentation and references](https://cran.r-project.org/package=tidyr)

@@ -1,0 +1,133 @@
+---
+title: "Test which distances a stored embedding preserves · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which changes to an embedding preserve the nearest neighbours?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - FNN
+---
+
+## Which changes to an embedding preserve the nearest neighbours?
+
+The two leading principal component coordinates are already stored in the spatial object. Extracting them lets us explore changes of display geometry without recomputing the original reduction. A quarter turn maps the two coordinates to the negative second coordinate and the original first coordinate. A separate factor stretches just one axis.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with FNN. Start with the supplied R script in an empty working directory. Find the call to Embeddings and inspect the object passed to it before running the remaining lines. The input file contains 180 records. The results table has 7 rows, identified by the Scale column.
+
+The script records the input to the numerical comparison. It reconstructs the larger object from a package example or a fixed sequence of simulated values. This lets you rerun the analysis with one choice changed at a time. The rows of the results table use the same underlying observations repeatedly. Their variability across settings describes sensitivity to a choice in the analysis and cannot serve as a sampling standard error.
+
+## Read the comparison
+
+At scale one the transformation is a rotation. All 180 observations keep their six closest neighbours and the average difference in pairwise distances is zero. At scale two only eighteen retain all six. Yet the average retained fraction is still around 0.77. Requiring every neighbour to survive is a stricter question than asking how many survive on average.
+
+Retained ranges from 0.37593 to 1. Distortion ranges from 0 to 12.463. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Keep row identities fixed throughout the transformation. Reordering the matrix without updating the neighbour identifiers would make identical layouts appear inconsistent. If distances tie at the sixth neighbour, inspect the tied set before interpreting a change in membership.
+
+## Try a change
+
+Multiply both axes by the same positive factor after the rotation. Predict which summary columns should remain fixed. Then compare a figure with a fixed aspect ratio with a version stretched to fit a wide panel. The plotted geometry can influence perception even when the stored values are unchanged.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-embeddings/comparison.png" alt="Retained, Intact, Distortion by Scale. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Retained, Intact, Distortion by Scale"><thead><tr><th scope="col">Scale</th><th scope="col">Retained</th><th scope="col">Intact</th><th scope="col">Distortion</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.3759259</td><td>0</td><td>0.824377</td></tr>
+<tr><th scope="row">0.25</th><td>0.5583333</td><td>0</td><td>0.7392918</td></tr>
+<tr><th scope="row">0.5</th><td>0.7592593</td><td>12</td><td>0.5318552</td></tr>
+<tr><th scope="row">1</th><td>1</td><td>180</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.7694444</td><td>18</td><td>1.246283</td></tr>
+<tr><th scope="row">4</th><td>0.5805556</td><td>2</td><td>3.961127</td></tr>
+<tr><th scope="row">10</th><td>0.3833333</td><td>1</td><td>12.46304</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-embeddings/example.R" download="phenoscapr-embeddings-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-embeddings/observations.csv" download="phenoscapr-embeddings-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-embeddings/comparison.csv" download="phenoscapr-embeddings-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-embeddings/comparison.png" download="phenoscapr-embeddings-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4488)
+n <- 180L
+coords <- data.frame(x = runif(n), y = runif(n))
+features <- matrix(rnorm(n * 8), ncol = 8)
+features[,1] <- features[,1] + 3 * coords$x
+features[,2] <- features[,2] + 2 * coords$y
+colnames(features) <- paste0("feature", 1:8)
+obj <- phenoscapR::CreateSpatialObject(features, coords)
+obj <- phenoscapR::RunPCA(obj, n_pcs = 5L)
+z <- phenoscapR::Embeddings(obj, "pca")[, 1:2]
+dat <- data.frame(features, PC1 = z[,1], PC2 = z[,2])
+knn <- function(x) FNN::get.knn(as.matrix(x), k = 6L)$nn.index
+ref <- knn(z)
+tab <- do.call(rbind, lapply(c(.1, .25, .5, 1, 2, 4, 10), function(factor) {
+  moved <- cbind(-z[,2], z[,1] * factor)
+  cand <- knn(moved)
+  kept <- vapply(1:n, function(i) length(intersect(ref[i,], cand[i,])), integer(1))
+  data.frame(Scale = factor, Retained = mean(kept / 6),
+             Intact = sum(kept == 6), Distortion = mean(abs(dist(z) - dist(moved))))
+}))
+stopifnot(tab$Intact[tab$Scale == 1] == n)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Estimate cycle rate under different smoothing windows](pressr-pr-calc-stride-cycles.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [FNN documentation and references](https://cran.r-project.org/package=FNN)

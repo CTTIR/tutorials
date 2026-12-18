@@ -1,0 +1,126 @@
+---
+title: "Check that every unit contributes one complete pair · cttiR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a dataset contain complete pairs and still fail a study specification?"
+categories:
+  - Research Tools in R
+  - cttiR
+  - purrr
+---
+
+## Can a dataset contain complete pairs and still fail a study specification?
+
+Start with eight identifiers measured on two occasions. Make three altered copies by removing one measurement, duplicating one measurement or removing a whole pair. The validator receives the same planned unit and occasion names for every copy. A direct table of identifier by visit makes each alteration visible.
+
+## Set up the calculation
+
+The calculation uses cttiR with purrr. Start with the supplied R script in an empty working directory. Find the call to study_validate and inspect the object passed to it before running the remaining lines. The input file contains 16 records. The results table has 4 rows, identified by the Version column.
+
+Write down the unit of analysis before counting rows. A plate can contain many wells, a subject can contribute several recordings and a recording can generate many rows. Make a separate count of unique identifiers at every level that enters the analysis. Retain the identifiers until the last aggregation so that an unexpected difference can be traced to its original unit.
+
+## Read the comparison
+
+The original sixteen rows pass. Both the missing and duplicated versions leave only seven identifiers with exactly one reading at each occasion. Removing a whole pair leaves a balanced seven-pair design that also fails. The paired recipe used here requires at least eight complete pairs. That software bound does not establish an adequate sample size.
+
+Rows ranges from 14 to 17. Accepted ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Cross-tabulate identifiers and occasions. Count rows in that table where both cells equal one. This catches accidental duplication even if the total number of records looks plausible. Run the validation directly on a failing case outside the error handler to read its specific diagnostic.
+
+## Try a change
+
+Add one complete pair before removing another. Check whether the altered table now satisfies the recipe. Repeat with an incorrect measurement unit. Report the reason for a rejected dataset separately from the count of usable pairs. Several different errors can produce the same zero in the acceptance column.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cttir-study-validate/comparison.png" alt="Rows, Units, Paired, Accepted by Version. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rows, Units, Paired, Accepted by Version"><thead><tr><th scope="col">Version</th><th scope="col">Rows</th><th scope="col">Units</th><th scope="col">Paired</th><th scope="col">Accepted</th></tr></thead><tbody>
+<tr><th scope="row">Complete</th><td>16</td><td>8</td><td>8</td><td>1</td></tr>
+<tr><th scope="row">Missing</th><td>15</td><td>8</td><td>7</td><td>0</td></tr>
+<tr><th scope="row">Repeated</th><td>17</td><td>8</td><td>7</td><td>0</td></tr>
+<tr><th scope="row">Balanced</th><td>14</td><td>7</td><td>7</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cttir-study-validate/example.R" download="cttir-study-validate-example.R" class="no-external-icon">R script</a><a href="../../examples/cttir-study-validate/observations.csv" download="cttir-study-validate-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cttir-study-validate/comparison.csv" download="cttir-study-validate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cttir-study-validate/comparison.png" download="cttir-study-validate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4128)
+spec <- cttiR::study_paired_spec("pair_example", "Paired measurements",
+  "What is the mean change?", "Synthetic independent pairs", "id", "visit",
+  list(name = "reading", type = "continuous", unit = "mm"), "first", "last", independent_pairs = TRUE)
+dat <- data.frame(id = rep(paste0("P", 1:8), 2), visit = rep(c("first", "last"), each = 8),
+                  reading = c(21:28, 21:28 + c(-4, -2, -1, 0, 1, 3, 5, 6)))
+cases <- list(Complete = dat, Missing = dat[-1, ], Repeated = rbind(dat, dat[2, ]),
+              Balanced = dat[-c(1, 9), ])
+tab <- purrr::imap_dfr(cases, function(d, name) {
+  ok <- tryCatch(isTRUE(cttiR::study_validate(spec, d, c(reading = "mm"))$valid),
+                 error = function(e) FALSE)
+  data.frame(Version = name, Rows = nrow(d), Units = length(unique(d$id)),
+             Paired = sum(rowSums(table(d$id, d$visit) == 1) == 2), Accepted = as.integer(ok))
+})
+stopifnot(tab$Accepted[1] == 1, tab$Accepted[3] == 0)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the balance of groups across batches](../spatial-imaging/cellreportr-cr-design.qmd)
+- [Preserve trial identity when pooling repeated cycles](../time-series/gaitr-gait-study-parameters.qmd)
+- [Distinguish retained trials from retained subjects](../spatial-imaging/pressr-pr-dataset-filter.qmd)
+- [cttiR example and implementation](https://github.com/CTTIR/cttiR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

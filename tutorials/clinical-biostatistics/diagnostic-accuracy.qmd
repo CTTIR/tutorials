@@ -1,6 +1,7 @@
 ---
 title: Diagnostic Test Accuracy
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Sensitivity, specificity, predictive values, likelihood ratios, and ROC analysis for binary diagnostic tests"
 categories:
   - Clinical Biostatistics
@@ -45,7 +46,7 @@ For a continuous marker, each possible threshold produces a pair (sensitivity, 1
 
 - The reference standard is a true gold standard (otherwise sensitivity and specificity are biased).
 - The test is evaluated on a representative spectrum of diseased and healthy individuals (spectrum bias can inflate apparent accuracy).
-- Test results are read blinded to the reference standard (verification and review bias are the two most common threats in reporting).
+- Test results are read blinded to the reference standard (review bias can arise when the reader already knows the reference result).
 
 ## R Implementation
 
@@ -64,13 +65,13 @@ df <- data.frame(disease = factor(disease, levels = c(0, 1),
                                   labels = c("healthy", "diseased")),
                  marker = marker)
 
-roc_obj <- roc(df$disease, df$marker,
+roc_obj <- pROC::roc(df$disease, df$marker,
                levels = c("healthy", "diseased"), direction = "<")
 
-auc(roc_obj)
-ci.auc(roc_obj)
+pROC::auc(roc_obj)
+pROC::ci.auc(roc_obj)
 
-plot(roc_obj, print.auc = TRUE, ci = TRUE)
+pROC::plot.roc(roc_obj, print.auc = TRUE)
 
 cp <- cutpointr(df, marker, disease,
                 pos_class = "diseased",
@@ -84,15 +85,103 @@ plot(cp)
 
 ## Output & Results
 
-The simulated example gives an AUC of approximately 0.85 (95% CI 0.79 to 0.90). The Youden-optimal cutoff is around 52, with sensitivity ~0.75 and specificity ~0.80 at that threshold.
+The simulated example gives an AUC of 0.8649 with a DeLong interval from 0.8092 to 0.9205. The selected threshold is 51.5106. It identifies 42 of 48 positives and correctly excludes 107 of 152 negatives. Six positives are missed and 45 negatives exceed the threshold.
 
 ## Interpretation
 
-A manuscript table should report sensitivity, specificity, PPV, NPV, LR+, LR-, and the AUC, each with 95% confidence intervals. For a binary test:
-
-"Sensitivity was 75% (95% CI 66-83%), specificity 80% (74-86%), PPV 62% (52-72%), NPV 88% (82-93%), LR+ 3.8 (2.7-5.2), LR- 0.31 (0.22-0.44), AUC 0.85 (0.79-0.90)."
+The resulting sensitivity is 0.875 and specificity is 0.704. The positive predictive value is 42 out of 87, about 0.483. The negative predictive value is 107 out of 113, about 0.947. These are apparent results on the observations used to choose the cutoff. Evaluate a fixed threshold on independent examples before interpreting these proportions as expected future performance.
 
 Crucially, the PPV depends on the disease prevalence in the study population. If the intended clinical use is in a lower-prevalence setting, report the projected PPV at that prevalence using Bayes' theorem.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/diagnostic-accuracy/comparison.png" alt="Count, Share by Cell. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by Cell"><thead><tr><th scope="col">Cell</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">TP</th><td>40</td><td>0.2</td></tr>
+<tr><th scope="row">FN</th><td>10</td><td>0.05</td></tr>
+<tr><th scope="row">FP</th><td>20</td><td>0.1</td></tr>
+<tr><th scope="row">TN</th><td>130</td><td>0.65</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/diagnostic-accuracy/example.R" download="diagnostic-accuracy-example.R" class="no-external-icon">R script</a><a href="../../examples/diagnostic-accuracy/observations.csv" download="diagnostic-accuracy-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/diagnostic-accuracy/comparison.csv" download="diagnostic-accuracy-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/diagnostic-accuracy/comparison.png" download="diagnostic-accuracy-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "diagnostic_2x2_fixed_cutoff"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(tp = 40, fn = 10, fp = 20, tn = 130, sampling = "cross_sectional", cutoff_origin = "predeclared_rule",
+    evaluation_split = "same_data")
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- as.data.frame(inputs)
+cells <- c("tp", "fn", "fp", "tn")
+values <- result$estimate[match(cells, result$estimand)]
+tab <- data.frame(Cell = toupper(cells), Count = values, Share = values / sum(values))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+actual <- factor(rep(c(1, 1, 0, 0), unlist(inputs[c("tp","fn","fp","tn")])), levels = 1:0)
+predicted <- factor(rep(c(1, 0, 1, 0), unlist(inputs[c("tp","fn","fp","tn")])), levels = 1:0)
+print(c(sensitivity = yardstick::sens_vec(actual, predicted),
+        specificity = yardstick::spec_vec(actual, predicted)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

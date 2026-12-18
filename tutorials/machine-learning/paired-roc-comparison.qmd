@@ -1,0 +1,134 @@
+---
+title: "Comparing ROC curves on the same observations"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Two devices score the same 120 pieces of fruit."
+categories:
+  - Machine Learning
+  - roc
+  - auc
+  - paired
+---
+
+## Introduction
+
+Two devices score the same 120 pieces of fruit. One uses colour and one uses a scent reading correlated with colour. A grower wants to know whether the scent score ranks ripe fruit above unripe fruit more consistently. The paired observations give information about the difference between the scores.
+
+## Prerequisites
+
+Use pROC and keep one row per fruit. Half the fruit are ripe by an independent reference label. Both scores increase with ripeness. Fix the ordering of the labels and direction before drawing either curve. Independently guessing a favourable direction from each sample changes what the comparison measures.
+
+## Theory
+
+The area under a receiver operating characteristic curve can be read as a ranking probability. Draw one ripe and one unripe fruit. Award a point for the correct order and half a point for a tie. The average over all such comparisons is the empirical area. A fruit occurs in multiple comparisons, so these points are dependent.
+
+## Assumptions and design
+
+DeLong’s method uses contributions from the two sets of fruit to estimate the covariance between the areas. The variance of the difference equals the sum of the variances minus twice that covariance. Keep all labels and scores aligned, and restrict both curves to a common set of complete rows if readings are missing.
+
+## Output and results
+
+Scent gives an area of 0.864 and colour gives 0.735. The paired difference is 0.129 with a 95 percent interval from 0.048 to 0.210. The check confirms the centre of the interval equals the signed difference. Reversing the arguments changes the sign and interchanges the negated limits.
+
+## Interpretation
+
+The paired statistic is about 3.11. The deliberately independent calculation gives 2.30 and pROC warns that the data appear paired. Positive covariance reduces the standard error here. A different covariance can change the comparison in the other direction. Two separate intervals for the individual areas do not answer the paired question.
+
+## Comparing approaches
+
+For an area summary, infercalcR offers classification_auc, including partial areas. For inference on the full paired difference, use the explicit paired contrast shown here. If several pieces come from one tree, a resampling scheme that keeps entire trees together can address a further source of dependence.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/paired-roc-comparison/comparison.png" alt="AUC, Error by Score. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="AUC, Error by Score"><thead><tr><th scope="col">Score</th><th scope="col">AUC</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">Scent</th><td>0.8636111</td><td>0.1363889</td></tr>
+<tr><th scope="row">Colour</th><td>0.7347222</td><td>0.2652778</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/paired-roc-comparison/example.R" download="paired-roc-comparison-example.R" class="no-external-icon">R script</a><a href="../../examples/paired-roc-comparison/observations.csv" download="paired-roc-comparison-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/paired-roc-comparison/comparison.csv" download="paired-roc-comparison-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/paired-roc-comparison/comparison.png" download="paired-roc-comparison-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(14)
+ripe <- rep(0:1, each = 60)
+colour <- rnorm(120) + ripe
+scent <- 0.7 * colour + 0.75 * ripe + rnorm(120, sd = 0.7)
+curve <- function(x) pROC::roc(ripe, x, levels = 0:1,
+                                direction = "<", quiet = TRUE)
+a <- curve(scent)
+b <- curve(colour)
+test <- function(paired) pROC::roc.test(a, b, paired = paired,
+                                         method = "delong")
+res <- test(TRUE)
+delta <- as.numeric(pROC::auc(a) - pROC::auc(b))
+stopifnot(abs(mean(res$conf.int) - delta) < 1e-8)
+c(res$estimate, delta = delta, res$conf.int)
+c(paired = res$statistic, independent = test(FALSE)$statistic)
+
+dat <- data.frame(ripe, scent, colour)
+tab <- data.frame(Score = c("Scent", "Colour"), AUC = as.numeric(res$estimate),
+                  Error = 1 - as.numeric(res$estimate))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the common reference labels, evaluation sample, direction and paired interval. The result supports better overall ordering by scent in this example. Choosing a device for a narrow range of acceptable errors also calls for a comparison in that range and an assessment of measurement cost.
+
+## Further reading
+
+- [ROC and AUC for Logistic Models](../regression-modelling/roc-auc-for-logistic.qmd)
+- [Paired ROC tests in pROC](https://rdrr.io/cran/pROC/man/roc.test.html)

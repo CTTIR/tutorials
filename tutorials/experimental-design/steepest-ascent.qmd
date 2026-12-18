@@ -1,6 +1,7 @@
 ---
 title: Method of Steepest Ascent
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Moving along the gradient of a first-order response surface toward the optimum
 categories:
   - Experimental Design
@@ -54,6 +55,96 @@ direction
 ## Interpretation
 
 A reporting sentence: "The first-order fit in the initial operating region gave coefficients $\hat\beta_1 = 2.0$ and $\hat\beta_2 = 1.5$, both highly significant ($p < 0.001$). The steepest-ascent path moved in the direction $(0.80, 0.60)$ with step ratio approximately $2 : 1.5$. Confirmation runs at distances 1, 3, 5, and 7 from the centre showed monotone increase to a plateau at distance 5; a new first-order design was then fit centred there, revealing significant curvature ($p = 0.004$ from centre-point lack-of-fit), and a second-order CCD was used for final characterisation." Always describe the path and the stopping criterion.
+
+## Converting a proposed step back to measurement units
+
+Suppose an estimated first-order response has slopes of two and one in coded coordinates. A step of one half along the first coded axis and one quarter along the second follows the gradient. If the first coding unit represents ten minutes and the second represents four degrees, the physical change is five minutes and one degree. The ratio of the changes on the original scales differs from the ratio of the fitted coded slopes.
+
+Start at the centre of the fitted region and list the next few proposed settings in both scales. Check every row against the feasible range, including constraints involving combinations of factors. Truncating one coordinate at a bound changes the direction. At that point reconsider the path rather than continuing to label it the original gradient.
+
+At each step compare the observed response with the gain predicted by the local linear model. A single decline can be ordinary measurement variation. Repeat selected points to judge how large a difference is credible. When a sequence of observations suggests a plateau, centre a new local design near the best supported settings and check curvature. The old linear approximation has little authority far outside the original region.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/steepest-ascent/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>2.310874</td><td>2.458352</td><td>0.1474779</td></tr>
+<tr><th scope="row">2</th><td>0.3598877</td><td>0.5851846</td><td>0.2252968</td></tr>
+<tr><th scope="row">3</th><td>0.3453566</td><td>0.7625214</td><td>0.4171648</td></tr>
+<tr><th scope="row">4</th><td>-0.5172637</td><td>1.127635</td><td>1.644899</td></tr>
+<tr><th scope="row">5</th><td>-0.2470224</td><td>0.1901085</td><td>0.4371309</td></tr>
+<tr><th scope="row">6</th><td>-0.6385811</td><td>-0.3722181</td><td>0.266363</td></tr>
+<tr><th scope="row">7</th><td>-0.1570313</td><td>0.5177327</td><td>0.6747639</td></tr>
+<tr><th scope="row">8</th><td>-1.253043</td><td>-1.461465</td><td>-0.2084226</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/steepest-ascent/example.R" download="steepest-ascent-example.R" class="no-external-icon">R script</a><a href="../../examples/steepest-ascent/observations.csv" download="steepest-ascent-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/steepest-ascent/comparison.csv" download="steepest-ascent-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/steepest-ascent/comparison.png" download="steepest-ascent-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(11175951)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

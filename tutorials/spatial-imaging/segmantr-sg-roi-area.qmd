@@ -1,0 +1,135 @@
+---
+title: "Area of rectangular regions · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does segmantR measure area for rectangles with known coordinates?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## The question
+
+How does segmantR measure area for rectangles with known coordinates?
+
+In this example we use `segmantR` and inspect `sg_roi_area()`. The starting point is the object masks example below. Run the initial statements first, then inspect the object returned by the call before moving on to the plot.
+
+## Set up the comparison
+
+Follow `a` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The example explicitly sets width, label, Offset, Calculated, Reference. Change one setting at a time and keep the original output for comparison. The script builds the full example before it extracts the quantities shown in the figure. Trace a row all the way from its input setting to the output table before rounding.
+
+The constructed rectangle is five units high. Its width ranges from one to fourteen units in integer steps. Here the column called Offset is the position of the moving right edge. Each additional unit adds a strip five units high to the previous shape.
+
+## What the numbers measure
+
+The reference calculation multiplies width by height. The purrr iteration compares the result for every shape with the polygon operation. If both axes are converted from pixels to millimetres, multiply by the horizontal and vertical spacing. One factor alone would rescale a length. Their product rescales an area.
+
+Label values identify regions. Relabelling objects from one and two to ten and twenty should leave their areas unchanged. Summing the raw identifiers would fail that check. Use a foreground indicator for total coverage and tabulate each distinct positive label for object sizes. With EBImage, compare connected components on the same grid before attributing a difference to a threshold.
+
+## Read the table
+
+Calculated ranges from 5 for 1 to 70 for 14. Reference ranges from 5 for 1 to 70 for 14.
+
+At the middle displayed setting, offset 8, the calculation gives Calculated 40, Reference 40. Repeat the calculation by hand for that row. Then compare it with the first and final rows to see which aspect of the input drives the change. Use the original values for numerical checks and round the display only after calculating differences.
+
+## An alternative analysis
+
+Compare object counts with pixel overlap before and after removing small components.
+
+The R setup is adapted from the public segmantR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_roi_area() with segmantR">
+<h3>Explore sg_roi_area() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-area/comparison.png" alt="Calculated, Reference by Offset. Values are listed in the following table.">
+<details><summary>Results table · 14 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Calculated, Reference by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Calculated</th><th scope="col">Reference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>5</td><td>5</td></tr>
+<tr><th scope="row">2</th><td>10</td><td>10</td></tr>
+<tr><th scope="row">3</th><td>15</td><td>15</td></tr>
+<tr><th scope="row">4</th><td>20</td><td>20</td></tr>
+<tr><th scope="row">5</th><td>25</td><td>25</td></tr>
+<tr><th scope="row">6</th><td>30</td><td>30</td></tr>
+<tr><th scope="row">7</th><td>35</td><td>35</td></tr>
+<tr><th scope="row">8</th><td>40</td><td>40</td></tr>
+<tr><th scope="row">9</th><td>45</td><td>45</td></tr>
+<tr><th scope="row">10</th><td>50</td><td>50</td></tr>
+<tr><th scope="row">11</th><td>55</td><td>55</td></tr>
+<tr><th scope="row">12</th><td>60</td><td>60</td></tr>
+<tr><th scope="row">13</th><td>65</td><td>65</td></tr>
+<tr><th scope="row">14</th><td>70</td><td>70</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-area/example.R" download="segmantr-sg-roi-area-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-area/observations.csv" download="segmantr-sg-roi-area-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/segmantr-sg-roi-area/comparison.csv" download="segmantr-sg-roi-area-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-area/comparison.png" download="segmantr-sg-roi-area-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+dat <- data.frame(width = 1:14)
+a <- sg_roi_rect(0, 0, 10, 5, label = "a")
+tab <- purrr::map_dfr(dat$width, function(width) {
+  b <- sg_roi_rect(width, 0, width + 10, 5, label = "b")
+  calculated <- sg_roi_area(sg_roi_rect(0, 0, width, 5, label = "b"))
+  reference <- width * 5
+  data.frame(Offset = width, Calculated = calculated, Reference = reference)
+})
+stopifnot(max(abs(tab$Reference - tab$Calculated)) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Evaluating image masks across a collection](../machine-learning/mask-aggregation.qmd)
+- [segmantR package source and reference examples](https://github.com/CTTIR/segmantR)

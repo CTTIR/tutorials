@@ -1,0 +1,125 @@
+---
+title: "Collisions in a finite set of labels"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can duplicate labels become likely long before the available labels run out?"
+categories:
+  - Probability Theory
+  - stats
+  - purrr
+---
+
+## How can duplicate labels become likely long before the available labels run out?
+
+Assign labels to observations independently and uniformly from a set of 365 possibilities. A collision means that some pair shares a label. Fixing one observation in advance and asking if another matches it is a different experiment. As the sample grows the number of possible pairs rises much faster than the number of draws.
+
+## Building the comparison
+
+Begin with the complementary event. The first draw can take any label. Conditional on distinct labels so far, the second has 364 acceptable choices, the third has 363 and the count continues downwards. Multiplying these conditional probabilities gives the probability of no collision. The script evaluates the product through logarithms of factorials and recovers the small complement accurately.
+
+A quick approximation treats the number of matching pairs as a Poisson variable with mean equal to the number of pairs divided by 365. The probability of at least one match then follows from the mass at zero. This argument is useful in the sparse regime. Once many observations share the same label, collections of pairs can be closely related.
+
+## Reading the results
+
+At each size simulate three thousand complete assignments with replacement. Record one indicator for the whole assignment even if it contains several duplicates. Counting the number of duplicated records would estimate a different quantity. Compare discrepancies with the typical fluctuation of a binomial proportion based on three thousand experiments.
+
+For five draws there are ten different pairs. The exact risk is roughly 2.71 percent. At sixty draws both analytic calculations exceed 99 percent. For the latter comparison look at the small remaining chance of avoiding all duplicates.
+
+## A further experiment
+
+Insert sizes 22 and 23 to locate the half-probability crossing more closely. Next give the first ten labels twice the weight of the others and renormalise. The exact product in the original code assumes equal probabilities. Explain why concentrating mass tends to produce earlier collisions and check the statement by simulation before reporting an estimate.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Collisions in a finite set of labels">
+<h3>Collisions in a finite set of labels</h3>
+<img class="example-static" loading="lazy" src="../../examples/birthday-collisions/comparison.png" alt="Exact, Approx, Simulated by Draws. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Exact, Approx, Simulated by Draws"><thead><tr><th scope="col">Draws</th><th scope="col">Exact</th><th scope="col">Approx</th><th scope="col">Simulated</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>0.02713557</td><td>0.02702536</td><td>0.026</td></tr>
+<tr><th scope="row">10</th><td>0.1169482</td><td>0.1159907</td><td>0.1143333</td></tr>
+<tr><th scope="row">15</th><td>0.2529013</td><td>0.2499919</td><td>0.253</td></tr>
+<tr><th scope="row">20</th><td>0.4114384</td><td>0.4058051</td><td>0.4116667</td></tr>
+<tr><th scope="row">25</th><td>0.5686997</td><td>0.5604122</td><td>0.551</td></tr>
+<tr><th scope="row">30</th><td>0.7063162</td><td>0.69632</td><td>0.7173333</td></tr>
+<tr><th scope="row">35</th><td>0.8143832</td><td>0.8040973</td><td>0.8213333</td></tr>
+<tr><th scope="row">40</th><td>0.8912318</td><td>0.88199</td><td>0.8913333</td></tr>
+<tr><th scope="row">45</th><td>0.9409759</td><td>0.933618</td><td>0.934</td></tr>
+<tr><th scope="row">50</th><td>0.9703736</td><td>0.9651313</td><td>0.9736667</td></tr>
+<tr><th scope="row">55</th><td>0.9862623</td><td>0.9828969</td><td>0.9893333</td></tr>
+<tr><th scope="row">60</th><td>0.9941227</td><td>0.9921663</td><td>0.9933333</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/birthday-collisions/example.R" download="birthday-collisions-example.R" class="no-external-icon">R script</a><a href="../../examples/birthday-collisions/observations.csv" download="birthday-collisions-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/birthday-collisions/comparison.csv" download="birthday-collisions-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/birthday-collisions/comparison.png" download="birthday-collisions-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(824)
+dat <- data.frame(size=seq(5,60,5),slots=365L)
+repeat_rate <- function(n,m) {
+  mean(replicate(3000,anyDuplicated(sample.int(m,n,replace=TRUE))>0))
+}
+n <- dat$size
+tab <- data.frame(Draws=n,
+ Exact=-expm1(lgamma(366)-lgamma(366-n)-n*log(365)),
+ Approx=-expm1(-n*(n-1)/730),
+ Simulated=purrr::map2_dbl(n,dat$slots,repeat_rate))
+stopifnot(all(diff(tab$Exact)>0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Conditional Probability](conditional-probability.qmd)
+- [Control variates for Monte Carlo integration](control-variates.qmd)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

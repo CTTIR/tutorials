@@ -1,0 +1,122 @@
+---
+title: "Reconstruct elapsed time for irregularly spaced scans · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much time separates successive scans with irregular clock ticks?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - dplyr
+---
+
+## How much time separates successive scans with irregular clock ticks?
+
+Five synthetic scans contain the same grid with a small intensity offset. The stored tick values begin at zero and the conversion factor is one thousandth of a second per tick. Combine the scans into a sequence with an explicit description of the common alignment and time reference. The observations are deliberately unevenly spaced.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hv_scan_series and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 5 rows, identified by the Scan column.
+
+Before transferring an image or a block of values, describe the dimensions in the order used by the source. Keep a second description of the intended result. Select a few asymmetric positions and check how each one moves between the two descriptions. The small tables in these exercises preserve the quantities needed for the comparison, while the scripts construct the image objects or read the installed examples.
+
+## Read the comparison
+
+The final frame occurs at 1.6 seconds. The successive positive gaps are 0.15, 0.35, 0.60 and 0.50 seconds. The first zero in the gap column is a placeholder for the absence of an earlier scan. An equally spaced line chart would visually compress the longest interval and exaggerate the shortest.
+
+Recorded ranges from 0 to 1.6. Gap ranges from 0 to 0.6. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Divide the original ticks by one thousand and compare each result with the time in the assembled frame table. Sum the positive gaps to recover the full duration. If the first tick in another example is nonzero, distinguish absolute clock readings from times relative to the first scan.
+
+## Try a change
+
+Use the offset field as a simple response. Compare the increment per scan with the increment per second. Then omit the middle scan and recompute the elapsed intervals from the retained ticks. Retaining the source time base prevents a gap from being mistaken for an ordinary step.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-scan-series/comparison.png" alt="Recorded, Direct, Gap by Scan. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recorded, Direct, Gap by Scan"><thead><tr><th scope="col">Scan</th><th scope="col">Recorded</th><th scope="col">Direct</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.15</td><td>0.15</td><td>0.15</td></tr>
+<tr><th scope="row">3</th><td>0.5</td><td>0.5</td><td>0.35</td></tr>
+<tr><th scope="row">4</th><td>1.1</td><td>1.1</td><td>0.6</td></tr>
+<tr><th scope="row">5</th><td>1.6</td><td>1.6</td><td>0.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-scan-series/example.R" download="hypervideor-hv-scan-series-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-scan-series/observations.csv" download="hypervideor-hv-scan-series-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-scan-series/comparison.csv" download="hypervideor-hv-scan-series-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-scan-series/comparison.png" download="hypervideor-hv-scan-series-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4350)
+dat <- data.frame(Slot = 1:5, Tick = c(0, 150, 500, 1100, 1600), Offset = 1:5)
+scans <- lapply(dat$Offset, function(x) hypervideoR::hv_source(array(1:24 + x, c(4, 3, 2))))
+seqobj <- hypervideoR::hv_scan_series(scans, "demo", dat$Tick, "landmarks", "scan centre",
+                                      tick_seconds = .001)
+tab <- dplyr::transmute(seqobj$frames, Scan = slot, Recorded = time, Direct = dat$Tick / 1000,
+                        Gap = c(0, diff(time)))
+stopifnot(max(abs(tab$Recorded - tab$Direct)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconcile physical coordinates with unequal pixel dimensions](../spatial-imaging/bloodspottr-bs-as-cellspec.qmd)
+- [Estimate the size of spectral extracts from image metadata](hyperannotatr-at-hsi-meta.qmd)
+- [Preserve image extent when pixel size changes](hyperannotatr-at-pixel-size.qmd)
+- [Verify wavelength order when converting a spectral cube](hypermodr-hm-as-hsi-cube.qmd)
+- [Retain original frame identifiers through a spectral subset](hypermodr-hm-from-hv-block.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,6 +1,7 @@
 ---
 title: Converting Between Effect Sizes
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Moving between standardised mean differences, correlations, and odds ratios"
 categories:
   - Meta-Analysis
@@ -49,17 +50,101 @@ conv_od <- esc::convert_or2d(or = exp(log_or), v = var_logor)
 conv_od
 
 r <- 0.3; var_r <- 0.004
-conv_rd <- esc::convert_r2d(r = r, v = var_r)
+d_from_r <- 2 * r / sqrt(1 - r^2)
+derivative <- 2 / (1 - r^2)^(3/2)
+conv_rd <- data.frame(d = d_from_r, variance = derivative^2 * var_r)
 conv_rd
 ```
 
 ## Output & Results
 
-The `esc` package returns a list with the converted point estimate, its delta-method variance, and the corresponding standard error and confidence interval. Each conversion preserves both the central effect and a properly propagated variance, allowing inverse-variance pooling on the harmonised metric without artificially inflating precision.
+The `esc` package returns a list with the converted point estimate, its delta-method variance, and the corresponding standard error and confidence interval. For the final conversion the script uses the balanced-group point-biserial relation directly. The resulting difference is approximately 0.629 and its delta-method variance is about 0.0212. This transformation requires a defensible link between the two estimands.
 
 ## Interpretation
 
-A reporting sentence: "Effect sizes were harmonised to standardised mean differences. Continuous-outcome studies contributed $d = 0.50$ directly; binary-outcome studies were converted from $\mathrm{OR} = 2.5$ to $d = 0.51$ using $d = \log(\mathrm{OR}) \cdot \sqrt{3}/\pi$; correlational studies were converted from $r = 0.30$ to $d = 0.63$ using $d = 2r/\sqrt{1 - r^2}$. Variances were propagated by the delta method. The common metric enabled inverse-variance pooling across study designs and is documented in PRISMA Supplementary Table S2." Always document every conversion explicitly.
+A reporting sentence: "Effect sizes were harmonised to standardised mean differences. Continuous-outcome studies contributed $d = 0.50$ directly; binary-outcome studies were converted from $\mathrm{OR} = 2.5$ to $d = 0.51$ using $d = \log(\mathrm{OR}) \cdot \sqrt{3}/\pi$; correlational studies were converted from $r = 0.30$ to $d = 0.63$ using $d = 2r/\sqrt{1 - r^2}$. Variances were propagated by the delta method. We checked which contrasts addressed a common target before pooling them." Always document every conversion explicitly.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/effect-size-conversion/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.4031523</td><td>0.2789202</td><td>0.3206675</td></tr>
+<tr><th scope="row">2</th><td>0.09605093</td><td>0.2401461</td><td>0.4219337</td></tr>
+<tr><th scope="row">3</th><td>0.4070634</td><td>0.1683639</td><td>0.3308411</td></tr>
+<tr><th scope="row">4</th><td>0.9910076</td><td>0.02817685</td><td>0.3249055</td></tr>
+<tr><th scope="row">5</th><td>0.511895</td><td>0.03569749</td><td>0.3374468</td></tr>
+<tr><th scope="row">6</th><td>0.5079686</td><td>0.04189875</td><td>0.3364894</td></tr>
+<tr><th scope="row">7</th><td>0.3694655</td><td>0.1299226</td><td>0.339823</td></tr>
+<tr><th scope="row">8</th><td>0.2654447</td><td>0.03617383</td><td>0.3466103</td></tr>
+<tr><th scope="row">9</th><td>0.3572867</td><td>0.04070029</td><td>0.3430967</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/effect-size-conversion/example.R" download="effect-size-conversion-example.R" class="no-external-icon">R script</a><a href="../../examples/effect-size-conversion/observations.csv" download="effect-size-conversion-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/effect-size-conversion/comparison.csv" download="effect-size-conversion-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/effect-size-conversion/comparison.png" download="effect-size-conversion-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(6166214)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

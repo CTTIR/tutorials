@@ -1,0 +1,122 @@
+---
+title: "Why the apparent area under a fitted ROC curve can be optimistic · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two calculations of area under the curve agree and still overstate performance?"
+categories:
+  - Classification Metrics
+  - cellreportR
+  - dplyr
+---
+
+## Can two calculations of area under the curve agree and still overstate performance?
+
+The example fits a logistic model to a simulated comparison. Its fitted probabilities and observed classes are extracted in their original order. Ranking the scores from low to high and correcting the positive rank sum for the number of positive observations gives a pairwise interpretation of the area.
+
+## Set up the calculation
+
+The calculation uses cellreportR with dplyr. Start with the supplied R script in an empty working directory. Find the call to cr_auc and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 683 records. The results table has 2 rows, identified by the Method column.
+
+Evaluation involves a population, a scoring rule and a decision about which observations can be reused. A high value can be entirely consistent with an overly easy evaluation. Identify the unit that will be new at prediction time and keep all observations from that unit together. When selecting a threshold or preparing features, save a record of the data used to make each choice. A later evaluation can then distinguish model development from assessment on fresh observations.
+
+## Read the comparison
+
+The two calculations give an area near 0.976. An average rank for tied values counts a tied pair as half a success. The agreement shows that the fitted scores and their class direction are being read consistently. The same observations were used to fit and evaluate the model, so this is apparent performance.
+
+The two areas coincide at the displayed precision. Both rows describe the same fitted scores, so treating them as separate validation samples would overstate the evidence. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference divides the corrected rank sum by the number of possible positive and negative pairs. It therefore checks the ordering of the model scores. Multiplying every score by a positive constant would preserve this calculation even if the resulting numbers were unsuitable as probabilities. Calibration requires a separate assessment.
+
+## Try a change
+
+Construct a validation split that keeps every observation from an independent replicate on the same side. Refit the entire procedure on the training subset. Compare the held-out area with the original result. Consider the dependence among observations before using an interval based on independent rows.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-auc/comparison.png" alt="Area, DistanceFromHalf by Method. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, DistanceFromHalf by Method"><thead><tr><th scope="col">Method</th><th scope="col">Area</th><th scope="col">DistanceFromHalf</th></tr></thead><tbody>
+<tr><th scope="row">Rank</th><td>0.9760503</td><td>0.4760503</td></tr>
+<tr><th scope="row">Model</th><td>0.9760503</td><td>0.4760503</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-auc/example.R" download="cellreportr-cr-auc-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-auc/observations.csv" download="cellreportr-cr-auc-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-auc/comparison.csv" download="cellreportr-cr-auc-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-auc/comparison.png" download="cellreportr-cr-auc-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4074)
+e <- cellreportR::cr_example_experiment(seed=73,n_cells_per_well=20)
+v <- cellreportR::cr_logistic(e,"marker_1","CompoundA_high","Untreated")
+m <- v$model$model
+dat <- data.frame(y=m$model$resp,p=as.numeric(predict(m,type="response")))
+fit <- cellreportR::cr_auc(v)
+r <- dplyr::mutate(dat,rank=rank(p,ties.method="average"))
+m1 <- sum(r$y==1)
+m0 <- sum(r$y==0)
+check <- (sum(r$rank[r$y==1])-m1*(m1+1)/2)/(m1*m0)
+stopifnot(abs(check-fit$auc)<1e-7)
+tab <- data.frame(Method=c("Rank","Model"),Area=c(check,fit$auc),
+                  DistanceFromHalf=c(check,fit$auc)-.5)
+print(fit)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A held-out group check for spectral classifiers](../spectral-imaging/hyperspectr-hs-grouped-evaluate.qmd)
+- [A threshold sweep with a confusion matrix at every step](cellreportr-cr-confusion-matrix.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

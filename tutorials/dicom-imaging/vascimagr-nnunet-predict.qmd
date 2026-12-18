@@ -1,0 +1,128 @@
+---
+title: "Check fold agreement before thresholding a volume (simulation) · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do majority votes and averaged probabilities give the same mask?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - matrixStats
+---
+
+## Do majority votes and averaged probabilities give the same mask?
+
+Three fitted folds can provide three probabilities for each position in a volume. One aggregation method thresholds each probability before voting. Another averages the probabilities first and thresholds the mean. The example deliberately contains a row on which those operations disagree.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to vascimagR::nnunet_predict against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with matrixStats on artificial data. No external model, instrument or service is run. The downloadable input has 6 records and the result has 6 rows.
+
+A local prediction and an average over several values can lead to different conclusions. In the numerical experiment the contributing positions or model outputs are known. Compare the individual entries with their aggregate before applying any threshold. Verify which dimensions are being combined and whether the same number of entries contributes to each result.
+
+## Read the comparison
+
+For position five the probabilities are 0.6, 0.6 and 0.1. Two of three exceed the threshold of 0.5. The average is about 0.433, which gives the opposite assignment. The spread column helps identify rows where thresholding discards important information about the distance from the cutoff.
+
+Average ranges from 0.13333 to 0.8. Assigned ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+These six invented positions illustrate aggregation after fold outputs have been aligned. A command that returns only a finished label volume cannot reconstruct the individual probabilities. Check which outputs are available before planning this comparison.
+
+## Try a change
+
+Change the third value of the fifth row from 0.1 to 0.4. Compare the vote count and the thresholded mean. Then sweep the threshold from 0.3 to 0.7 and count how often the two aggregation rules disagree. Define equality consistently throughout.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-nnunet-predict/comparison.png" alt="Average, Spread, Votes, Assigned by Voxel. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Average, Spread, Votes, Assigned by Voxel"><thead><tr><th scope="col">Voxel</th><th scope="col">Average</th><th scope="col">Spread</th><th scope="col">Votes</th><th scope="col">Assigned</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.8</td><td>0</td><td>3</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0.5333333</td><td>0.4041452</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>0.5066667</td><td>0.01527525</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>0.1333333</td><td>0.05773503</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>0.4333333</td><td>0.2886751</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>0.3</td><td>0.1</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-nnunet-predict/example.R" download="vascimagr-nnunet-predict-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-nnunet-predict/observations.csv" download="vascimagr-nnunet-predict-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/vascimagr-nnunet-predict/comparison.csv" download="vascimagr-nnunet-predict-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-nnunet-predict/comparison.png" download="vascimagr-nnunet-predict-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4790)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- vascimagR::nnunet_predict
+planned <- quote(vascimagR::nnunet_predict(input_dir, output_dir, dataset, folds = folds))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Fold1 = c(.8,.9,.51,.1,.6,.3), Fold2 = c(.8,.1,.52,.2,.6,.2),
+                  Fold3 = c(.8,.6,.49,.1,.1,.4))
+z <- as.matrix(dat)
+tab <- data.frame(Voxel = 1:nrow(z), Average = matrixStats::rowMeans2(z),
+                  Spread = matrixStats::rowSds(z), Votes = rowSums(z >= .5),
+                  Assigned = as.integer(rowMeans(z) >= .5))
+stopifnot(any(tab$Assigned != (tab$Votes >= 2)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separate masked pooling from full-frame averaging (simulation)](../spectral-imaging/hypermodr-hm-extract-native.qmd)
+- [vascimagR example and implementation](https://github.com/CTTIR/vascimagR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

@@ -1,6 +1,7 @@
 ---
 title: Counting Reads with featureCounts
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Assigning reads to genes or genomic features from a BAM file
 categories:
   - Bioinformatics
@@ -56,6 +57,91 @@ library(Rsubread)
 ## Interpretation
 
 A reporting sentence: "featureCounts (Rsubread v2.16) assigned 82 % of mapped reads to GENCODE v44 gene features (`strandSpecific = 2`, `isPairedEnd = TRUE`); 8 % were ambiguous due to multi-gene overlap and 10 % were unassigned to any feature. The high assignment rate confirms the strand setting matches the dUTP library prep." Always quote the assignment rate; sub-50 % rates signal serious problems (wrong strand, annotation mismatch).
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Variation in a simulated table of feature counts">
+<h3>Variation in a simulated table of feature counts</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/counting-reads-feature-counts/comparison.png" alt="First, Second, LogRatio by Feature. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, LogRatio by Feature"><thead><tr><th scope="col">Feature</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">LogRatio</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>4.5</td><td>8.333333</td><td>0.8210299</td></tr>
+<tr><th scope="row">2</th><td>9</td><td>14.5</td><td>0.6589631</td></tr>
+<tr><th scope="row">3</th><td>14.83333</td><td>22.5</td><td>0.5849625</td></tr>
+<tr><th scope="row">4</th><td>20.16667</td><td>22.16667</td><td>0.1332665</td></tr>
+<tr><th scope="row">5</th><td>21.33333</td><td>24</td><td>0.1662493</td></tr>
+<tr><th scope="row">6</th><td>31.66667</td><td>29.16667</td><td>-0.1167236</td></tr>
+<tr><th scope="row">7</th><td>39</td><td>34.33333</td><td>-0.1813841</td></tr>
+<tr><th scope="row">8</th><td>40.5</td><td>37.5</td><td>-0.1096245</td></tr>
+<tr><th scope="row">9</th><td>45</td><td>38.16667</td><td>-0.2347761</td></tr>
+<tr><th scope="row">10</th><td>54.83333</td><td>48.66667</td><td>-0.1704683</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/counting-reads-feature-counts/example.R" download="counting-reads-feature-counts-example.R" class="no-external-icon">R script</a><a href="../../examples/counting-reads-feature-counts/observations.csv" download="counting-reads-feature-counts-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/counting-reads-feature-counts/comparison.csv" download="counting-reads-feature-counts-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/counting-reads-feature-counts/comparison.png" download="counting-reads-feature-counts-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(14697271)
+# Anonymous features with known group differences
+dat <- data.frame(feature = rep(1:10, each = 12), group = rep(0:1, 60))
+rate <- rep(seq(5, 50, 5), each = 12)
+change <- ifelse(dat$feature <= 3, 1.6, 1)
+dat$count <- rpois(nrow(dat), rate * change^dat$group)
+m <- with(dat, tapply(count, list(feature, group), mean))
+tab <- data.frame(Feature = 1:10, First = m[,1], Second = m[,2],
+                  LogRatio = log2((m[,2] + .5)/(m[,1] + .5)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

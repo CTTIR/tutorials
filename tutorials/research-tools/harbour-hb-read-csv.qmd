@@ -1,0 +1,122 @@
+---
+title: "Test a CSV round trip with missing numerical entries · harbouR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What survives a round trip through a delimited table?"
+categories:
+  - Research Tools in R
+  - harbouR
+  - dplyr
+---
+
+## What survives a round trip through a delimited table?
+
+A small numerical dataset contains twenty rows, four groups and four missing measurements. Write the values to a temporary CSV, import them into a named table and read that table back. Summarise the restored values by group. The test focuses on whether unavailable readings still contribute to row counts without entering the mean.
+
+## Set up the calculation
+
+The calculation uses harbouR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hb_read_csv and inspect the object passed to it before running the remaining lines. The input file contains 20 records. The results table has 4 rows, identified by the Group column.
+
+Count the records independently of the messages returned by an import or validation routine. A single issue can affect many records. A single record can also make several dependent checks impossible. Keep the original table unchanged, create each altered case in memory and compare it with the initial result. The examples supply either the relevant extract or the full table and the script reconstructs the remaining objects.
+
+## Read the comparison
+
+Every group retains five rows. Only three observations contribute to the first mean, which is approximately 0.833. The last group contributes five observations and has a mean of 4.5. If empty fields had been converted to zeros, the first mean would have changed while the row count stayed fixed.
+
+Rows remains at 5. Average ranges from 0.83333 to 4.5. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Add the available counts and compare with the number of nonmissing values in the original data. For a stronger check join the two tables by a stable row identifier and compare missing positions as well as numeric values. A total alone cannot reveal an exchanged pair of values.
+
+## Try a change
+
+Create a group in which every measurement is unavailable. Decide how to display an undefined mean and how to keep the empty group visible in a report. Then add an identifier with leading zeroes and check its class after import. A numerical conversion may remove meaningful formatting.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/harbour-hb-read-csv/comparison.png" alt="Rows, Available, Average by Group. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rows, Available, Average by Group"><thead><tr><th scope="col">Group</th><th scope="col">Rows</th><th scope="col">Available</th><th scope="col">Average</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>5</td><td>3</td><td>0.8333333</td></tr>
+<tr><th scope="row">B</th><td>5</td><td>4</td><td>2.125</td></tr>
+<tr><th scope="row">C</th><td>5</td><td>4</td><td>3.1875</td></tr>
+<tr><th scope="row">D</th><td>5</td><td>5</td><td>4.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/harbour-hb-read-csv/example.R" download="harbour-hb-read-csv-example.R" class="no-external-icon">R script</a><a href="../../examples/harbour-hb-read-csv/observations.csv" download="harbour-hb-read-csv-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/harbour-hb-read-csv/comparison.csv" download="harbour-hb-read-csv-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/harbour-hb-read-csv/comparison.png" download="harbour-hb-read-csv-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4213)
+dat <- data.frame(Group = rep(LETTERS[1:4], each = 5), Reading = seq_len(20) / 4)
+dat$Reading[c(2, 3, 6, 14)] <- NA_real_
+csv <- tempfile(fileext = ".csv")
+utils::write.csv(dat, csv, row.names = FALSE)
+obj <- harbouR::hb_read_csv(c(Measurements = csv))
+restored <- harbouR::hb_read_table(obj, "Measurements")
+tab <- dplyr::summarise(dplyr::group_by(restored, Group),
+                        Rows = dplyr::n(), Available = sum(!is.na(Reading)),
+                        Average = mean(Reading, na.rm = TRUE))
+stopifnot(sum(tab$Available) == sum(!is.na(dat$Reading)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure the effect of missing coordinates on validation](../spatial-imaging/cellspecr-cs-validate.qmd)
+- [Find broken identifiers inside a table collection](harbour-hb-validate-dtable.qmd)
+- [Find incomplete links between two tables](molpathr-mp-validate-db.qmd)
+- [harbouR example and implementation](https://github.com/CTTIR/harbouR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,126 @@
+---
+title: "Keep a consistent fill order across yearly counts · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can yearly totals and category contributions be checked together?"
+categories:
+  - Data Visualisation
+  - scimapR
+  - ggplot2
+---
+
+## How can yearly totals and category contributions be checked together?
+
+A stacked bar assigns a separate segment to each category. The outer height is easy to compare, but segments away from the baseline can be difficult to read. A small cross-tabulation supplies exact values alongside the figure. Here the years and three publication types are entirely simulated.
+
+## Set up the calculation
+
+The calculation uses scimapR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to sm_scale_fill and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 180 records. The results table has 7 rows, identified by the Year column.
+
+Separate the type of quantity being represented from the choice of palette. A numerical deviation needs a scale with a meaningful centre. Unordered groups need a stable dictionary that can be reused on another subset. The worked chart is saved as detail.png in the same directory as the comparison figure. Inspect the chart beside the table before deciding which differences should be emphasised.
+
+## Read the comparison
+
+![](../../examples/scimapr-sm-scale-fill/detail.png){fig-alt="The first two bars are almost the same height, with totals of 29 and 30." width="100%"}
+
+The first two bars are almost the same height, with totals of 29 and 30. Their internal composition differs. The middle category rises from nine to sixteen while the last falls from thirteen to six. Similar totals can therefore conceal a substantial exchange between categories. Use the legend to match the ordering of the segments to the table.
+
+A ranges from 6 to 14. Total ranges from 21 to 30. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Extract segment counts from the trained bar layer, group them by horizontal position and compare their sums with the margins of the cross-tabulation. Counting source rows independently guards against accidental aggregation before plotting. The comparison assumes one record per simulated publication.
+
+## Try a change
+
+Switch the bars to proportions and keep the count table alongside them. Then remove one category in a single year and retain a consistent factor order. Compare how easily a reader can track a category that appears only in some years. A small multiple for each type can make the trend clearer.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-scale-fill/comparison.png" alt="A, B, C, Total by Year. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="A, B, C, Total by Year"><thead><tr><th scope="col">Year</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">Total</th></tr></thead><tbody>
+<tr><th scope="row">2019</th><td>7</td><td>9</td><td>13</td><td>29</td></tr>
+<tr><th scope="row">2020</th><td>8</td><td>16</td><td>6</td><td>30</td></tr>
+<tr><th scope="row">2021</th><td>6</td><td>12</td><td>3</td><td>21</td></tr>
+<tr><th scope="row">2022</th><td>12</td><td>6</td><td>5</td><td>23</td></tr>
+<tr><th scope="row">2023</th><td>9</td><td>7</td><td>6</td><td>22</td></tr>
+<tr><th scope="row">2024</th><td>10</td><td>11</td><td>7</td><td>28</td></tr>
+<tr><th scope="row">2025</th><td>14</td><td>4</td><td>9</td><td>27</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-scale-fill/example.R" download="scimapr-sm-scale-fill-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-scale-fill/observations.csv" download="scimapr-sm-scale-fill-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-scale-fill/comparison.csv" download="scimapr-sm-scale-fill-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-scale-fill/comparison.png" download="scimapr-sm-scale-fill-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4660)
+dat <- data.frame(Year = sample(2019:2025, 180, TRUE), Type = sample(LETTERS[1:3], 180, TRUE))
+g <- ggplot2::ggplot(dat, ggplot2::aes(factor(Year), fill = Type)) +
+  ggplot2::geom_bar(width = .74) + scimapR::sm_scale_fill(option = "mako") +
+  ggplot2::labs(x = "Year") + ggplot2::theme_minimal(base_size = 15)
+s <- table(dat$Year, dat$Type)
+tab <- data.frame(Year = as.integer(rownames(s)), as.data.frame.matrix(s), Total = rowSums(s))
+drawn <- ggplot2::ggplot_build(g)$data[[1]]
+stopifnot(all(as.numeric(tapply(drawn$count, drawn$x, sum)) == tab$Total))
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Choose a meaningful centre for a diverging colour scale](cellreportr-cr-scale-diverging.qmd)
+- [Keep named fills consistent when a group disappears](cellreportr-cr-scale-fill.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

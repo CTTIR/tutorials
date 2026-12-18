@@ -1,0 +1,125 @@
+---
+title: "Separate synthetic colour components with a known basis · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we verify a colour decomposition with a known answer?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - matrixStats
+---
+
+## How can we verify a colour decomposition with a known answer?
+
+Create a synthetic RGB image in which the red channel contains a gradient and the other two channels are constant. Supply an identity matrix as the colour basis. In that special case the optical density transform can be inspected one channel at a time without uncertainty about the directions of the basis vectors.
+
+## Set up the calculation
+
+The calculation uses segmantR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to sg_stain_deconvolve and inspect the object passed to it before running the remaining lines. The input file contains 100 records. The results table has 10 rows, identified by the Shade column.
+
+A channel can represent a colour component or an individual measurement position. In either case, check the mapping between a column and the quantity it represents before calculating a summary. A synthetic gradient is useful for detecting a reversed axis. A known layout is useful for finding positions that are stored in the grid but absent from the instrument.
+
+## Read the comparison
+
+A red value of 0.1 gives a first component near 2.303. The constant green and blue values yield components near 0.693 and 0.223 throughout the image. These are the negative natural logarithms of the respective intensities. The component names in a default application have no physical significance for this artificial basis.
+
+First ranges from 0.10536 to 2.3026. Third remains at 0.22314. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The script checks that the first component decreases strictly and both other components remain constant. Compare each value with a direct negative logarithm to test the numerical scale as well. Avoid a zero intensity in this check because the ideal logarithm is undefined there.
+
+## Try a change
+
+Substitute a permutation matrix that exchanges the first two axes. Predict which output column should now vary and repeat the row-mean calculation. Then introduce a small amount of mixing and examine how the condition number of the basis affects the stability of the recovered components.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-stain-deconvolve/comparison.png" alt="First, Second, Third by Shade. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Third by Shade"><thead><tr><th scope="col">Shade</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Third</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>2.302585</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.188888888888889</th><td>1.666596</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.277777777777778</th><td>1.280934</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.366666666666667</th><td>1.003302</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.455555555555556</th><td>0.7862376</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.544444444444445</th><td>0.6079894</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.633333333333333</th><td>0.4567584</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.722222222222222</th><td>0.3254224</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.811111111111111</th><td>0.2093502</td><td>0.6931472</td><td>0.2231436</td></tr>
+<tr><th scope="row">0.9</th><td>0.1053605</td><td>0.6931472</td><td>0.2231436</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-stain-deconvolve/example.R" download="segmantr-sg-stain-deconvolve-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-stain-deconvolve/observations.csv" download="segmantr-sg-stain-deconvolve-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-stain-deconvolve/comparison.csv" download="segmantr-sg-stain-deconvolve-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-stain-deconvolve/comparison.png" download="segmantr-sg-stain-deconvolve-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4715)
+dat <- expand.grid(Shade = seq(.1, .9, length.out = 10), Column = 1:10)
+rgb <- array(c(dat$Shade, rep(.5, 100), rep(.8, 100)), dim = c(10, 10, 3))
+img <- segmantR::new_sg_image(rgb, channels = c("R", "G", "B"))
+parts <- segmantR::sg_stain_deconvolve(img, stains = diag(3))
+average <- function(x) matrixStats::rowMeans2(matrix(x$pixels, nrow = 10))
+tab <- data.frame(Shade = unique(dat$Shade), First = average(parts[[1]]),
+                  Second = average(parts[[2]]), Third = average(parts[[3]]))
+stopifnot(all(diff(tab$First) < 0), sd(tab$Second) < 1e-8, sd(tab$Third) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Map logical grid selections to active sensors](pressr-pr-mask.qmd)
+- [Compare contact summaries across pressure thresholds](pressr-pr-summary.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

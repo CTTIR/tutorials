@@ -1,0 +1,127 @@
+---
+title: "Measure retention after spectral transfer · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many predictions remain useful after a transfer rule can abstain?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - purrr
+---
+
+## How many predictions remain useful after a transfer rule can abstain?
+
+Reserve three sets of units for fitting, calibration and evaluation. A predictive set can contain one label, several labels or no labels. Only the first case gives an unambiguous single decision. Compare retention and set inclusion on the same sixteen held-out observations to see how these summaries interact.
+
+## Set up the calculation
+
+The calculation uses hypermodR with purrr. Start with the supplied R script in an empty working directory. Find the call to hm_transfer_fit and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 96 records. The results table has 5 rows, identified by the Alpha column.
+
+A change in instrument response can alter a prediction even when the underlying spectrum has stayed the same. Separate the physical mapping of wavelengths from the statistical decision that follows it. A response curve describes how signals are combined into a band. A transfer evaluation asks how a fitted decision behaves on groups left out of both fitting and calibration.
+
+## Read the comparison
+
+At alpha 0.15 every set contains two labels. Inclusion is perfect and the rule retains no single decisions. At 0.20 fourteen decisions are retained and two cases remain ambiguous. At 0.40 the retained count stays at fourteen, while inclusion falls to 0.875. The other two sets are now empty. Coverage alone would miss this change.
+
+Kept ranges from 0 to 14. Inclusion ranges from 0.875 to 1. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check every subject identifier against the role column. Seeing the same subject during fitting and evaluation would make transfer look easier. The script also counts non-abstaining decisions directly and compares that count with the package report. The downloadable roster records the split and the script reconstructs the spectra.
+
+## Try a change
+
+Prespecify a cost for returning an empty set and a separate cost for multiple labels. Apply those costs to the calibration sample to select a policy. Reserve a fresh group of units if you use the displayed evaluation results to choose among policies. Reusing the same units would bias the comparison.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-transfer-fit/comparison.png" alt="Kept, Ambiguous, AverageSize, Inclusion by Alpha. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Kept, Ambiguous, AverageSize, Inclusion by Alpha"><thead><tr><th scope="col">Alpha</th><th scope="col">Kept</th><th scope="col">Ambiguous</th><th scope="col">AverageSize</th><th scope="col">Inclusion</th></tr></thead><tbody>
+<tr><th scope="row">0.15</th><td>0</td><td>16</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">0.2</th><td>14</td><td>2</td><td>1.125</td><td>1</td></tr>
+<tr><th scope="row">0.25</th><td>14</td><td>2</td><td>1.125</td><td>1</td></tr>
+<tr><th scope="row">0.3</th><td>14</td><td>2</td><td>1.125</td><td>1</td></tr>
+<tr><th scope="row">0.4</th><td>14</td><td>0</td><td>0.875</td><td>0.875</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-transfer-fit/example.R" download="hypermodr-hm-transfer-fit-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-transfer-fit/observations.csv" download="hypermodr-hm-transfer-fit-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-transfer-fit/comparison.csv" download="hypermodr-hm-transfer-fit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-transfer-fit/comparison.png" download="hypermodr-hm-transfer-fit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4296)
+d <- hypermodR::hm_example()
+ids <- d@observations$observation_id
+source_set <- hypermodR::hm_spectra(d, list(observation_id = ids[1:80]))
+external <- hypermodR::hm_spectra(d, list(observation_id = ids[81:96]))
+task <- hypermodR::hm_task("class", "classification", "spectrum", "subject_id")
+dat <- data.frame(Role = rep(c("fit", "calibrate", "evaluate"), c(48, 32, 16)),
+                  d@observations[1:96, c("observation_id", "subject_id", "class")])
+stopifnot(all(tapply(dat$Role, dat$subject_id, function(x) length(unique(x))) == 1))
+tab <- purrr::map_dfr(c(.15, .20, .25, .30, .40), function(a) {
+  fit <- hypermodR::hm_transfer_fit(source_set, task, ids[49:80], alpha = a)
+  y <- hypermodR::hm_predict(fit, external)
+  z <- hypermodR::hm_transfer_report(y, external$observations)$overall
+  stopifnot(sum(!y$abstain) == z$retained)
+  data.frame(Alpha = a, Kept = z$retained, Ambiguous = z$multiple,
+             AverageSize = z$mean_size, Inclusion = z$set_inclusion)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Integrate an instrument response across a spectrum](hyperspectr-hs-forward-response.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

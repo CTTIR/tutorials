@@ -1,0 +1,124 @@
+---
+title: "Separate team size from work per contributor · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why do two averages of the same authorship table differ?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## Why do two averages of the same authorship table differ?
+
+Each authorship is a connection between one work and one contributor. Dividing the number of connections by the number of represented contributors gives mean work per contributor. Dividing by the number of represented works gives mean team size. The denominators can grow at very different rates as records are added.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_summary_authors and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 397 records. The results table has 4 rows, identified by the Works column.
+
+The membership table offers two useful views of a team. Counting its rows by contributor describes participation. Projecting it onto pairs of contributors describes joint work. Record the counting convention whenever a project has several contributors. Under full counting, a contribution counts once for each participant, so totals across participants can exceed the number of unique works.
+
+## Read the comparison
+
+The first twenty works include 28 contributors. Each appears on 2.29 works on average, while the mean team size is 3.2. At one hundred works the contributor pool has increased to 36. Repeated participation now has a much stronger effect on the first average.
+
+Contributors ranges from 28 to 36. Team ranges from 3.2 to 3.97. Select a row in the chart to read the values together. Compare the two values for the same row before comparing different rows. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The package rounds the reported average to two decimals. The direct calculation groups by contributor and rounds at the end. Confirm that work and contributor pairs are unique before counting them. Repeated rows for different affiliations should contribute only one connection to this particular measure.
+
+## Try a change
+
+Shuffle the order of the works before taking prefixes and repeat the exercise. Treat the prefix as a sampling experiment. A smaller contributor count in one prefix need not indicate a time trend because the original rows have no required chronological ordering.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-summary-authors/comparison.png" alt="Contributors, Workload, Team by Works. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Contributors, Workload, Team by Works"><thead><tr><th scope="col">Works</th><th scope="col">Contributors</th><th scope="col">Workload</th><th scope="col">Team</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>28</td><td>2.29</td><td>3.2</td></tr>
+<tr><th scope="row">45</th><td>35</td><td>4.6</td><td>3.58</td></tr>
+<tr><th scope="row">70</th><td>36</td><td>7.69</td><td>3.96</td></tr>
+<tr><th scope="row">100</th><td>36</td><td>11.03</td><td>3.97</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-summary-authors/example.R" download="scimapr-sm-summary-authors-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-summary-authors/observations.csv" download="scimapr-sm-summary-authors-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-summary-authors/comparison.csv" download="scimapr-sm-summary-authors-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-summary-authors/comparison.png" download="scimapr-sm-summary-authors-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4663)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$authorships[c("author_id", "work_id")]
+tab <- do.call(rbind, lapply(c(20, 45, 70, 100), function(n) {
+  part <- s
+  part$works <- head(s$works, n)
+  part$authorships <- dplyr::semi_join(s$authorships, part$works, by = "work_id")
+  part$authors <- dplyr::semi_join(s$authors, part$authorships, by = "author_id")
+  z <- scimapR::sm_summary_authors(part)
+  counted <- dplyr::count(part$authorships, author_id)
+  stopifnot(abs(z$mean_works_per_author - round(mean(counted$n), 2)) < 1e-8)
+  data.frame(Works = n, Contributors = z$n_authors, Workload = z$mean_works_per_author,
+             Team = z$mean_authors_per_work)
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure repeated collaboration in teams](scimapr-sm-network-collab.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

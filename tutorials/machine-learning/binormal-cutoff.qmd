@@ -1,0 +1,130 @@
+---
+title: "Binormal theory model for cutoff scenarios"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Two normally distributed scores can have the same area under the ROC curve while yielding different results at a particular cutoff."
+categories:
+  - Machine Learning
+  - infercalcR
+  - classification
+  - roc-analysis
+---
+
+## The question
+
+Two normally distributed scores can have the same area under the ROC curve while yielding different results at a particular cutoff. Fix the negative distribution as the reference scale. The positive spread and the target area then determine its location under the binormal model. Tail probabilities on each side translate into expected counts.
+
+## Design and assumptions
+
+Separate the information used to fit a rule from the information used to judge it. Predictions for several records from the same item can share errors. If items recur, use the item as the unit for splitting or resampling and report the number of distinct items at evaluation.
+
+The example passes auc, sigma, cutoff, prevalence, n total to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies cell and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Multiply the conditional probabilities by the proposed class fractions and the nominal population size. Fractional counts are legitimate expectations. Compare the scenario with an empirical curve from held-out scores, especially in the tails where the normal assumption may have the greatest influence.
+
+For an independent check, consult `stats::pnorm`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives an estimate of 63.489.  Vary the class fraction while keeping the score distributions unchanged. The number of false positives will fall as negatives become rarer, even though the conditional false-positive probability stays fixed. This is a useful check on the difference between precision and sensitivity.
+
+Count ranges from 36.511 for FN to 757.21 for TN. Share ranges from 0.036511 for FN to 0.75721 for TN.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/binormal-cutoff/comparison.png" alt="Count, Share by Cell. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by Cell"><thead><tr><th scope="col">Cell</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">TP</th><td>63.48912</td><td>0.06348912</td></tr>
+<tr><th scope="row">FN</th><td>36.51088</td><td>0.03651088</td></tr>
+<tr><th scope="row">FP</th><td>142.7897</td><td>0.1427897</td></tr>
+<tr><th scope="row">TN</th><td>757.2103</td><td>0.7572103</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/binormal-cutoff/example.R" download="binormal-cutoff-example.R" class="no-external-icon">R script</a><a href="../../examples/binormal-cutoff/observations.csv" download="binormal-cutoff-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/binormal-cutoff/comparison.csv" download="binormal-cutoff-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/binormal-cutoff/comparison.png" download="binormal-cutoff-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "classifier_binormal_theory"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(auc = 0.8, sigma = 1.5, cutoff = 1, prevalence = 0.1, n_total = 1000)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- as.data.frame(inputs)
+cells <- c("tp", "fn", "fp", "tn")
+values <- result$estimate[match(cells, result$estimand)]
+tab <- data.frame(Cell = toupper(cells), Count = values, Share = values / sum(values))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+p0 <- pnorm(inputs$cutoff, lower.tail = FALSE)
+print(tibble::tibble(negative_tail = p0, expected_extra =
+  inputs$n_total * (1 - inputs$prevalence) * p0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [ROC Analysis](../clinical-biostatistics/roc-analysis.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

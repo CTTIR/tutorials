@@ -1,0 +1,136 @@
+---
+title: "Standardised survival curves from a Cox model"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can two survival curves describe the same mix of baseline characteristics?"
+categories:
+  - Survival Analysis
+  - survival
+  - ggplot2
+---
+
+## How can two survival curves describe the same mix of baseline characteristics?
+
+The example generates a continuous predictor that affects both group membership and event timing. A comparison of the two raw groups would therefore mix the fitted group association with differences in their predictor distributions. Choose the entire simulated sample as the population over which to average predictions.
+
+## Building the comparison
+
+Fit a Cox model using group and the baseline measurement. The estimated baseline cumulative hazard is requested without centring. This matters because the linear predictors below are built from the uncentred columns. Mixing a centred baseline with an uncentred predictor would silently shift the resulting survival probabilities.
+
+At each time find the last available step of the cumulative hazard. Before the first event the value is zero. Multiply by each row's relative hazard and exponentiate the negative result to obtain a survival probability. Run this calculation twice with every row assigned first to group zero and then to group one. Average probabilities across rows separately for each time.
+
+## Reading the results
+
+At time eighteen the two averages are approximately 0.302 and 0.484. A single group-one prediction at the mean covariate is closer to 0.502. The survival function is nonlinear, so a curve for an average profile need not represent the average curve. The absolute difference at a chosen time also carries different information from a hazard ratio.
+
+At the origin every curve must start at one in this simulation. The step function must never increase. These simple checks can uncover an incorrect hazard sign or an off-by-one error in locating event times.
+
+## A further experiment
+
+Change the target population to the rows actually observed in group one and recompute both curves using that same subset. Compare the resulting absolute difference with the original. Check proportional hazards, the support of the predictor in both groups and the interpretation of censoring. For uncertainty, resample complete independent units and repeat the fitting and averaging steps together.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Standardised survival curves from a Cox model">
+<h3>Standardised survival curves from a Cox model</h3>
+<img class="example-static" loading="lazy" src="../../examples/standardized-survival/comparison.png" alt="Zero, One, Profile by Time. Values are listed in the following table.">
+<details><summary>Results table · 19 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Zero, One, Profile by Time"><thead><tr><th scope="col">Time</th><th scope="col">Zero</th><th scope="col">One</th><th scope="col">Profile</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>0.9253672</td><td>0.9582829</td><td>0.9659349</td></tr>
+<tr><th scope="row">2</th><td>0.8596798</td><td>0.9196958</td><td>0.9335389</td></tr>
+<tr><th scope="row">3</th><td>0.786442</td><td>0.8743983</td><td>0.8943831</td></tr>
+<tr><th scope="row">4</th><td>0.7254342</td><td>0.8346452</td><td>0.8589842</td></tr>
+<tr><th scope="row">5</th><td>0.6845222</td><td>0.8068594</td><td>0.83365</td></tr>
+<tr><th scope="row">6</th><td>0.6467125</td><td>0.7803104</td><td>0.8089776</td></tr>
+<tr><th scope="row">7</th><td>0.6008608</td><td>0.7469054</td><td>0.7772739</td></tr>
+<tr><th scope="row">8</th><td>0.5727257</td><td>0.7257035</td><td>0.7567634</td></tr>
+<tr><th scope="row">9</th><td>0.5395117</td><td>0.6999332</td><td>0.7314207</td></tr>
+<tr><th scope="row">10</th><td>0.5121677</td><td>0.6780758</td><td>0.7095666</td></tr>
+<tr><th scope="row">11</th><td>0.487596</td><td>0.6579079</td><td>0.6891057</td></tr>
+<tr><th scope="row">12</th><td>0.4686198</td><td>0.6419719</td><td>0.6727358</td></tr>
+<tr><th scope="row">13</th><td>0.4262961</td><td>0.6052124</td><td>0.6342881</td></tr>
+<tr><th scope="row">14</th><td>0.4108733</td><td>0.5913706</td><td>0.6195606</td></tr>
+<tr><th scope="row">15</th><td>0.3806836</td><td>0.563526</td><td>0.5895198</td></tr>
+<tr><th scope="row">16</th><td>0.3610382</td><td>0.5448383</td><td>0.5690475</td></tr>
+<tr><th scope="row">17</th><td>0.3249604</td><td>0.5092406</td><td>0.5293658</td></tr>
+<tr><th scope="row">18</th><td>0.3012266</td><td>0.4848339</td><td>0.5016478</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/standardized-survival/example.R" download="standardized-survival-example.R" class="no-external-icon">R script</a><a href="../../examples/standardized-survival/observations.csv" download="standardized-survival-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/standardized-survival/comparison.csv" download="standardized-survival-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/standardized-survival/comparison.png" download="standardized-survival-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(838)
+dat <- data.frame(x=rnorm(400))
+dat$group <- rbinom(400,1,plogis(dat$x))
+dat$time <- rexp(400,.06*exp(.8*dat$x-.5*dat$group))
+dat$status <- as.integer(dat$time<=18)
+dat$time <- pmin(dat$time,18)
+fit <- survival::coxph(survival::Surv(time,status)~group+x,dat)
+h <- survival::basehaz(fit,centered=FALSE)
+t <- seq(0,18,1)
+H <- c(0,h$hazard)[1+findInterval(t,h$time)]
+at <- function(g,x) rowMeans(exp(-outer(H,exp(coef(fit)[1]*g+coef(fit)[2]*x))))
+tab <- data.frame(Time=t,Zero=at(0,dat$x),One=at(1,dat$x),
+                  Profile=at(1,mean(dat$x)))
+print(ggplot2::ggplot(tab,ggplot2::aes(Time,One))+
+ ggplot2::geom_step()+ggplot2::geom_step(ggplot2::aes(y=Zero),linetype=2))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Cox Proportional Hazards Regression](cox-proportional-hazards.qmd)
+- [Follow-up time with reverse Kaplan–Meier](reverse-kaplan-meier.qmd)
+- [survival package documentation](https://cran.r-project.org/package=survival)
+- [ggplot2 package documentation](https://cran.r-project.org/package=ggplot2)

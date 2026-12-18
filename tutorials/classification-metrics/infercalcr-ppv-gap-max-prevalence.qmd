@@ -1,0 +1,129 @@
+---
+title: "Finding the event rate with the largest predictive-value gain"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "At which prevalence does a positive decision add the most information on the probability scale?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+At which prevalence does a positive decision add the most information on the probability scale?
+
+Hold sensitivity at 0.8. For each false positive rate, compare the probability of an event among positive decisions with the event fraction before selection. Their difference approaches zero at both ends of the prevalence scale for the strictly positive error rates used here.
+
+## Setting up the calculation
+
+The infercalcR function `ppv_gap_max_prevalence()` supplies the starting point. The analytical function returns the location of the largest gap. An independent optimisation in R searches the interval from zero to one and returns both the location and the attained gap. The prevalence column is a horizontal coordinate. The Gap column measures an improvement in probability at that coordinate.
+
+A practical assessment varies the two conditional rates as well as the assumed event fraction. Begin by changing just the false positive rate and saving the original result. At low prevalence the non-event population is large, so even a small increase in its selection rate can materially alter the composition of the selected group. When the rates have been estimated from data, account for their uncertainty separately from this scenario analysis.
+
+## What the table shows
+
+There are 14 settings in the comparison. At FPR 0.2 the calculation gives Prevalence 0.33333, Check 0.33333, Gap 0.33333. Across the full grid the largest absolute difference between Prevalence and Check is 6.2114e-09. The comparison uses the unrounded numbers in the script.
+
+As the false positive rate grows, the maximum gain shrinks and its location moves. A large theoretical maximum does not imply that the population of interest has that prevalence. Insert a prespecified event fraction into the predictive-value formula as a separate step. Variation in sensitivity across populations would require updating the model itself.
+
+## A check to try
+
+If sensitivity and the false positive rate were identical, selection would leave the event probability unchanged. Every interior prevalence would then have the same gap of zero. The optimiser could return an arbitrary position on this flat surface. Check for this degeneracy before reporting a uniquely optimal event rate.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore ppv_gap_max_prevalence with infercalcR">
+<h3>Explore ppv_gap_max_prevalence with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-ppv-gap-max-prevalence/comparison.png" alt="Prevalence, Check, Gap by FPR. Values are listed in the following table.">
+<details><summary>Results table · 14 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Prevalence, Check, Gap by FPR"><thead><tr><th scope="col">FPR</th><th scope="col">Prevalence</th><th scope="col">Check</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">0.025</th><td>0.1502211</td><td>0.1502211</td><td>0.6995578</td></tr>
+<tr><th scope="row">0.05</th><td>0.2</td><td>0.2</td><td>0.6</td></tr>
+<tr><th scope="row">0.075</th><td>0.2344124</td><td>0.2344124</td><td>0.5311752</td></tr>
+<tr><th scope="row">0.1</th><td>0.2612039</td><td>0.2612039</td><td>0.4775923</td></tr>
+<tr><th scope="row">0.125</th><td>0.2833004</td><td>0.2833004</td><td>0.4333992</td></tr>
+<tr><th scope="row">0.15</th><td>0.3021695</td><td>0.3021695</td><td>0.395661</td></tr>
+<tr><th scope="row">0.175</th><td>0.3186652</td><td>0.3186652</td><td>0.3626696</td></tr>
+<tr><th scope="row">0.2</th><td>0.3333333</td><td>0.3333333</td><td>0.3333333</td></tr>
+<tr><th scope="row">0.225</th><td>0.3465462</td><td>0.3465462</td><td>0.3069076</td></tr>
+<tr><th scope="row">0.25</th><td>0.3585702</td><td>0.3585702</td><td>0.2828597</td></tr>
+<tr><th scope="row">0.275</th><td>0.369603</td><td>0.369603</td><td>0.260794</td></tr>
+<tr><th scope="row">0.3</th><td>0.3797959</td><td>0.3797959</td><td>0.2404082</td></tr>
+<tr><th scope="row">0.325</th><td>0.3892673</td><td>0.3892673</td><td>0.2214655</td></tr>
+<tr><th scope="row">0.35</th><td>0.3981117</td><td>0.3981117</td><td>0.2037766</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-ppv-gap-max-prevalence/example.R" download="infercalcr-ppv-gap-max-prevalence-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-ppv-gap-max-prevalence/observations.csv" download="infercalcr-ppv-gap-max-prevalence-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-ppv-gap-max-prevalence/comparison.csv" download="infercalcr-ppv-gap-max-prevalence-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-ppv-gap-max-prevalence/comparison.png" download="infercalcr-ppv-gap-max-prevalence-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(fpr = seq(.025,.35,.025))
+tab <- purrr::map_dfr(dat$fpr, function(f) {
+  z <- ppv_gap_max_prevalence(.8,f)
+  gap <- function(p) .8*p/(.8*p+f*(1-p)) - p
+  opt <- optimize(gap, interval = c(0,1), maximum = TRUE, tol = 1e-9)
+  data.frame(FPR=f, Prevalence=z$value, Check=opt$maximum, Gap=opt$objective)
+})
+stopifnot(max(abs(tab$Prevalence - tab$Check)) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inverting a positive predictive value requirement](infercalcr-prevalence-for-ppv-target.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

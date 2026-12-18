@@ -1,0 +1,123 @@
+---
+title: "Keep pending image reviews visible in a quality summary · tbimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many images are waiting for review rather than failing a check?"
+categories:
+  - DICOM Imaging
+  - tbimagR
+  - dplyr
+---
+
+## How many images are waiting for review rather than failing a check?
+
+Start with twelve planned items and add decisions three at a time. Two grades count as accepted under the example rule. Every item without a matching decision remains in the denominator of the registry. A current list of items outside the retained set therefore includes both reviewed exclusions and unfinished work.
+
+## Set up the calculation
+
+The calculation uses tbimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to apply_qc and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 4 rows, identified by the Reviewed column.
+
+Follow the records from the original list through each step of the decision. A measurement can be present or missing, a reviewed item can receive an unfavourable rating and an item can still await review. Keep those states in separate fields. A report that collapses them all into one negative category can change when additional reviews arrive even if every observed measurement stays fixed.
+
+## Read the comparison
+
+With three decisions recorded, two items pass and one is rejected. Ten are outside the current analysis, but nine of those still await a decision. Once all twelve decisions are present the pending count falls to zero. The same outside count can describe very different stages of a review.
+
+Kept ranges from 2 to 6. AllOutside ranges from 6 to 10. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Subtract pending items from the package's excluded count to obtain confirmed rejections. Then add retained, rejected and pending counts and compare with the original registry size. Confirm that there is at most one applicable decision for each combination of item and session.
+
+## Try a change
+
+Redefine acceptance to keep only the highest grade. Compare the retained, rejected and pending counts at the same four stages. The decision rule should affect only the reviewed records. If the pending count changes, inspect the join keys and the selected review type.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/tbimagr-apply-qc/comparison.png" alt="Kept, Pending, Rejected, AllOutside by Reviewed. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Kept, Pending, Rejected, AllOutside by Reviewed"><thead><tr><th scope="col">Reviewed</th><th scope="col">Kept</th><th scope="col">Pending</th><th scope="col">Rejected</th><th scope="col">AllOutside</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>2</td><td>9</td><td>1</td><td>10</td></tr>
+<tr><th scope="row">6</th><td>4</td><td>6</td><td>2</td><td>8</td></tr>
+<tr><th scope="row">9</th><td>5</td><td>3</td><td>4</td><td>7</td></tr>
+<tr><th scope="row">12</th><td>6</td><td>0</td><td>6</td><td>6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/tbimagr-apply-qc/example.R" download="tbimagr-apply-qc-example.R" class="no-external-icon">R script</a><a href="../../examples/tbimagr-apply-qc/observations.csv" download="tbimagr-apply-qc-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/tbimagr-apply-qc/comparison.csv" download="tbimagr-apply-qc-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/tbimagr-apply-qc/comparison.png" download="tbimagr-apply-qc-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4751)
+reg <- data.frame(pat_id = sprintf("U%02d", 1:12), session = "s1")
+dat <- transform(reg, seg_type = "shape",
+                 quality = rep(c("good", "acceptable", "poor", "failed"), 3))
+tab <- do.call(rbind, lapply(c(3, 6, 9, 12), function(n) {
+  q <- head(dat, n)
+  s <- tbimagR::apply_qc(reg, q, "shape")$summary
+  direct <- dplyr::filter(q, quality %in% c("good", "acceptable"))
+  stopifnot(nrow(direct) == s$included, s$pending == nrow(reg) - n)
+  data.frame(Reviewed = n, Kept = s$included, Pending = s$pending,
+             Rejected = s$excluded - s$pending, AllOutside = s$excluded)
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Preserve ordinal categories when counting image artefacts](tbimagr-classify-artifact.qmd)
+- [Keep unknown measurements distinct from negative calls](../spatial-imaging/gatekeepr-gk-fixed-state-diagnostics.qmd)
+- [Explore minimum support and missingness together](../spatial-imaging/gatekeepr-gk-min-support.qmd)
+- [tbimagR example and implementation](https://github.com/CTTIR/tbimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

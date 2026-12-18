@@ -1,0 +1,133 @@
+---
+title: "Intersect two labelled grids while retaining source values · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does shifting one mask change the retained region?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## How does shifting one mask change the retained region?
+
+Draw two squares with sides of eight grid units. One represents a labelled signal and the other specifies the window in which the signal is eligible for measurement. Shift the window horizontally in single-cell steps. Keep the original label wherever both masks contain a selected pixel and assign background elsewhere.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_roi_mask_derive and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 9 rows, identified by the Offset column.
+
+Keep the original polygon and its coordinate frame separate from any clipped or rasterised copy. The order of geometric operations matters near an edge. A useful small test is a pair of rectangles with known overlap, where every change in area can be checked with multiplication. Record whether a reported result uses continuous coordinates or a count of selected grid cells.
+
+## Read the comparison
+
+At zero displacement all 64 pixels are shared. With a shift of four, the common area is 32 and the union occupies 96 pixels. The intersection divided by the union is therefore one third. This differs from the fraction of the original square retained, which is one half.
+
+Shared ranges from 0 to 64. Overlap ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The manual comparison constructs a logical conjunction on both grids. Check the retained values against the first mask and confirm that all other cells are background. In this example the dimensions and coordinate frames agree. Equal array dimensions alone would be insufficient for two independently registered images.
+
+## Try a change
+
+Introduce a second signal label inside the first square and restrict the selection window to half of it. Check the surviving values before calculating the area. A binary intersection can reproduce the selected area while losing the information needed for a separate count of each source label.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-mask-derive/comparison.png" alt="Shared, Expected, Union, Overlap by Offset. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Shared, Expected, Union, Overlap by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Shared</th><th scope="col">Expected</th><th scope="col">Union</th><th scope="col">Overlap</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>64</td><td>64</td><td>64</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>56</td><td>56</td><td>72</td><td>0.7777778</td></tr>
+<tr><th scope="row">2</th><td>48</td><td>48</td><td>80</td><td>0.6</td></tr>
+<tr><th scope="row">3</th><td>40</td><td>40</td><td>88</td><td>0.4545455</td></tr>
+<tr><th scope="row">4</th><td>32</td><td>32</td><td>96</td><td>0.3333333</td></tr>
+<tr><th scope="row">5</th><td>24</td><td>24</td><td>104</td><td>0.2307692</td></tr>
+<tr><th scope="row">6</th><td>16</td><td>16</td><td>112</td><td>0.1428571</td></tr>
+<tr><th scope="row">7</th><td>8</td><td>8</td><td>120</td><td>0.06666667</td></tr>
+<tr><th scope="row">8</th><td>0</td><td>0</td><td>128</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-mask-derive/example.R" download="segmantr-sg-roi-mask-derive-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-mask-derive/observations.csv" download="segmantr-sg-roi-mask-derive-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-mask-derive/comparison.csv" download="segmantr-sg-roi-mask-derive-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-mask-derive/comparison.png" download="segmantr-sg-roi-mask-derive-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4694)
+dat <- data.frame(Shift = 0:8, Side = 8)
+mask <- function(offset, size, name) {
+  roi <- segmantR::sg_roi_rect(1 + offset, 1, 1 + offset + size, 1 + size, label = name)
+  layer <- segmantR::sg_roi_layer_add(segmantR::sg_roi_layer(name), roi)
+  project <- segmantR::sg_roi_project(segmantR::sg_roi_frame(c(20, 20)), layer)
+  segmantR::sg_roi_mask(project, "multiclass")
+}
+a <- mask(0, 8, "Signal")
+tab <- purrr::pmap_dfr(dat, function(Shift, Side) {
+  b <- mask(Shift, Side, "Window")
+  z <- segmantR::sg_roi_mask_derive(a, b, keep_label = "Window")
+  common <- (a > 0) & (b > 0)
+  stopifnot(all(z[common] == a[common]), all(z[!common] == 0))
+  data.frame(Offset = Shift, Shared = sum(z > 0), Expected = (Side - Shift) * Side,
+             Union = sum(a > 0 | b > 0), Overlap = sum(common) / sum(a > 0 | b > 0))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Repair rectangles that cross the image boundary](segmantr-sg-roi-fix-geometry.qmd)
+- [Separate summed annotation area from unique coverage](segmantr-sg-roi-summary.qmd)
+- [Follow a polygon through a multiscale annotation frame](segmantr-sg-roi-transform.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

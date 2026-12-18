@@ -1,0 +1,123 @@
+---
+title: "Critical F values under two reference designs"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much does a larger residual sample change a critical ratio?"
+categories:
+  - Statistical Computing
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+How much does a larger residual sample change a critical ratio?
+
+A numerator with four degrees of freedom can represent four joint restrictions on a linear model. The residual variance supplies the denominator. This example compares twenty-eight residual degrees of freedom with two hundred and eighty at the same set of cumulative probabilities.
+
+## Setting up the calculation
+
+The infercalcR function `f_quantile()` supplies the starting point. For a five percent upper-tail test, locate the row whose input is 0.95. The returned value leaves one twentieth of the central distribution above it. At a cumulative probability of 0.99 the smaller design requires a ratio of about 4.07, while the larger reference gives about 3.39.
+
+Keep probabilities strictly between zero and one for this comparison. The limiting quantiles can be infinite even for a perfectly valid distribution. A useful numerical check is to pass each returned boundary to the cumulative distribution with the original parameters. The recovered probability should match the requested one. Compare with the input on the probability scale as well as examining absolute error in the original measurement units.
+
+## What the table shows
+
+There are 8 settings in the comparison. At Input 0.9 the calculation gives Result 2.1571, Check 2.1571, Alternative 1.965. Across the full grid the largest absolute difference between Result and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+Treat the larger denominator as a sensitivity analysis. Substituting it for the fitted residual degrees of freedom would silently alter the false positive rate. In a model with missing predictors, first verify the number of complete rows and the rank of the fitted design matrix. Both can change the degrees of freedom available for the test.
+
+## A check to try
+
+The inverse of a central F variable follows another central F distribution with the two degrees of freedom exchanged. This gives a numerical check using the reciprocal of the complementary quantile. The degrees of freedom must switch positions at the same time as the tail probability changes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore f_quantile with infercalcR">
+<h3>Explore f_quantile with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-f-quantile/comparison.png" alt="Result, Check, Alternative by Input. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Result, Check, Alternative by Input"><thead><tr><th scope="col">Input</th><th scope="col">Result</th><th scope="col">Check</th><th scope="col">Alternative</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.2616894</td><td>0.2616894</td><td>0.2654636</td></tr>
+<tr><th scope="row">0.25</th><td>0.4801836</td><td>0.4801836</td><td>0.4805751</td></tr>
+<tr><th scope="row">0.5</th><td>0.8598354</td><td>0.8598354</td><td>0.8412098</td></tr>
+<tr><th scope="row">0.75</th><td>1.430186</td><td>1.430186</td><td>1.35448</td></tr>
+<tr><th scope="row">0.9</th><td>2.157136</td><td>2.157136</td><td>1.965043</td></tr>
+<tr><th scope="row">0.95</th><td>2.714076</td><td>2.714076</td><td>2.403885</td></tr>
+<tr><th scope="row">0.975</th><td>3.286321</td><td>3.286321</td><td>2.831735</td></tr>
+<tr><th scope="row">0.99</th><td>4.074032</td><td>4.074032</td><td>3.386813</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-f-quantile/example.R" download="infercalcr-f-quantile-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-f-quantile/observations.csv" download="infercalcr-f-quantile-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-f-quantile/comparison.csv" download="infercalcr-f-quantile-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-f-quantile/comparison.png" download="infercalcr-f-quantile-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(input = c(.1,.25,.5,.75,.9,.95,.975,.99))
+tab <- purrr::map_dfr(dat$input, function(x) {
+  value <- f_quantile(x, df1 = 4, df2 = 28)
+  reference <- qf(x, 4, 28)
+  data.frame(Input = x, Result = value, Check = reference,
+             Alternative = qf(x, 4, 280))
+})
+stopifnot(max(abs(tab$Result - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [What the denominator degrees of freedom change in an F distribution](infercalcr-f-probability.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

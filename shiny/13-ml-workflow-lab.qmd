@@ -1,7 +1,8 @@
 ---
 title: ML Workflow Lab
 date: "2026-04-17"
-description: "Build, tune, and evaluate a supervised learning pipeline with tidymodels, from preprocessing through to held-out evaluation"
+date-modified: "2026-12-18"
+description: "How much confidence should you place in the apparent advantage of one prediction method over another?"
 categories:
   - Machine Learning
   - shiny
@@ -12,42 +13,118 @@ categories:
 
 ## Purpose
 
-The hardest part of learning machine learning is the pipeline: data split, preprocessing recipe, model specification, resampling plan, tuning grid, evaluation on a held-out set. The ML Workflow Lab makes every stage of a `tidymodels` pipeline visible and editable, so that readers can see how each choice feeds forward to the final performance estimate.
+This lab separates the information used to fit a model from the observations used to evaluate it. A resampling table summarises variation inside the training portion. A separate diagnostic plot shows predictions for the held-out portion.
 
-## User inputs
+## Using the controls
 
-- Dataset (built-in classification/regression examples or user-uploaded)
-- Outcome variable and feature selection
-- Data split: proportion for training, stratification toggle
-- Preprocessing steps: imputation, normalisation, one-hot encoding, PCA, upsampling
-- Model family: logistic regression, random forest, boosted trees, SVM
-- Hyperparameter grid and resampling plan (k, repeats)
-- Performance metric primary and secondary (accuracy, AUC, RMSE, $R^2$, F1)
+Start with the motor car regression example. Choose a small set of predictors for fuel economy, select linear regression, set the training fraction to three quarters and use five folds. Fit the model. The printed code illustrates the main modelling steps. The table gives cross-validation metrics, while the scatter plot compares the observed outcomes with the predictions on the reserved cars.
 
-## Outputs
+## Worked example
 
-- The resulting `workflow()` object as pseudo-code in a syntax-highlighted panel
-- Tuning-result plot: performance as a function of each hyperparameter
-- Best model summary and the finalised workflow
-- Held-out performance: confusion matrix, ROC, calibration curve, SHAP values (tree models)
-- Variable-importance plot
+The example contains only 32 cars. A three-quarter split leaves roughly eight for the final plot. One unusual observation can have a large influence on the apparent fit in such a small test sample. Identify the point with the largest vertical departure from the diagonal and describe the direction of its error. A point above the diagonal has a prediction larger than the observed value.
 
-## Didactic value
+Compare the mean absolute error and the root mean squared error in the resampling table. The first gives each absolute error equal weight. The second gives more influence to larger discrepancies. Repeat with fewer predictors while preserving the split and fold count. If the reported means differ only slightly compared with the resampling variation, the ranking deserves little weight. The folds share training observations, so their results are dependent.
 
-The app drives home a single lesson that a surprising number of ML practitioners fail to internalise: preprocessing must be *inside* the resampling loop, not before it, or performance estimates are optimistically biased. Seeing what happens when a "data leak" toggle is flipped on communicates this more viscerally than a warning in a manual.
+## Interpreting the result
 
-## Embedded in
+For a classification example, select the iris data and a model that supports several classes, such as a random forest. Examine which classes are confused. Accuracy alone hides that information. Treat the exercise as model exploration. If you repeatedly consult the same test plot while choosing features or a model, those observations affect the selection. A subsequent estimate of generalisation then requires a fresh evaluation sample.
 
-- `machine-learning/tidymodels-introduction.md`
-- `machine-learning/cross-validation.md`
-- `machine-learning/hyperparameter-tuning.md`
+<!-- lab:start -->
 
-## Source code
+## Companion exercise {#example-comparison}
 
-Local: `apps/13-ml-workflow-lab/`
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A probability threshold and its two error rates">
+<h3>A probability threshold and its two error rates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../examples/13-ml-workflow-lab/comparison.png" alt="Recall, Specificity, Precision by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recall, Specificity, Precision by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">Recall</th><th scope="col">Specificity</th><th scope="col">Precision</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.975</td><td>0.135</td><td>0.4034483</td></tr>
+<tr><th scope="row">0.2</th><td>0.9333333</td><td>0.355</td><td>0.4647303</td></tr>
+<tr><th scope="row">0.3</th><td>0.8333333</td><td>0.545</td><td>0.5235602</td></tr>
+<tr><th scope="row">0.4</th><td>0.7</td><td>0.705</td><td>0.5874126</td></tr>
+<tr><th scope="row">0.5</th><td>0.6416667</td><td>0.81</td><td>0.6695652</td></tr>
+<tr><th scope="row">0.6</th><td>0.475</td><td>0.915</td><td>0.7702703</td></tr>
+<tr><th scope="row">0.7</th><td>0.3</td><td>0.96</td><td>0.8181818</td></tr>
+<tr><th scope="row">0.8</th><td>0.15</td><td>0.985</td><td>0.8571429</td></tr>
+<tr><th scope="row">0.9</th><td>0.05833333</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/13-ml-workflow-lab/example.R" download="13-ml-workflow-lab-example.R" class="no-external-icon">R script</a><a href="../examples/13-ml-workflow-lab/observations.csv" download="13-ml-workflow-lab-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../examples/13-ml-workflow-lab/comparison.csv" download="13-ml-workflow-lab-comparison.csv" class="no-external-icon">Results CSV</a><a href="../examples/13-ml-workflow-lab/comparison.png" download="13-ml-workflow-lab-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
 
-Run with:
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(1718608)
+x <- rnorm(320)
+prob <- plogis(1.3*x - .5)
+dat <- data.frame(score = prob, label = rbinom(length(x), 1, prob))
+cuts <- seq(.1, .9, .1)
+evaluate <- function(cut) {
+  yes <- dat$score >= cut
+  pos <- dat$label == 1
+  c(Recall = mean(yes[pos]), Specificity = mean(!yes[!pos]),
+    Precision = mean(pos[yes]))
+}
+tab <- data.frame(Cutoff = cuts, t(sapply(cuts, evaluate)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Run locally
+
+Open the [application source](https://github.com/CTTIR/tutorials/tree/main/apps/13-ml-workflow-lab) to check the package imports (shiny, ggplot2, tidymodels). From the root of the downloaded tutorials repository, run the following command in R.
 
 ```r
 shiny::runApp("apps/13-ml-workflow-lab")
 ```
+
+## Continue reading
+
+- [Cross-Validation](../tutorials/machine-learning/cross-validation.qmd)
+- [Train-Test Splits](../tutorials/machine-learning/train-test-split.qmd)

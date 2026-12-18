@@ -1,0 +1,134 @@
+---
+title: "Extract selected trial files and reconcile their totals · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many observations are recovered from a selection of tables?"
+categories:
+  - Spatial Image Analysis
+  - pressR
+  - purrr
+---
+
+## How many observations are recovered from a selection of tables?
+
+A single archive can hold files of different lengths. Selecting half the files does not necessarily return half the observations. The script creates four small CSV tables with increasing lengths, places them in a temporary archive and extracts a different selection into a fresh directory at every step. Install the archive package for the reader.
+
+## Set up the calculation
+
+The calculation uses pressR with purrr. Start with the supplied R script in an empty working directory. Find the call to pr_extract_archive and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Files column.
+
+Use the compact input table to predict the result before opening the generated files. The script constructs all required files under temporary names. Each has a known number of records and an explicit selection rule. Count the entries selected by that rule independently and preserve the original file order until you have checked correspondence. This gives a separate reference for the value returned by the reader.
+
+## Read the comparison
+
+The first two files contain three and five rows. Together they contribute eight of the 24 observations. The other two contain seven and nine. Plot the change in the cumulative count as each file enters the selection. That change equals the size of the newly included table even though the number of files always increases by one.
+
+Copied ranges from 1 to 4. Expected ranges from 3 to 24. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the number of copied members separately from the number of rows obtained by parsing their contents. A CSV header is part of the stored file but has no corresponding observation in the result. Counting text lines would add one to each of the four table lengths.
+
+## Try a change
+
+Reverse the order of the four files and repeat the cumulative calculation. Compare the first two points of the two curves. Both should finish at 24. Next use a selection of nonconsecutive file names and compute the expected count by matching file identifiers to the original inventory.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-extract-archive/comparison.png" alt="Copied, Rows, Expected by Files. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Copied, Rows, Expected by Files"><thead><tr><th scope="col">Files</th><th scope="col">Copied</th><th scope="col">Rows</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>8</td><td>8</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>15</td><td>15</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>24</td><td>24</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-extract-archive/example.R" download="pressr-pr-extract-archive-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-extract-archive/observations.csv" download="pressr-pr-extract-archive-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/pressr-pr-extract-archive/comparison.csv" download="pressr-pr-extract-archive-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-extract-archive/comparison.png" download="pressr-pr-extract-archive-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4569)
+dat <- data.frame(Series = 1:4, N = c(3, 5, 7, 9))
+make_archive <- function(x) {
+  root <- tempfile()
+  dir.create(root)
+  old <- setwd(root)
+  on.exit(setwd(old))
+  files <- paste0("table", x$Series, ".csv")
+  for (i in seq_len(nrow(x))) {
+    write.csv(data.frame(Value = seq_len(x$N[i])), files[i], row.names = FALSE)
+  }
+  path <- tempfile(fileext = ".tar")
+  utils::tar(path, files, compression = "none", tar = "internal")
+  path
+}
+archive <- make_archive(dat)
+tab <- purrr::map_dfr(1:4, function(k) {
+  files <- paste0("table", seq_len(k), ".csv")
+  destination <- tempfile()
+  inv <- pressR::pr_extract_archive(archive, files, destination)
+  rows <- purrr::map_int(file.path(destination, files), function(p) nrow(read.csv(p)))
+  data.frame(Files = k, Copied = nrow(inv), Rows = sum(rows),
+             Expected = sum(dat$N[seq_len(k)]))
+})
+stopifnot(all(tab$Copied == tab$Files), all(tab$Rows == tab$Expected))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check how an interval count treats gaps in a file](../statistical-computing/bambamr-bb-count-reads.qmd)
+- [pressR example and implementation](https://github.com/CTTIR/pressR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

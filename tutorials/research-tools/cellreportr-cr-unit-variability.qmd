@@ -1,0 +1,124 @@
+---
+title: "Relative variation across independent units · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How differently do a coefficient of variation and a range ratio respond to an extreme unit?"
+categories:
+  - "Research Tools in R"
+  - cellreportR
+  - dplyr
+---
+
+## How differently do a coefficient of variation and a range ratio respond to an extreme unit?
+
+Each series contains eight positive observations with a common log location and a different simulated log spread. A coefficient of variation expresses an ordinary standard deviation as a percentage of the arithmetic mean. The package exponentiates a difference to compute the fold range, so pass log base two values for that second calculation. Check the result against the maximum divided by the minimum on the original scale.
+
+## Inspect the comparison
+
+Use `cellreportR::cr_unit_variability()` to follow the example. The first minimum of CV is 4.603114 at Series A. The maximum is 33.20532 at Series D.
+
+Open **Explore relationships** and select RangeRatio vertically. Switch the horizontal choice between row number and CV. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Multiply each series by its own positive conversion factor. Both relative summaries should stay fixed while the means change. Now add a constant and see why a meaningful zero matters. Leave out the largest unit in each series and repeat the comparison. Eight observations give unstable information about extremes. Even the ordering of the series by estimated variability may change with the seed.
+
+## Choose the unit before resampling
+
+A sensitivity calculation can be organised around whole units. Remove a complete independent unit, rebuild the statistic and keep its identifier next to the result. Inspect the distribution of changes rather than retaining only the most dramatic one. If units contribute unequal numbers of records, compare a calculation with equal unit weights to a record-weighted calculation. That comparison distinguishes influence due to size from influence due to unusual values.
+
+## Reproduce the result in R
+
+The accompanying extract contains 40 rows with the following fields in file order — `series`, `unit`, `value`, `log_value`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_unit_variability() with cellreportR">
+<h3>Explore cr_unit_variability() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-unit-variability/comparison.png" alt="Mean, CV, RangeRatio by Series. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, CV, RangeRatio by Series"><thead><tr><th scope="col">Series</th><th scope="col">Mean</th><th scope="col">CV</th><th scope="col">RangeRatio</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>7.148693</td><td>4.603114</td><td>1.163967</td></tr>
+<tr><th scope="row">B</th><td>7.043445</td><td>15.60721</td><td>1.793345</td></tr>
+<tr><th scope="row">C</th><td>7.627315</td><td>22.61093</td><td>2.04309</td></tr>
+<tr><th scope="row">D</th><td>9.969756</td><td>33.20532</td><td>2.346601</td></tr>
+<tr><th scope="row">E</th><td>8.118536</td><td>31.3187</td><td>2.522797</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-unit-variability/example.R" download="cellreportr-cr-unit-variability-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-unit-variability/observations.csv" download="cellreportr-cr-unit-variability-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-unit-variability/comparison.csv" download="cellreportr-cr-unit-variability-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-unit-variability/comparison.png" download="cellreportr-cr-unit-variability-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+dat <- data.frame(series = rep(LETTERS[1:5], each = 8), unit = rep(1:8,5),
+                  value = exp(rnorm(40, 2, rep(seq(.05,.45,.10), each = 8))))
+v <- cr_unit_variability(dat, "value", by = "series", unit = "unit")
+# Estimate the CV on the original scale and the fold range on log2 values.
+dat$log_value <- log2(dat$value)
+logs <- cr_unit_variability(dat, "log_value", by = "series", unit = "unit")
+tab <- dplyr::transmute(v, Series = series, Mean = mean_value, CV = cv_pct,
+                        RangeRatio = logs$fold_range[match(series, logs$series)])
+direct <- tapply(dat$value, dat$series, function(y) max(y)/min(y))
+stopifnot(max(abs(tab$RangeRatio - direct[tab$Series])) < 1e-8)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count pairwise ordering disagreements between the coefficient of variation and the ratio of extremes. Each distinct series pair contributes once.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(combn(seq_len(nrow(x)), 2, function(j) diff(x$CV[j])*diff(x$RangeRatio[j]) < 0))
+```
+
+The result from the supplied file is **1**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Standardising on a reference group within batches](../research-tools/cellreportr-cr-standardize-batch.qmd)
+- [Checking a batch correction with planted offsets](../research-tools/cellreportr-cr-correct-batch.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)

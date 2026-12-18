@@ -1,0 +1,122 @@
+---
+title: "Check the area retained by a relative mask · mssrscopR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which original intensities are selected by a reconstruction mask?"
+categories:
+  - Spatial Image Analysis
+  - mssrscopR
+  - purrr
+---
+
+## Which original intensities are selected by a reconstruction mask?
+
+Construct a smooth bright centre on a dark background and add a small amount of random variation. Reconstruct the image once, then use a sequence of requested fractions to derive masks from that same result. Measure the original signal at the selected locations. This separates the choice of locations from the scale of the reconstructed intensities.
+
+## Set up the calculation
+
+The calculation uses mssrscopR with purrr. Start with the supplied R script in an empty working directory. Find the call to mssr_mask and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 1,600 records. The results table has 5 rows, identified by the Requested column.
+
+Estimate the size of the output grid before starting reconstruction. A mask computed from the finished image can limit the area summarised downstream, but the reconstruction may still have allocated space for the entire grid. Keep the input dimensions, magnification factor and mask fraction as distinct settings. Each changes a different part of the calculation.
+
+## Read the comparison
+
+The smallest mask keeps five percent of pixels. Its mean original signal is about 0.66. With forty percent retained, the mean inside falls to about 0.24. Broadening the selection admits more of the dim periphery. Reusing the underlying image to choose and evaluate the mask also favours a bright interior.
+
+Retained ranges from 0.05 to 0.4. TieShare remains at 0. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The table records the realised area as the mean of a logical array. Multiply it by the number of grid points to recover the number selected. Weight the inside and outside means by their respective fractions and verify that the result recovers the full image mean to rounding precision.
+
+## Try a change
+
+Round the original values before reconstructing and inspect the fraction of tied values. Repeat the selection at several requested fractions. If the method must include an entire tied set, the achieved fraction can depart from the request. Explain how you would handle ties before comparing two masks.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/mssrscopr-mssr-mask/comparison.png" alt="Retained, MeanInside, MeanOutside, TieShare by Requested. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Retained, MeanInside, MeanOutside, TieShare by Requested"><thead><tr><th scope="col">Requested</th><th scope="col">Retained</th><th scope="col">MeanInside</th><th scope="col">MeanOutside</th><th scope="col">TieShare</th></tr></thead><tbody>
+<tr><th scope="row">0.05</th><td>0.05</td><td>0.6595407</td><td>0.1225293</td><td>0</td></tr>
+<tr><th scope="row">0.1</th><td>0.1</td><td>0.5331045</td><td>0.1067438</td><td>0</td></tr>
+<tr><th scope="row">0.2</th><td>0.2</td><td>0.3587551</td><td>0.09703606</td><td>0</td></tr>
+<tr><th scope="row">0.3</th><td>0.3</td><td>0.2827278</td><td>0.09223075</td><td>0</td></tr>
+<tr><th scope="row">0.4</th><td>0.4</td><td>0.2360287</td><td>0.09161398</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mssrscopr-mssr-mask/example.R" download="mssrscopr-mssr-mask-example.R" class="no-external-icon">R script</a><a href="../../examples/mssrscopr-mssr-mask/observations.csv" download="mssrscopr-mssr-mask-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mssrscopr-mssr-mask/comparison.csv" download="mssrscopr-mssr-mask-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mssrscopr-mssr-mask/comparison.png" download="mssrscopr-mssr-mask-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4463)
+u <- seq(-1, 1, length.out = 40)
+x <- outer(u, u, function(a, b) exp(-6 * (a^2 + b^2)))
+x <- x + matrix(runif(length(x), 0, 0.05), nrow(x))
+dat <- data.frame(expand.grid(x = u, y = u), Signal = as.vector(x))
+r <- mssrscopR::mssr(x, fwhm = 3)
+tab <- purrr::map_dfr(c(.05, .1, .2, .3, .4), function(f) {
+  m <- mssrscopR::mssr_mask(r, fraction = f)
+  stopifnot(length(m) == nrow(dat))
+  data.frame(Requested = f, Retained = mean(m), MeanInside = mean(x[m]),
+             MeanOutside = mean(x[!m]), TieShare = attr(m, "tie_fraction"))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Budget memory for magnified image grids](mssrscopr-mssr-estimate-resources.qmd)
+- [mssrscopR example and implementation](https://github.com/CTTIR/mssrscopR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

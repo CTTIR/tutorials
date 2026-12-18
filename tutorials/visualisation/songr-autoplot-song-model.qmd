@@ -1,0 +1,126 @@
+---
+title: "Compare a learned map with the measurements behind it · songR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do apparent groups on a learned map correspond to differences in a measured feature?"
+categories:
+  - Data Visualisation
+  - songR
+  - ggplot2
+---
+
+## Do apparent groups on a learned map correspond to differences in a measured feature?
+
+The iris data provide four measurements and a species label. Fit the map to the measurements alone, then use the labels for colouring. This separation makes the role of the labels explicit. Summarise petal length in the original units alongside the positions occupied by each species on the learned map.
+
+## Set up the calculation
+
+The calculation uses songR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to autoplot.song_model and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 150 records. The results table has 3 rows, identified by the Group column.
+
+A projection and a spatial map can look almost identical on paper. Keep the coordinate definition in the caption and state whether distances come from physical locations, measured features or a fitted representation. The examples in this group use artificial point clouds or a public teaching dataset. No group boundary in a display should be interpreted as a known separation in a larger population.
+
+## Read the comparison
+
+![](../../examples/songr-autoplot-song-model/detail.png){fig-alt="One group forms a separate cloud while the other two meet along a transition." width="100%"}
+
+One group forms a separate cloud while the other two meet along a transition. The mean petal lengths increase from about 1.46 through 4.26 to 5.55. Those numbers have a direct measurement scale. The displayed coordinates depend on the fit and their signs or absolute positions do not provide a comparable unit of biological difference.
+
+Raw ranges from 1.462 to 5.552. Occupied remains at 50. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Verify the number of drawn points and compare the group sizes against the original data. The example assumes that the plotting layer retains input order. Confirm that colour blocks match the ordered species labels before using row indices with another version. A visual separation in this dataset does not measure prediction accuracy on new data.
+
+## Try a change
+
+Fit the map again with a different seed. Compare nearest neighbours in each fit after matching observations by their input rows. A rotation or reflection can move the group centres substantially while preserving local relationships. Check the original features when investigating a point near the transition.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/songr-autoplot-song-model/comparison.png" alt="Raw, Axis1, Axis2, Occupied by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Raw, Axis1, Axis2, Occupied by Group"><thead><tr><th scope="col">Group</th><th scope="col">Raw</th><th scope="col">Axis1</th><th scope="col">Axis2</th><th scope="col">Occupied</th></tr></thead><tbody>
+<tr><th scope="row">setosa</th><td>1.462</td><td>7.74075</td><td>-11.17526</td><td>50</td></tr>
+<tr><th scope="row">versicolor</th><td>4.26</td><td>-2.530523</td><td>3.146539</td><td>50</td></tr>
+<tr><th scope="row">virginica</th><td>5.552</td><td>-5.210227</td><td>8.028721</td><td>50</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/songr-autoplot-song-model/example.R" download="songr-autoplot-song-model-example.R" class="no-external-icon">R script</a><a href="../../examples/songr-autoplot-song-model/observations.csv" download="songr-autoplot-song-model-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/songr-autoplot-song-model/comparison.csv" download="songr-autoplot-song-model-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/songr-autoplot-song-model/comparison.png" download="songr-autoplot-song-model-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4720)
+dat <- datasets::iris
+fit <- songR::song(as.matrix(dat[, 1:4]), epochs = 5L, seed = 42, verbose = FALSE)
+g <- songR::autoplot.song_model(fit, type = "embedding", color_by = dat$Species)
+m <- ggplot2::ggplot_build(g)$data[[1]]
+stopifnot(nrow(m) == nrow(dat), length(unique(m$colour)) == 3,
+          all(tapply(m$colour, dat$Species, function(x) length(unique(x))) == 1))
+tab <- do.call(rbind, lapply(split(seq_len(nrow(dat)), dat$Species), function(i) {
+  data.frame(Group = as.character(dat$Species[i[1]]), Raw = mean(dat$Petal.Length[i]),
+             Axis1 = mean(m$x[i]), Axis2 = mean(m$y[i]), Occupied = nrow(unique(m[i, c("x","y")])))
+}))
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify point coordinates after a change of plotting interface](../spatial-imaging/phenoscapr-dimplot.qmd)
+- [Compare a projection with distances in the original feature space](../spatial-imaging/phenoscapr-embeddingplot.qmd)
+- [Test how a density outline moves with grid resolution](../spatial-imaging/phenoscapr-plotdensityoutlines.qmd)
+- [Count what a fixed plotting window leaves outside](../spatial-imaging/phenoscapr-plotembedding.qmd)
+- [songR example and implementation](https://github.com/CTTIR/songR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

@@ -1,0 +1,127 @@
+---
+title: "Ordering fixed-margin tables by a Fisher tail"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What is the smallest attainable one-sided probability for each total count?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - stats
+  - dplyr
+---
+
+## The question
+
+What is the smallest attainable one-sided probability for each total count?
+
+Two independent groups contain five and seven observations. If the total number of successes is fixed at six, the number in the first group follows a hypergeometric distribution under a common success probability. The less alternative regards small first-group counts as extreme. Its conditional probability sums all feasible counts up to and including the observed first count.
+
+## Setting up the calculation
+
+The infercalcR function `fisher_ordering_probabilities()` supplies the starting point. The ordering function returns a flat vector. Construct a matching grid with the first count changing fastest. An elementwise comparison with the hypergeometric cumulative distribution detects both a tail reversal and an accidental transposition. Only after that check are the scores summarised by their combined total.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+Across the 13 displayed settings, Smallest ranges from 0.0012626 to 1. Inspect the row for total 0 in the results table. Its values are Smallest 1, Median 1, Largest 1. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+At totals zero and twelve only a single table is feasible and its probability is one. At intermediate totals much smaller probabilities may be attainable. This discreteness matters when a conditional ordering becomes the input to an unconditional test. A low ordering score and the final unconditional probability have different reference sets.
+
+## A check to try
+
+The diagonal with total one has two possible outcomes. If the only success occurs in the second sample, the lower-tail probability for a first count of zero is seven twelfths. If it occurs in the first sample, the cumulative probability reaches one. These are the two extremes in the row for total one.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore fisher_ordering_probabilities with infercalcR">
+<h3>Explore fisher_ordering_probabilities with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-fisher-ordering-probabilities/comparison.png" alt="Smallest, Median, Largest by total. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Smallest, Median, Largest by total"><thead><tr><th scope="col">total</th><th scope="col">Smallest</th><th scope="col">Median</th><th scope="col">Largest</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>0.5833333</td><td>0.7916667</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0.3181818</td><td>0.8484848</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>0.1590909</td><td>0.7954545</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>0.07070707</td><td>0.8484848</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>0.02651515</td><td>0.8219697</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>0.007575758</td><td>0.6893939</td><td>1</td></tr>
+<tr><th scope="row">7</th><td>0.001262626</td><td>0.5315657</td><td>1</td></tr>
+<tr><th scope="row">8</th><td>0.01010101</td><td>0.5757576</td><td>1</td></tr>
+<tr><th scope="row">9</th><td>0.04545455</td><td>0.6022727</td><td>1</td></tr>
+<tr><th scope="row">10</th><td>0.1515152</td><td>0.6818182</td><td>1</td></tr>
+<tr><th scope="row">11</th><td>0.4166667</td><td>0.7083333</td><td>1</td></tr>
+<tr><th scope="row">12</th><td>1</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-fisher-ordering-probabilities/example.R" download="infercalcr-fisher-ordering-probabilities-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-fisher-ordering-probabilities/observations.csv" download="infercalcr-fisher-ordering-probabilities-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-fisher-ordering-probabilities/comparison.csv" download="infercalcr-fisher-ordering-probabilities-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-fisher-ordering-probabilities/comparison.png" download="infercalcr-fisher-ordering-probabilities-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- expand.grid(a = 0:5, b = 0:7)
+dat$ordering <- fisher_ordering_probabilities(5,7,"less")
+dat$manual <- phyper(dat$a,dat$a+dat$b,12-dat$a-dat$b,5)
+stopifnot(max(abs(dat$ordering-dat$manual)) < 1e-9)
+tab <- dplyr::summarise(dplyr::group_by(dat, total = a+b),
+  Smallest = min(ordering), Median = median(ordering), Largest = max(ordering))
+tab <- as.data.frame(tab)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Drawing the lattice of two binomial samples](infercalcr-boschloo-plotdata-lattice.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [dplyr package documentation](https://cran.r-project.org/package=dplyr)

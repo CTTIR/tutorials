@@ -1,0 +1,129 @@
+---
+title: "Connect a fitted estimate to a bracket on a figure · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a change of annotation height change the fitted test?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## Can a change of annotation height change the fitted test?
+
+Two groups of simulated readings supply a Welch comparison. The script calculates the result once, assigns a stable identifier and supplies a separate table of bracket coordinates. Each row of the output represents a different amount of space between the highest observation and the label.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to annotate_inference and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 36 records. The results table has 5 rows, identified by the Room column.
+
+There are two separate tables in this example. The inference table identifies the contrast and its numerical result. The layout table supplies coordinates in the current display. Keeping their roles separate means a change to the bracket height or the display order can be tested independently of the statistical calculation. For a figure with several panels, add the panel key to the comparison identifier and verify that the combined key is unique.
+
+## Read the comparison
+
+The probability stays fixed across all five drawings. The displayed y range can grow because the highest annotated coordinate changes. This difference is important when two panels ought to have identical vertical scales. Adding a bracket to only one panel can alter the perceived separation of its points.
+
+Bracket ranges from 2.6238 to 3.5238. Range ranges from 5.0195 to 6.0095. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The second calculation inspects the final panel range after the plotting layer has trained the scale. This is a geometric check. The probability is calculated directly from the original two groups and reused. A plot built from an altered subset would require a new fit and an updated label before comparing its appearance.
+
+## Try a change
+
+Fix a common visible range for the five plots and examine the upper label at the smallest intended output size. Check the placement of both bracket tips and the visibility of the highest observation. Record a plotting convention that leaves the fitted result untouched.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-annotate-inference/comparison.png" alt="Bracket, P, Range by Room. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Bracket, P, Range by Room"><thead><tr><th scope="col">Room</th><th scope="col">Bracket</th><th scope="col">P</th><th scope="col">Range</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>2.623782</td><td>0.2080579</td><td>5.019504</td></tr>
+<tr><th scope="row">0.3</th><td>2.823782</td><td>0.2080579</td><td>5.239504</td></tr>
+<tr><th scope="row">0.5</th><td>3.023782</td><td>0.2080579</td><td>5.459504</td></tr>
+<tr><th scope="row">0.7</th><td>3.223782</td><td>0.2080579</td><td>5.679504</td></tr>
+<tr><th scope="row">1</th><td>3.523782</td><td>0.2080579</td><td>6.009504</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-annotate-inference/example.R" download="infereportr-annotate-inference-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-annotate-inference/observations.csv" download="infereportr-annotate-inference-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-annotate-inference/comparison.csv" download="infereportr-annotate-inference-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-annotate-inference/comparison.png" download="infereportr-annotate-inference-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4406)
+dat <- data.frame(arm=rep(c("A","B"),each=18),y=rnorm(36))
+dat$y[dat$arm=="B"] <- dat$y[dat$arm=="B"]+.8
+fit <- broom::tidy(t.test(y~arm,dat))
+x <- infercalcR::new_inference_result(
+  data.frame(row_id="A-B",p.value=fit$p.value,status="ok"),
+  list(method_id="example"))
+base <- ggplot2::ggplot(dat,ggplot2::aes(arm,y))+ggplot2::geom_point()
+tab <- purrr::map_dfr(c(.1,.3,.5,.7,1),function(room) {
+  h <- max(dat$y)+room
+  pos <- data.frame(row_id="A-B",xmin=1,xmax=2,y_position=h)
+  fig <- infereportR::annotate_inference(base,x,pos)
+  built <- ggplot2::ggplot_build(fig)
+  stopifnot(length(built$data)>1)
+  data.frame(Room=room,Bracket=h,P=fit$p.value,
+             Range=diff(built$layout$panel_params[[1]]$y.range))
+})
+print(fig <- infereportR::annotate_inference(base,x,
+  data.frame(row_id="A-B",xmin=1,xmax=2,y_position=max(dat$y)+.5)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep multiple comparison labels aligned after a row shuffle](infereportr-stat-inference.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

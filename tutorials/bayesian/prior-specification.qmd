@@ -1,6 +1,7 @@
 ---
 title: Prior Specification
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Choosing priors: informative, weakly informative, flat, and the risks of each"
 categories:
   - Bayesian Statistics
@@ -53,6 +54,93 @@ get_prior(y ~ x1 + x2, data = data.frame(y = rbinom(100, 1, 0.5),
 ## Interpretation
 
 A reporting sentence: "We placed weakly informative priors on all coefficients ($\beta \sim \mathcal N(0, 2.5)$ on standardised predictors, intercept $\sim \mathcal N(0, 10)$) and a $\mathrm{half\text{-}Cauchy}(0, 2.5)$ prior on the random-effect standard deviation; a sensitivity analysis under tighter $\mathcal N(0, 1)$ slopes produced indistinguishable posterior summaries." Always disclose priors and at least one sensitivity check; reviewers increasingly expect both.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A probability threshold and its two error rates">
+<h3>A probability threshold and its two error rates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/prior-specification/comparison.png" alt="Recall, Specificity, Precision by Cutoff. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recall, Specificity, Precision by Cutoff"><thead><tr><th scope="col">Cutoff</th><th scope="col">Recall</th><th scope="col">Specificity</th><th scope="col">Precision</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.9846154</td><td>0.1526316</td><td>0.4429066</td></tr>
+<tr><th scope="row">0.2</th><td>0.9230769</td><td>0.3894737</td><td>0.5084746</td></tr>
+<tr><th scope="row">0.3</th><td>0.8461538</td><td>0.5526316</td><td>0.5641026</td></tr>
+<tr><th scope="row">0.4</th><td>0.7615385</td><td>0.7421053</td><td>0.6689189</td></tr>
+<tr><th scope="row">0.5</th><td>0.6615385</td><td>0.7947368</td><td>0.688</td></tr>
+<tr><th scope="row">0.6</th><td>0.4692308</td><td>0.9</td><td>0.7625</td></tr>
+<tr><th scope="row">0.7</th><td>0.2923077</td><td>0.9631579</td><td>0.8444444</td></tr>
+<tr><th scope="row">0.8</th><td>0.1538462</td><td>0.9947368</td><td>0.952381</td></tr>
+<tr><th scope="row">0.9</th><td>0.04615385</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/prior-specification/example.R" download="prior-specification-example.R" class="no-external-icon">R script</a><a href="../../examples/prior-specification/observations.csv" download="prior-specification-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/prior-specification/comparison.csv" download="prior-specification-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/prior-specification/comparison.png" download="prior-specification-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(16276584)
+x <- rnorm(320)
+prob <- plogis(1.3*x - .5)
+dat <- data.frame(score = prob, label = rbinom(length(x), 1, prob))
+cuts <- seq(.1, .9, .1)
+evaluate <- function(cut) {
+  yes <- dat$score >= cut
+  pos <- dat$label == 1
+  c(Recall = mean(yes[pos]), Specificity = mean(!yes[!pos]),
+    Precision = mean(pos[yes]))
+}
+tab <- data.frame(Cutoff = cuts, t(sapply(cuts, evaluate)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

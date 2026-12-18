@@ -1,0 +1,128 @@
+---
+title: "Test the orientation of a quality grid with landmarks (simulation) · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a quality map have the right total but the wrong orientation?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - purrr
+---
+
+## Can a quality map have the right total but the wrong orientation?
+
+A seven by seven grid contains an asymmetric arrangement of seven marked positions. Reversing the rows, reversing the columns and exchanging the axes all preserve the total number of marks. The example uses the unaltered grid as a reference and compares locations directly.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to hypervideoR::hv_quality_layout against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 49 records and the result has 4 rows.
+
+A transform is easiest to test on an asymmetric pattern with landmarks whose positions can be predicted in advance. Keep the two coordinate systems visible during the comparison. State which origin belongs to the source, which axes are reversed or exchanged and what happens to a point on the edge. A successful comparison should recover the expected location on both axes.
+
+## Read the comparison
+
+A vertical flip leaves none of the seven marks in the original locations. A horizontal reflection preserves one and a transpose preserves two. When the total is fixed, each missing mark is balanced by an extra mark elsewhere. This is why the mismatch count equals twice the difference between total and shared marks.
+
+Total remains at 7. Mismatch ranges from 0 to 14. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+For a stored quality layout, the source and evidence must refer to the same recording. The simulated landmarks explain a way of checking orientation. The script makes no change to any saved layout and cannot establish the orientation of a device file.
+
+## Try a change
+
+Try a perfectly symmetric diagonal arrangement and repeat the transpose. The resulting perfect agreement is uninformative about orientation. Add a single landmark away from the diagonal and check how the comparison changes. Choose landmarks that distinguish the transformations you actually need to test.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-quality-layout/comparison.png" alt="Total, Shared, Mismatch by View. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Total, Shared, Mismatch by View"><thead><tr><th scope="col">View</th><th scope="col">Total</th><th scope="col">Shared</th><th scope="col">Mismatch</th></tr></thead><tbody>
+<tr><th scope="row">Original</th><td>7</td><td>7</td><td>0</td></tr>
+<tr><th scope="row">Flip</th><td>7</td><td>0</td><td>14</td></tr>
+<tr><th scope="row">Mirror</th><td>7</td><td>1</td><td>12</td></tr>
+<tr><th scope="row">Transpose</th><td>7</td><td>2</td><td>10</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-quality-layout/example.R" download="hypervideor-hv-quality-layout-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-quality-layout/observations.csv" download="hypervideor-hv-quality-layout-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-quality-layout/comparison.csv" download="hypervideor-hv-quality-layout-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-quality-layout/comparison.png" download="hypervideor-hv-quality-layout-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4347)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- hypervideoR::hv_quality_layout
+planned <- quote(hypervideoR::hv_quality_layout(x, source_sha256, evidence))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- expand.grid(Row = 1:7, Column = 1:7)
+dat$Flag <- with(dat, as.integer((Row == 2 & Column < 5) | (Column == 5 & Row > 4)))
+mask <- matrix(dat$Flag, 7, 7)
+maps <- list(Original = mask, Flip = mask[7:1,], Mirror = mask[,7:1], Transpose = t(mask))
+tab <- purrr::imap_dfr(maps, function(z, name) {
+  data.frame(View = name, Total = sum(z), Shared = sum(z * mask),
+             Mismatch = sum(z != mask))
+})
+stopifnot(all(tab$Mismatch == 2 * (tab$Total - tab$Shared)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check a coordinate transform against its inverse](hyperannotatr-at-registered-record.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

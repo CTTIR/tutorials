@@ -1,0 +1,277 @@
+---
+title: "Combining heterogeneous records"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Use three invented exports with one row per item, dated observations and a separate category dictionary."
+categories:
+  - Research Workflows
+  - workflow
+  - molpathR
+  - songR
+---
+
+## The question
+
+Use three invented exports with one row per item, dated observations and a separate category dictionary. A usable join should preserve the declared unit.
+
+## A worked route
+
+Each of forty-eight keys has three scheduled observations. Four dictionary entries assign a display label. dplyr checks the expected join relationships before the event time is derived. Crossing a score of 0.8 defines an event in this demonstration. A key with no crossing contributes follow-up through day twenty-eight. The code counts a crossing on the first observation as time zero.
+
+The table reports fractions of items crossing by two fixed visits. The survival package describes the complement of the cumulative event fraction over time. In this example everyone has the same scheduled follow-up, so the two approaches can be reconciled directly. Repeat after shortening follow-up for a few items. A missing late reading then leaves uncertainty about whether a crossing occurred.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Work from a dictionary and a one-to-many table
+set.seed(2026)
+master <- data.frame(id = 1:48, code = rep(1:4, 12))
+lookup <- data.frame(code = 1:4, label = LETTERS[1:4])
+visits <- data.frame(id = rep(1:48, each = 3), day = rep(c(0, 7, 28), 48),
+                     score = runif(144))
+stopifnot(!anyDuplicated(master$id), !anyDuplicated(lookup$code))
+print(dplyr::anti_join(master, lookup, by = "code"))
+dat <- dplyr::left_join(master, lookup, by = "code", relationship = "many-to-one") |>
+  dplyr::left_join(visits, by = "id", relationship = "one-to-many")
+stopifnot(nrow(dat) == 144)
+first <- dat |> dplyr::group_by(id, label) |>
+  dplyr::summarise(event = any(score > .8),
+    time = if (any(score > .8)) min(day[score > .8]) else max(day),
+    .groups = "drop")
+fit <- survival::survfit(survival::Surv(time, event) ~ label, first)
+print(summary(fit, times = c(7, 28)))
+tab <- first |> dplyr::group_by(label) |>
+  dplyr::summarise(Items = dplyr::n(), Events = sum(event),
+                   ByDay7 = mean(event & time <= 7), ByDay28 = mean(event))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Frequency Tables](../descriptive-statistics/frequency-tables.qmd)
+
+Compare field types and levels before importing. Keep unrecognised values separate from missing entries.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Separate missing codes from unknown categories"}
+
+```r
+codes <- c(master$code, NA, 99L)
+print(table(ifelse(is.na(codes),"missing",ifelse(codes %in% lookup$code,"known","other"))))
+stopifnot(!anyDuplicated(lookup$code))
+```
+
+:::
+
+### 2 · [Deduplicating bibliographic records with approximate matching](../meta-analysis/record-matching.qmd)
+
+Resolve duplicate identifiers using known pairs. Review approximate matches and preserve the original keys.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Retain the source string alongside every proposed match"}
+
+```r
+original <- c("A001", "A002", "A00Z", "A002")
+dictionary <- c("A001","A002","A003")
+distance <- adist(original, dictionary)
+print(data.frame(original, exact = match(original,dictionary),
+                 alternatives = rowSums(distance == apply(distance,1,min))))
+```
+
+:::
+
+### 3 · [Summary by Group](../descriptive-statistics/summary-by-group.qmd)
+
+Query one-to-many records and reconcile row counts. Separate repeated events from distinct items.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Count rows and distinct master records on both sides of the join"}
+
+```r
+print(c(incoming = nrow(master), joined = nrow(dat), distinct = dplyr::n_distinct(dat$id)))
+stopifnot(all(table(dat$id) == 3), !anyDuplicated(dat[c("id","day")]))
+```
+
+:::
+
+### 4 · [Kaplan-Meier Estimation](../survival-analysis/kaplan-meier.qmd)
+
+Define the first eligible observation and the last known follow-up. Compare a fixed date summary with a time-aware estimate.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Compare observed fractions with the time-based curve at day seven"}
+
+```r
+km <- summary(fit, times = 7)
+print(data.frame(group = km$strata, cumulative = 1 - km$surv))
+print(tab[c("label","ByDay7")])
+```
+
+:::
+
+### 5 · [Multiple Correspondence Analysis](../multivariate/multiple-correspondence-analysis.qmd)
+
+Project categories and inspect how a rare level affects the map. Retain a table of excluded records.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Project item categories without using the repeated visit rows as independent units"}
+
+```r
+features <- data.frame(label = factor(first$label), event = factor(first$event),
+                       baseline = factor(first$time == 0))
+projection <- FactoMineR::MCA(features, ncp = 2, graph = FALSE)
+print(round(projection$var$contrib, 2))
+```
+
+:::
+
+### 6 · [Facets and Panels](../visualisation/facets-and-panels.qmd)
+
+Link the overview to per-group panels. Recompute one panel from the saved query to check its denominator.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Put individual profiles in separate panels by category"}
+
+```r
+print(ggplot2::ggplot(dat, ggplot2::aes(day, score, group = id)) +
+  ggplot2::geom_line(alpha = .4) + ggplot2::facet_wrap(~ label) +
+  ggplot2::geom_hline(yintercept = .8, linetype = 2))
+```
+
+:::
+
+## Inspect the calculation
+
+Items stays at 12 throughout the table. Events ranges from 4 for C to 6 for A. ByDay7 ranges from 0.25 for B to 0.33333 for D. ByDay28 ranges from 0.33333 for C to 0.5 for A.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 5">
+<h3>Run the worked example for path 5</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-linked-records/comparison.png" alt="Items, Events, ByDay7, ByDay28 by label. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Items, Events, ByDay7, ByDay28 by label"><thead><tr><th scope="col">label</th><th scope="col">Items</th><th scope="col">Events</th><th scope="col">ByDay7</th><th scope="col">ByDay28</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>12</td><td>6</td><td>0.3333333</td><td>0.5</td></tr>
+<tr><th scope="row">B</th><td>12</td><td>5</td><td>0.25</td><td>0.4166667</td></tr>
+<tr><th scope="row">C</th><td>12</td><td>4</td><td>0.3333333</td><td>0.3333333</td></tr>
+<tr><th scope="row">D</th><td>12</td><td>4</td><td>0.3333333</td><td>0.3333333</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-linked-records/example.R" download="workflow-linked-records-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-linked-records/observations.csv" download="workflow-linked-records-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-linked-records/comparison.csv" download="workflow-linked-records-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-linked-records/comparison.png" download="workflow-linked-records-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Work from a dictionary and a one-to-many table
+set.seed(2026)
+master <- data.frame(id = 1:48, code = rep(1:4, 12))
+lookup <- data.frame(code = 1:4, label = LETTERS[1:4])
+visits <- data.frame(id = rep(1:48, each = 3), day = rep(c(0, 7, 28), 48),
+                     score = runif(144))
+stopifnot(!anyDuplicated(master$id), !anyDuplicated(lookup$code))
+print(dplyr::anti_join(master, lookup, by = "code"))
+dat <- dplyr::left_join(master, lookup, by = "code", relationship = "many-to-one") |>
+  dplyr::left_join(visits, by = "id", relationship = "one-to-many")
+stopifnot(nrow(dat) == 144)
+first <- dat |> dplyr::group_by(id, label) |>
+  dplyr::summarise(event = any(score > .8),
+    time = if (any(score > .8)) min(day[score > .8]) else max(day),
+    .groups = "drop")
+fit <- survival::survfit(survival::Surv(time, event) ~ label, first)
+print(summary(fit, times = c(7, 28)))
+tab <- first |> dplyr::group_by(label) |>
+  dplyr::summarise(Items = dplyr::n(), Events = sum(event),
+                   ByDay7 = mean(event & time <= 7), ByDay28 = mean(event))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Separate missing codes from unknown categories
+  codes <- c(master$code, NA, 99L)
+  print(table(ifelse(is.na(codes),"missing",ifelse(codes %in% lookup$code,"known","other"))))
+  stopifnot(!anyDuplicated(lookup$code))
+
+  # 2. Retain the source string alongside every proposed match
+  original <- c("A001", "A002", "A00Z", "A002")
+  dictionary <- c("A001","A002","A003")
+  distance <- adist(original, dictionary)
+  print(data.frame(original, exact = match(original,dictionary),
+                   alternatives = rowSums(distance == apply(distance,1,min))))
+
+  # 3. Count rows and distinct master records on both sides of the join
+  print(c(incoming = nrow(master), joined = nrow(dat), distinct = dplyr::n_distinct(dat$id)))
+  stopifnot(all(table(dat$id) == 3), !anyDuplicated(dat[c("id","day")]))
+
+  # 4. Compare observed fractions with the time-based curve at day seven
+  km <- summary(fit, times = 7)
+  print(data.frame(group = km$strata, cumulative = 1 - km$surv))
+  print(tab[c("label","ByDay7")])
+
+  # 5. Project item categories without using the repeated visit rows as independent units
+  features <- data.frame(label = factor(first$label), event = factor(first$event),
+                         baseline = factor(first$time == 0))
+  projection <- FactoMineR::MCA(features, ncp = 2, graph = FALSE)
+  print(round(projection$var$contrib, 2))
+
+  # 6. Put individual profiles in separate panels by category
+  print(ggplot2::ggplot(dat, ggplot2::aes(day, score, group = id)) +
+    ggplot2::geom_line(alpha = .4) + ggplot2::facet_wrap(~ label) +
+    ggplot2::geom_hline(yintercept = .8, linetype = 2))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Deduplicating bibliographic records with approximate matching](../meta-analysis/record-matching.qmd)
+- [Deduplicating bibliographic records with approximate matching](../meta-analysis/record-matching.qmd)
+- [Workflow directory](../../workflows.qmd#path-5)

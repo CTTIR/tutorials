@@ -1,0 +1,122 @@
+---
+title: "Reconcile file sizes before importing an archive · harbouR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a stored file be larger than its original?"
+categories:
+  - Research Tools in R
+  - harbouR
+  - dplyr
+---
+
+## Why can a stored file be larger than its original?
+
+A data archive may contain a mix of tiny documents, directory entries and larger files. A separate representation for each small entry has overhead. The difference between original and stored size can therefore be negative. This exercise examines the small teaching archive supplied by harbouR before extracting any assets or reading a table.
+
+## Set up the calculation
+
+The calculation uses harbouR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hb_read_dtable and inspect the object passed to it before running the remaining lines. The input file contains 7 records. The results table has 7 rows, identified by the Entry column.
+
+Begin with a small inventory that can be inspected line by line. Keep one stable row number for each original entry and make the result of a rule an additional column. This makes it possible to revisit a decision without having to reconstruct the earlier input from aggregated output. The downloaded data contain the teaching labels, sizes or logical indicators used in the comparison. The script loads any required package examples.
+
+## Read the comparison
+
+The two nonempty entries have original lengths of 12 and 85 bytes. Their stored lengths are 17 and 90. Each contributes minus five bytes to the difference column. Treating every zero-length entry as an ordinary file and averaging ratios would introduce division by zero. The additive difference stays defined for the whole inventory.
+
+Stored ranges from 0 to 90. Difference ranges from -5 to 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The total difference must equal the difference of the totals. That identity checks arithmetic and sign. It cannot certify that an import is complete. For that purpose compare the expected list of entries and the rows of each imported table with their source.
+
+## Try a change
+
+Calculate one ratio from the sums of both columns and compare it with the unweighted mean of the two ratios for nonempty entries. Which one would you use to estimate the combined size of a second copy of this inventory? Include archive headers separately if you need the exact size on disk.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/harbour-hb-read-dtable/comparison.png" alt="Stored, Original, Difference by Entry. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Stored, Original, Difference by Entry"><thead><tr><th scope="col">Entry</th><th scope="col">Stored</th><th scope="col">Original</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>17</td><td>12</td><td>-5</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>90</td><td>85</td><td>-5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/harbour-hb-read-dtable/example.R" download="harbour-hb-read-dtable-example.R" class="no-external-icon">R script</a><a href="../../examples/harbour-hb-read-dtable/observations.csv" download="harbour-hb-read-dtable-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/harbour-hb-read-dtable/comparison.csv" download="harbour-hb-read-dtable-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/harbour-hb-read-dtable/comparison.png" download="harbour-hb-read-dtable-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4214)
+path <- system.file("extdata", "example.dtable", package = "harbouR")
+stopifnot(file.exists(path))
+base <- harbouR::hb_read_dtable(path, assets = "none")
+dat <- dplyr::transmute(base$assets, Entry = seq_along(filename),
+                        Stored = as.numeric(compressed_size),
+                        Original = as.numeric(uncompressed_size))
+tab <- dplyr::mutate(dat, Difference = Original - Stored)
+stopifnot(sum(tab$Difference) == sum(dat$Original) - sum(dat$Stored))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Find accidental matches in sample labels](../spatial-imaging/cellreportr-cr-marker-rules.qmd)
+- [Measure what each dictionary entry adds to a match](scimapr-sm-affiliation-match.qmd)
+- [harbouR example and implementation](https://github.com/CTTIR/harbouR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

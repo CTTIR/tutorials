@@ -1,6 +1,7 @@
 ---
 title: Resolution and Aliasing
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Understanding the confounding structure of fractional factorial designs
 categories:
   - Experimental Design
@@ -51,6 +52,96 @@ design.info(res6)$aliased
 ## Interpretation
 
 A reporting sentence: "The $2^{7-4}_{\text{III}}$ design used 8 runs to screen seven two-level factors, with main effects aliased with two-factor interactions; the design is appropriate when only main effects are expected to matter and would not be appropriate if interaction effects were of interest. The $2^{7-2}_{\text{IV}}$ design used 32 runs to study the same factor set with main effects clear of two-factor interactions, at the cost of four-fold more experimentation. The complete alias chain is reported in Supplementary Table S1." Always document resolution and alias chain.
+
+## Checking an alias by multiplying columns
+
+Write down all eight combinations of three independent two-level factors A, B and C, coding the levels as minus one and plus one. Create a fourth column D by multiplying A, B and C within each row. This gives a half fraction of the sixteen combinations that would otherwise be needed for four factors.
+
+Now calculate the product of C and D. Substituting the construction of D gives A times B times the square of C. Since the square is always one, the result equals the product of A and B in every row. The two interaction columns are identical. An apparently large contrast for the first interaction is equally compatible with an effect of the second, or a combination of the two.
+
+This example also explains why checking correlations among the main columns is insufficient. Every pair of main columns can be orthogonal while those interaction columns coincide. Form the full matrix of effects you intend to estimate and compare its rank with its column count. If the contrast of interest is ambiguous, add observations from the complementary fraction or redesign the experiment to separate the particular effects that matter.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/resolution-aliasing/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-1.31837</td><td>-1.01516</td><td>0.3032098</td></tr>
+<tr><th scope="row">2</th><td>0.7260053</td><td>1.249215</td><td>0.5232099</td></tr>
+<tr><th scope="row">3</th><td>0.2721801</td><td>0.2976662</td><td>0.02548609</td></tr>
+<tr><th scope="row">4</th><td>-1.826282</td><td>-1.002033</td><td>0.8242492</td></tr>
+<tr><th scope="row">5</th><td>0.3262208</td><td>0.8450739</td><td>0.5188531</td></tr>
+<tr><th scope="row">6</th><td>0.2894856</td><td>0.8451477</td><td>0.5556621</td></tr>
+<tr><th scope="row">7</th><td>0.3697182</td><td>0.9539068</td><td>0.5841886</td></tr>
+<tr><th scope="row">8</th><td>1.815928</td><td>2.761534</td><td>0.9456062</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/resolution-aliasing/example.R" download="resolution-aliasing-example.R" class="no-external-icon">R script</a><a href="../../examples/resolution-aliasing/observations.csv" download="resolution-aliasing-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/resolution-aliasing/comparison.csv" download="resolution-aliasing-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/resolution-aliasing/comparison.png" download="resolution-aliasing-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(6326669)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

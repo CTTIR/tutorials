@@ -1,0 +1,127 @@
+---
+title: "Separate wording changes from paired score changes (simulation) · delphyr"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can responses be paired when the question has changed?"
+categories:
+  - Research Tools in R
+  - delphyr
+  - dplyr
+---
+
+## Can responses be paired when the question has changed?
+
+Repeated ratings are easiest to compare when the same panel member answers the same question on the same scale. In this example the wording of the third item changes between rounds. An artificial shift is added to that item to demonstrate how a revised instrument can influence an apparent change.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to delphyr::record_item_comparability against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 30 records and the result has 5 rows.
+
+A rule can classify the numerical evidence for an item. Deciding whether to carry that item forward also involves a judgement about its content and wording. Keep the original value alongside any decision about its use. That separation allows another analyst to recompute the numerical comparison while reading the recorded reason independently.
+
+## Read the comparison
+
+Four unchanged items have an average increase of one half of a point. The revised item increases by two and a half points. The extra change was introduced during construction of the example. With real observations the data alone would not reveal how much of that difference came from new wording.
+
+Difference ranges from 0.5 to 2.5. ChangedVersion ranges from 0 to 6. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Keep version identifiers and the reasons for any judgement about comparability alongside the scores. Matching row keys establishes that the same people responded. It cannot establish that the revised question still measures the same quantity.
+
+## Try a change
+
+Exclude the revised item and compare the average of the remaining differences with the average over all five. Repeat after changing the number of panel members who answer the revised item. Compare weighting every pair equally with weighting every item equally.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/delphyr-record-item-comparability/comparison.png" alt="Difference, SameVersion, ChangedVersion by Item. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Difference, SameVersion, ChangedVersion by Item"><thead><tr><th scope="col">Item</th><th scope="col">Difference</th><th scope="col">SameVersion</th><th scope="col">ChangedVersion</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.5</td><td>6</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.5</td><td>6</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>2.5</td><td>0</td><td>6</td></tr>
+<tr><th scope="row">4</th><td>0.5</td><td>6</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>0.5</td><td>6</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/delphyr-record-item-comparability/example.R" download="delphyr-record-item-comparability-example.R" class="no-external-icon">R script</a><a href="../../examples/delphyr-record-item-comparability/observations.csv" download="delphyr-record-item-comparability-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/delphyr-record-item-comparability/comparison.csv" download="delphyr-record-item-comparability-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/delphyr-record-item-comparability/comparison.png" download="delphyr-record-item-comparability-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4145)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- delphyr::record_item_comparability
+planned <- quote(delphyr::record_item_comparability(repo, actor, study_id, item_code, dimension_code, previous_version, current_version, comparable, reason, command_id))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- expand.grid(Panel = 1:6, Item = 1:5)
+dat$Before <- with(dat, 3 + (Panel + Item) %% 4)
+dat$After <- with(dat, pmin(9, Before + (Panel %% 2) + 2 * (Item == 3)))
+dat$Revised <- dat$Item == 3
+tab <- dplyr::summarise(dplyr::group_by(dat, Item), Difference = mean(After - Before),
+                        SameVersion = sum(!Revised), ChangedVersion = sum(Revised))
+stopifnot(all(tab$SameVersion + tab$ChangedVersion == 6))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare an item decision with a numerical rule (simulation)](delphyr-record-item-decision.qmd)
+- [delphyr example and implementation](https://github.com/CTTIR/delphyR/tree/main/packages/delphyr)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,133 @@
+---
+title: "Make heatmap order independent of the input file · reflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can two heatmaps preserve the same row and column order after a shuffle?"
+categories:
+  - Data Visualisation
+  - reflowR
+  - ggplot2
+---
+
+## How can two heatmaps preserve the same row and column order after a shuffle?
+
+A table is often sorted for convenience just before plotting. If the order on a heatmap follows the first occurrence of each name, the same measurements can appear to form a different pattern after sorting. Define a reusable recipe containing the category order, the numerical field, the reference value and a stable row key.
+
+## Set up the calculation
+
+The calculation uses reflowR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to reflow_figure_recipe and inspect the object passed to it before running the remaining lines. The input file contains 24 records. The results table has 6 rows, identified by the Sample column.
+
+An explicit display specification makes a figure easier to review after a change of input or a move to a different publication format. Record the role of each colour, the ordering of categories and the treatment of empty cells. Keep the numeric table with the chart. The script saves the illustrated result separately from the numerical comparison so that both can be inspected at their original sizes.
+
+## Read the comparison
+
+![](../../examples/reflowr-reflow-figure-recipe/detail.png){fig-alt="Six columns run from F to A with four marker rows in each column." width="100%"}
+
+Six columns run from F to A with four marker rows in each column. F first appears in sixth position in the shuffled table, yet the recipe puts it at the left edge. The row labelled by a sample in the comparison table shows its intended position and its order of appearance separately from the mean measurement.
+
+Position ranges from 1 to 6. Mean ranges from -0.9566 to 0.67312. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Train both heatmaps, sort their drawn tiles by horizontal and vertical coordinates and compare the resulting colour sequences. Keep the original scores as a second check because distinct values can be rounded to the same rendered colour. Character keys prevent accidental treatment of identifiers as measurements.
+
+## Try a change
+
+Sort the input by decreasing score and plot again using the same recipe. Then reverse only the declared horizontal order. The first experiment should preserve each tile position. The second should mirror the columns while keeping each measurement attached to its original pair of names.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/reflowr-reflow-figure-recipe/comparison.png" alt="Position, Initial, Mean by Sample. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Position, Initial, Mean by Sample"><thead><tr><th scope="col">Sample</th><th scope="col">Position</th><th scope="col">Initial</th><th scope="col">Mean</th></tr></thead><tbody>
+<tr><th scope="row">F</th><td>1</td><td>6</td><td>0.2678045</td></tr>
+<tr><th scope="row">E</th><td>2</td><td>2</td><td>-0.9565964</td></tr>
+<tr><th scope="row">D</th><td>3</td><td>5</td><td>0.6731239</td></tr>
+<tr><th scope="row">C</th><td>4</td><td>3</td><td>-0.3614985</td></tr>
+<tr><th scope="row">B</th><td>5</td><td>4</td><td>-0.4730484</td></tr>
+<tr><th scope="row">A</th><td>6</td><td>1</td><td>0.4583405</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/reflowr-reflow-figure-recipe/example.R" download="reflowr-reflow-figure-recipe-example.R" class="no-external-icon">R script</a><a href="../../examples/reflowr-reflow-figure-recipe/observations.csv" download="reflowr-reflow-figure-recipe-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/reflowr-reflow-figure-recipe/comparison.csv" download="reflowr-reflow-figure-recipe-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/reflowr-reflow-figure-recipe/comparison.png" download="reflowr-reflow-figure-recipe-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4602)
+dat <- expand.grid(Sample = LETTERS[1:6], Marker = paste0("M", 1:4), stringsAsFactors = FALSE)
+dat$Key <- paste0("P", seq_len(nrow(dat)))
+dat$Score <- rnorm(nrow(dat))
+dat <- dat[sample(nrow(dat)), ]
+recipe <- reflowR::reflow_figure_recipe("tile_heatmap",
+  mapping = c(x = "Sample", y = "Marker", value = "Score"), row_key = "Key",
+  levels = list(x = rev(LETTERS[1:6]), y = paste0("M", 1:4)), midpoint = 0,
+  labels = list(title = "Fixed order", x = "Sample", y = "Marker", fill = "Score"))
+g <- reflowR::reflow_figure_plot(dat, recipe)$plot
+a <- ggplot2::ggplot_build(g)$data[[1]]
+b <- ggplot2::ggplot_build(reflowR::reflow_figure_plot(dat[order(dat$Key), ], recipe)$plot)$data[[1]]
+values <- function(x) x$fill[order(x$x, x$y)]
+stopifnot(identical(values(a), values(b)))
+tab <- data.frame(Sample = recipe$levels$x, Position = 1:6,
+                  Initial = match(recipe$levels$x, unique(dat$Sample)),
+                  Mean = as.numeric(tapply(dat$Score, dat$Sample, mean)[recipe$levels$x]))
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep empty combinations visible in a categorical matrix](../spatial-imaging/phenoscapr-plotalterationmatrix.qmd)
+- [Inspect a page palette in both reading modes](reflowr-reflow-preview.qmd)
+- [reflowR example and implementation](https://github.com/CTTIR/reflowR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

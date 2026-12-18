@@ -1,0 +1,119 @@
+---
+title: "Separating a level shift from a slope change"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should we describe an abrupt change followed by a gradual divergence from an existing trend?"
+categories:
+  - Time-Series Analysis
+  - nlme
+  - stats
+---
+
+## How should we describe an abrupt change followed by a gradual divergence from an existing trend?
+
+Mark time 41 as a prespecified transition in an eighty-point series. The earlier observations define a baseline line. Two new terms enter the model at the transition. A binary indicator turns on immediately, while elapsed time since the transition starts at zero and grows by one for every later observation.
+
+## Building the comparison
+
+This coding gives the coefficient of the indicator a direct interpretation. It measures the gap at the transition relative to continuation of the earlier line. The coefficient on elapsed time describes the change in slope. Add it to the original slope to obtain the slope after the transition. At ten periods after the change the fitted gap is the jump plus ten times the slope change.
+
+The simulation adds positively correlated errors. Fit the same design with ordinary least squares and with generalised least squares using a first-order residual correlation structure. Comparing the same terms side by side shows how reweighting observations affects the estimates and their uncertainty. In particular, adjacent large residuals may belong to a single persistent fluctuation.
+
+## Reading the results
+
+The fitted generalised slope is about 0.052 before the change. Adding the estimated change of about minus 0.114 gives a later slope near minus 0.062. The estimated jump of about 3.35 is larger than the simulated shift of two. Even a correctly specified stochastic model can give a visibly different estimate in one short realisation.
+
+For the jump alone the standard error rises from approximately 0.265 to 0.427 after allowing for correlation. Comparing only the two jump estimates would miss this change in precision.
+
+## A further experiment
+
+Inspect residual autocorrelations after each fit and repeat the simulation with no shift. If the transition date was chosen by searching for the largest change, the ordinary fixed-date standard errors ignore that search. Examine concurrent changes in measurement, seasonal structure and the plausibility of extending the early trend before assigning a cause.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Separating a level shift from a slope change">
+<h3>Separating a level shift from a slope change</h3>
+<img class="example-static" loading="lazy" src="../../examples/interrupted-series/comparison.png" alt="OLS, GLS, SEols, SEgls by Term. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="OLS, GLS, SEols, SEgls by Term"><thead><tr><th scope="col">Term</th><th scope="col">OLS</th><th scope="col">GLS</th><th scope="col">SEols</th><th scope="col">SEgls</th></tr></thead><tbody>
+<tr><th scope="row">Start</th><td>8.778255</td><td>8.671432</td><td>0.1906732</td><td>0.3695779</td></tr>
+<tr><th scope="row">Slope</th><td>0.04929619</td><td>0.05230196</td><td>0.008104588</td><td>0.01504539</td></tr>
+<tr><th scope="row">Jump</th><td>3.284269</td><td>3.354738</td><td>0.2647361</td><td>0.4265537</td></tr>
+<tr><th scope="row">Change</th><td>-0.1066705</td><td>-0.1139267</td><td>0.01146162</td><td>0.02306594</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/interrupted-series/example.R" download="interrupted-series-example.R" class="no-external-icon">R script</a><a href="../../examples/interrupted-series/observations.csv" download="interrupted-series-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/interrupted-series/comparison.csv" download="interrupted-series-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/interrupted-series/comparison.png" download="interrupted-series-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(840)
+dat <- data.frame(t=1:80)
+dat$after <- as.numeric(dat$t>=41)
+dat$since <- pmax(0,dat$t-41)
+dat$y <- 8+.1*dat$t+2*dat$after-.18*dat$since+
+         as.numeric(arima.sim(list(ar=.65),n=80,sd=.55))
+ols <- lm(y~t+after+since,dat)
+gls <- nlme::gls(y~t+after+since,data=dat,
+                 correlation=nlme::corAR1(form=~t))
+tab <- data.frame(Term=c("Start","Slope","Jump","Change"),
+                  OLS=coef(ols),GLS=coef(gls),
+                  SEols=sqrt(diag(vcov(ols))),SEgls=sqrt(diag(vcov(gls))))
+print(coef(gls$modelStruct$corStruct,unconstrained=FALSE))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Changepoint Detection](changepoint-detection.qmd)
+- [Moving-block bootstrap for a series mean](moving-block-bootstrap.qmd)
+- [nlme package documentation](https://cran.r-project.org/package=nlme)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)

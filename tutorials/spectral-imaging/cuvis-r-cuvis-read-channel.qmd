@@ -1,0 +1,127 @@
+---
+title: "Verify a rectangular channel read against a known pattern (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which array element belongs to the centre of a requested window?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - matrixStats
+---
+
+## Which array element belongs to the centre of a requested window?
+
+A simple test image can encode the row in its hundreds digit and the column in its last digits. Reading the value 306 then identifies row three and column six. This construction makes small indexing errors easy to diagnose without comparing long rows of arbitrary intensities.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_read_channel against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with matrixStats on artificial data. No external model, instrument or service is run. The downloadable input has 63 records and the result has 4 rows.
+
+A stored channel needs a name, a frame association and a definition of its axes. Write those attributes down before comparing the values. The simulation changes just one part of that description at a time. This makes the numerical consequence visible even if a real acquisition session is unavailable.
+
+## Read the comparison
+
+The requested columns run from four through eight. The centre is column six, so the first selected row has a median of 206. Shifting the window by one column adds one to every row summary. Moving it down one row would add one hundred instead. These signatures separate two otherwise similar off-by-one errors.
+
+Centre ranges from 206 to 506. Shifted ranges from 207 to 507. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare corner values and dimensions before measuring a real subset. Check whether row and column selections are relative to the stored array or to a displayed crop. A band position is meaningful only in combination with the channel key and its documented order.
+
+## Try a change
+
+Request an even number of columns and calculate the expected median of the two middle entries. Then reverse the columns and examine the corners. The row median survives reversal, illustrating why a summary can agree even when the orientation is wrong.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-read-channel/comparison.png" alt="Centre, Expected, Shifted by Row. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Centre, Expected, Shifted by Row"><thead><tr><th scope="col">Row</th><th scope="col">Centre</th><th scope="col">Expected</th><th scope="col">Shifted</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>206</td><td>206</td><td>207</td></tr>
+<tr><th scope="row">3</th><td>306</td><td>306</td><td>307</td></tr>
+<tr><th scope="row">4</th><td>406</td><td>406</td><td>407</td></tr>
+<tr><th scope="row">5</th><td>506</td><td>506</td><td>507</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-read-channel/example.R" download="cuvis-r-cuvis-read-channel-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-read-channel/observations.csv" download="cuvis-r-cuvis-read-channel-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-read-channel/comparison.csv" download="cuvis-r-cuvis-read-channel-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-read-channel/comparison.png" download="cuvis-r-cuvis-read-channel-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4134)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_read_channel
+planned <- quote(cuvis.r::cuvis_read_channel(measurement, key, rows = 2:5, cols = 4:8, bands = 1L))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- expand.grid(Row = 1:7, Column = 1:9)
+dat$Value <- 100 * dat$Row + dat$Column
+image <- matrix(dat$Value, 7, 9)
+tile <- image[2:5, 4:8]
+tab <- data.frame(Row = 2:5, Centre = matrixStats::rowMedians(tile),
+                  Expected = 100 * (2:5) + 6, Shifted = rowMeans(image[2:5, 5:9]))
+stopifnot(all(tab$Centre == tab$Expected))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inventory channels before combining measurements (simulation)](cuvis-r-cuvis-channels.qmd)
+- [Align an auxiliary image with its primary frame (simulation)](hypervideor-hv-channel.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

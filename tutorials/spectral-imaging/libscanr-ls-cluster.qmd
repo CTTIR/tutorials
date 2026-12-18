@@ -1,0 +1,128 @@
+---
+title: "A silhouette comparison for clusters of spectra · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many groups are visible in a collection of simulated spectra?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - cluster
+---
+
+## How many groups are visible in a collection of simulated spectra?
+
+Thirty spectra contain one of three moving peaks plus small background fluctuations. The example hides the generating labels while fitting a hierarchy and cuts it into two through seven groups. A silhouette compares each observation with members of its own cluster and the nearest alternative cluster.
+
+## Set up the calculation
+
+The calculation uses libscanR with cluster. Start with the supplied R script in an empty working directory. Find the call to ls_cluster and inspect the object passed to it before running the remaining lines. The input file contains 30 records. The results table has 6 rows, identified by the Clusters column.
+
+The wavelength vector is shared across all spectra in this exercise. Before combining scans from different sources, check the measurement units, channel order and spacing. Two tables with the same number of columns may cover different physical bands. A good diagnostic overlays several curves against their wavelength coordinates and marks the channels used by the calculation. Any interpolation to a common grid should be documented alongside the original grid.
+
+## Read the comparison
+
+The average silhouette reaches about 0.60 for three groups. The smallest silhouette is positive there, whereas some finer cuts give a negative value for at least one observation. Reporting only the average could conceal a poorly placed point. The size of the smallest cluster helps interpret a high score obtained by splitting off very few observations.
+
+Average ranges from 0.19667 to 0.60388. Smallest ranges from 3 to 10. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference distances are calculated on the scaled wavelength columns. The smallest cluster size and the worst individual silhouette complement the mean. Very small clusters can be unstable when observations are perturbed. Inspecting which rows move between neighbouring cuts helps distinguish a weak split from a genuinely isolated set of spectra.
+
+## Try a change
+
+Move the three peak positions closer together and repeat the sweep. Compare the selected partition with the known generating labels only after fitting. Standardisation affects the distances, so apply it consistently to clustering and silhouette calculation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-cluster/comparison.png" alt="Average, Minimum, Smallest by Clusters. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Average, Minimum, Smallest by Clusters"><thead><tr><th scope="col">Clusters</th><th scope="col">Average</th><th scope="col">Minimum</th><th scope="col">Smallest</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>0.4453948</td><td>0.2285115</td><td>10</td></tr>
+<tr><th scope="row">3</th><td>0.6038793</td><td>0.5442127</td><td>10</td></tr>
+<tr><th scope="row">4</th><td>0.4810908</td><td>0.1149233</td><td>4</td></tr>
+<tr><th scope="row">5</th><td>0.3560561</td><td>0.0576066</td><td>3</td></tr>
+<tr><th scope="row">6</th><td>0.2015387</td><td>-0.01578873</td><td>3</td></tr>
+<tr><th scope="row">7</th><td>0.1966717</td><td>-0.01578873</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-cluster/example.R" download="libscanr-ls-cluster-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-cluster/observations.csv" download="libscanr-ls-cluster-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-cluster/comparison.csv" download="libscanr-ls-cluster-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-cluster/comparison.png" download="libscanr-ls-cluster-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4438)
+wave <- seq(400,430,by=1)
+group <- rep(1:3,each=10)
+x <- t(vapply(1:30,function(i)
+  dnorm(wave,401+group[i]*7,3)+runif(length(wave),0,.03),numeric(length(wave))))
+dat <- data.frame(sample=paste0("s",1:30),group=group,x)
+specs <- lapply(1:30,function(i)
+  libscanR::ls_spectrum(wave,x[i,],metadata=list(sample_id=dat$sample[i])))
+dataset <- libscanR::ls_dataset(specs)
+tab <- purrr::map_dfr(2:7,function(k) {
+  fit <- libscanR::ls_cluster(dataset,method="hclust",k=k)
+  score <- cluster::silhouette(as.integer(fit$cluster),dist(scale(x)))
+  data.frame(Clusters=k,Average=mean(score[,3]),Minimum=min(score[,3]),
+             Smallest=min(table(fit$cluster)))
+})
+stopifnot(all(abs(tab$Average)<=1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [How the integration window changes a spectral peak area](libscanr-ls-peak-area.qmd)
+- [Recover a spectral subspace with two PCA implementations](libscanr-ls-pca.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [cluster documentation and references](https://cran.r-project.org/package=cluster)

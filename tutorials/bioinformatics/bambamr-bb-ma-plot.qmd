@@ -1,0 +1,134 @@
+---
+title: "Reading a mean-difference plot under changing precision · bambamR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why do low-average features form a wider cloud of effects?"
+categories:
+  - "Bioinformatics"
+  - bambamR
+  - stats
+---
+
+## Why do low-average features form a wider cloud of effects?
+
+Create anonymous feature means spanning three orders of magnitude. The simulated error scale decreases as the mean rises. Plant positive and negative effects in two subsets and use the known error scale to construct two-sided probabilities. Divide the features into eight equally populated bins for a numerical check on the display.
+
+![Reading a mean-difference plot under changing precision](../../examples/bambamr-bb-ma-plot/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `bambamR::bb_ma_plot()` to follow the example. Look for Bin 1 and 8 in the table. These give the low and high values of Mean, respectively 15.13457 and 6341.264. Select Bin 8 to see how the values line up in a single case. Its readings are Mean 6341.264, Spread 0.6400667, Selected 19.
+
+Choose **Explore relationships** and put Mean on the horizontal axis and Spread on the vertical axis. Follow the row slider from 1 to 8. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+The spread within each bin combines simulation noise with variation in the planted effects. Restrict a second calculation to the known zero-effect rows to isolate the noise pattern. Compare the number passing the adjusted probability threshold across bins. A large cloud at small means can coexist with few precise estimates. This exercise starts from simulated summaries and does not fit a count model.
+
+## Keep the simulation truth available
+
+Anonymous feature labels let us check a display without attaching a substantive interpretation to a particular row. Save the indices affected by the artificial shift before sorting anything. After plotting, join the selected points back to those indices and count how many planted changes were retained. Repeat across seeds to learn which apparent patterns recur. A single picture is useful for explaining the graphic and insufficient for evaluating an entire statistical procedure.
+
+## Reproduce the result in R
+
+The accompanying extract contains 400 rows with the following fields in file order — `gene`, `basemean`, `log2fc`, `pvalue`, `padj`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore bb_ma_plot() with bambamR">
+<h3>Explore bb_ma_plot() with bambamR</h3>
+<img class="example-static" loading="lazy" src="../../examples/bambamr-bb-ma-plot/comparison.png" alt="Mean, Spread, Selected by Bin. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, Selected by Bin"><thead><tr><th scope="col">Bin</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">Selected</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>15.13457</td><td>1.038422</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>31.93708</td><td>0.9920729</td><td>3</td></tr>
+<tr><th scope="row">3</th><td>77.53711</td><td>0.8607926</td><td>8</td></tr>
+<tr><th scope="row">4</th><td>206.4798</td><td>0.7588173</td><td>16</td></tr>
+<tr><th scope="row">5</th><td>495.7167</td><td>0.6215329</td><td>15</td></tr>
+<tr><th scope="row">6</th><td>1086.063</td><td>0.6249606</td><td>19</td></tr>
+<tr><th scope="row">7</th><td>2539.168</td><td>0.5845958</td><td>16</td></tr>
+<tr><th scope="row">8</th><td>6341.264</td><td>0.6400667</td><td>19</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bambamr-bb-ma-plot/example.R" download="bambamr-bb-ma-plot-example.R" class="no-external-icon">R script</a><a href="../../examples/bambamr-bb-ma-plot/observations.csv" download="bambamr-bb-ma-plot-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/bambamr-bb-ma-plot/comparison.csv" download="bambamr-bb-ma-plot-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bambamr-bb-ma-plot/comparison.png" download="bambamr-bb-ma-plot-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(bambamR)
+set.seed(2026)
+n <- 400
+mu <- 10^runif(n, 1, 4)
+se <- .12 + 3/sqrt(mu)
+effect <- rnorm(n, sd = se) + rep(c(-1,1,0,0,0), each = 80)
+prob <- 2*stats::pnorm(-abs(effect/se))
+dat <- data.frame(gene = paste0("F", seq_len(n)), basemean = mu,
+                  log2fc = effect, pvalue = prob, padj = stats::p.adjust(prob, "BH"))
+p <- bb_ma_plot(dat, p_cutoff = .05)
+tab <- dat |>
+  dplyr::mutate(Bin = dplyr::ntile(basemean, 8)) |>
+  dplyr::group_by(Bin) |>
+  dplyr::summarise(Mean = mean(basemean), Spread = stats::sd(log2fc),
+                   Selected = sum(padj < .05), .groups = "drop")
+tab <- as.data.frame(tab)
+ggplot2::ggsave("detail.png", p, width = 8.5, height = 5.7, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count selected features across all eight mean bins. Summation is valid because each feature belongs to exactly one bin.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Selected)
+```
+
+The result from the supplied file is **96**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Reading row-standardised feature heatmaps](../bioinformatics/bambamr-bb-heatmap.qmd)
+- [Counting both tails of a volcano plot](../bioinformatics/bambamr-bb-volcano.qmd)
+- [bambamR in the package guide](../../methods.qmd#bambamr) · [source for the example version](https://github.com/CTTIR/bambamR/tree/e5dfcefb33fa61a36bbe3c2bf938e5369a07c67a) · [R package versions](../../examples/packages.csv)

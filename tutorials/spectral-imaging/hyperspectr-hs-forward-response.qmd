@@ -1,0 +1,126 @@
+---
+title: "Integrate an instrument response across a spectrum · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When is the value at a band centre a poor approximation to a measurement?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - purrr
+---
+
+## When is the value at a band centre a poor approximation to a measurement?
+
+Consider an instrument whose response rises linearly to a maximum at 600 nanometres and tapers on both sides. A measured band combines signal from the entire response interval. To reconstruct it, integrate the product of signal and sensitivity and divide by the integrated sensitivity. The example uses five synthetic peaks sampled at common wavelengths.
+
+## Set up the calculation
+
+The calculation uses hyperspectR with purrr. Start with the supplied R script in an empty working directory. Find the call to hs_forward_response and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 5 rows, identified by the Signal column.
+
+A change in instrument response can alter a prediction even when the underlying spectrum has stayed the same. Separate the physical mapping of wavelengths from the statistical decision that follows it. A response curve describes how signals are combined into a band. A transfer evaluation asks how a fitted decision behaves on groups left out of both fitting and calibration.
+
+## Read the comparison
+
+For P600 the central sample equals one. The response-weighted integral is about 0.557 because neighbouring wavelengths carry smaller values. For P540 the central sample is near 0.03, yet the response includes enough of the displaced peak to raise the integrated value to about 0.192. The direction of the centre approximation error depends on the shape.
+
+Integral ranges from 0.19182 to 0.55719. Centre ranges from 0.029729 to 1. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Both implementations treat the supplied samples as a piecewise linear signal. The package integrates products over successive intervals. The independent calculation uses a fine grid with normalised weights. Equal results for P540 and P660 offer a separate symmetry check that is independent of the quadrature resolution.
+
+## Try a change
+
+Make the triangle narrower while keeping its support within the measured wavelengths. Repeat the dense-grid calculation and trace the change for each peak. Next shift the response centre by one grid interval and identify which mirror pairs cease to agree.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-forward-response/comparison.png" alt="Integral, DenseGrid, Centre by Signal. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Integral, DenseGrid, Centre by Signal"><thead><tr><th scope="col">Signal</th><th scope="col">Integral</th><th scope="col">DenseGrid</th><th scope="col">Centre</th></tr></thead><tbody>
+<tr><th scope="row">P540</th><td>0.191821</td><td>0.191821</td><td>0.02972922</td></tr>
+<tr><th scope="row">P570</th><td>0.4294387</td><td>0.4294387</td><td>0.4152368</td></tr>
+<tr><th scope="row">P600</th><td>0.5571949</td><td>0.557195</td><td>1</td></tr>
+<tr><th scope="row">P630</th><td>0.4294387</td><td>0.4294387</td><td>0.4152368</td></tr>
+<tr><th scope="row">P660</th><td>0.191821</td><td>0.191821</td><td>0.02972922</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-forward-response/example.R" download="hyperspectr-hs-forward-response-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-forward-response/observations.csv" download="hyperspectr-hs-forward-response-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperspectr-hs-forward-response/comparison.csv" download="hyperspectr-hs-forward-response-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-forward-response/comparison.png" download="hyperspectr-hs-forward-response-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4309)
+nm <- seq(500, 700, 25)
+response <- pmax(0, 1 - abs(nm - 600) / 75)
+spectra <- sapply(c(540, 570, 600, 630, 660), function(x) exp(-((nm - x) / 32)^2))
+colnames(spectra) <- paste0("P", c(540, 570, 600, 630, 660))
+dat <- data.frame(nm, response, spectra)
+z <- hyperspectR::hs_forward_response(nm, spectra, nm, response, 600, nm,
+                                      "triangle", "smooth", evidence = "synthetic")
+grid <- seq(500, 700, by = 0.02)
+w <- approx(nm, response, grid)$y
+dense <- purrr::map_dbl(as.data.frame(spectra), function(y) {
+  weighted.mean(approx(nm, y, grid)$y, w)
+})
+tab <- data.frame(Signal = names(dense), Integral = z$values,
+                  DenseGrid = dense, Centre = spectra[nm == 600, ])
+stopifnot(max(abs(tab$Integral - tab$DenseGrid)) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure retention after spectral transfer](hypermodr-hm-transfer-fit.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

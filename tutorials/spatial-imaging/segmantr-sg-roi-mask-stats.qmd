@@ -1,0 +1,127 @@
+---
+title: "A labelled mask in square micrometres · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which spacing belongs in the area of a labelled region?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - units
+---
+
+## Which spacing belongs in the area of a labelled region?
+
+The selected rectangle spans eight columns and five rows. It covers forty of the 144 pixels in a square image. Holding the row pitch at half a micrometre while varying the column pitch lets us study physical area without changing the array or its labels.
+
+## Set up the calculation
+
+The calculation uses segmantR with units. Start with the supplied R script in an empty working directory. Find the call to sg_roi_mask_stats and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 9 rows, identified by the Pitch column.
+
+There are three scales to keep separate when interpreting a mask. The source stores a label at each index, the image grid gives a shape in pixels or voxels, and the calibration assigns physical dimensions to a grid element. An outline can look identical after rescaling a display while representing a different physical region. Save both the array dimensions and the spacing vector next to the exported table so the conversion can be reconstructed without the original viewer.
+
+## Read the comparison
+
+At a column pitch of 0.2 the true area is four square micrometres. A square-pixel assumption using that same pitch on both axes gives only 1.6. At a pitch of one it instead doubles the correct answer. The occupied fraction stays fixed because the calibration factor cancels between numerator and denominator.
+
+Area ranges from 4 to 20. Occupancy remains at 0.27778. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The units calculation starts from the known count of forty, multiplies by the two pitches and assigns square micrometres. It verifies the measured area before comparing it with the shortcut. Since the product is commutative, a row and column swap can survive this check. A directional distance or centroid coordinate is needed to expose that mistake.
+
+## Try a change
+
+Convert both spacing components to millimetres and recompute the area. Convert the answer back using the square of the linear conversion factor. A fourfold change of pitch along one axis alone should produce only a fourfold change in area. Use both experiments as unit checks.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-mask-stats/comparison.png" alt="Area, SquareAssumption, Occupancy by Pitch. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, SquareAssumption, Occupancy by Pitch"><thead><tr><th scope="col">Pitch</th><th scope="col">Area</th><th scope="col">SquareAssumption</th><th scope="col">Occupancy</th></tr></thead><tbody>
+<tr><th scope="row">0.2</th><td>4</td><td>1.6</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.3</th><td>6</td><td>3.6</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.4</th><td>8</td><td>6.4</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.5</th><td>10</td><td>10</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.6</th><td>12</td><td>14.4</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.7</th><td>14</td><td>19.6</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.8</th><td>16</td><td>25.6</td><td>0.2777778</td></tr>
+<tr><th scope="row">0.9</th><td>18</td><td>32.4</td><td>0.2777778</td></tr>
+<tr><th scope="row">1</th><td>20</td><td>40</td><td>0.2777778</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-mask-stats/example.R" download="segmantr-sg-roi-mask-stats-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-mask-stats/observations.csv" download="segmantr-sg-roi-mask-stats-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-mask-stats/comparison.csv" download="segmantr-sg-roi-mask-stats-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-mask-stats/comparison.png" download="segmantr-sg-roi-mask-stats-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4698)
+dat <- data.frame(dx=seq(.2,1,.1),dy=.5)
+region <- segmantR::sg_roi_rect(2,2,10,7,label="field")
+mask <- segmantR::sg_roi_mask(region,dims=c(12,12))
+tab <- purrr::map_dfr(seq_len(nrow(dat)),function(i) {
+  step <- c(dat$dx[i],dat$dy[i])
+  value <- segmantR::sg_roi_mask_stats(mask,pixel_size=step)
+  area <- units::set_units(40*prod(step),um^2)
+  stopifnot(abs(as.numeric(area)-value$area_physical)<1e-8)
+  data.frame(Pitch=step[1],Area=value$area_physical,SquareAssumption=40*step[1]^2,
+             Occupancy=value$frac_total)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Intensity summaries under a growing three-dimensional mask](../dicom-imaging/fracimagr-callus-hu.qmd)
+- [The boundary fraction of a small object](segmantr-sg-roi-mask-boundary.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [units documentation and references](https://cran.r-project.org/package=units)

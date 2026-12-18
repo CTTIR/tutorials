@@ -1,0 +1,119 @@
+---
+title: "Distinguish side averages from a pooled stride estimate · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much can unequal numbers of strides change a pooled mean?"
+categories:
+  - Time-Series Analysis
+  - gaitR
+  - dplyr
+---
+
+## How much can unequal numbers of strides change a pooled mean?
+
+Take seven observed intervals on the left side and five on the right. The pooled mean represents a randomly selected recorded stride. An equally weighted mean of the two side summaries represents a side selected first, followed by one of its strides. Unequal numbers of observations make these two estimands different.
+
+## Set up the calculation
+
+The calculation uses gaitR with dplyr. Start with the supplied R script in an empty working directory. Find the call to gait_spatiotemporal_summary and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 3 rows, identified by the Side column.
+
+Time measured from a recorded clock can differ from time reconstructed using row position. Before comparing traces, check time units, dropped observations and the order of samples. An interval table makes gaps visible before smoothing or averaging hides them. When several movements belong to the same recording, keep that recording identifier available for any subsequent resampling.
+
+## Read the comparison
+
+The left mean is 1.09 seconds and the right mean is 1.17. Equal weighting gives 1.13 seconds. The pooled mean is closer to 1.123 because the side with shorter times contributed more observations. VariationPct expresses a standard deviation relative to its own mean. The pooled spread also includes the difference between side means.
+
+Strides ranges from 5 to 12. VariationPct ranges from 2.9963 to 4.7309. Select a row in the chart to read the values together. Compare the two values for the same row before comparing different rows. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Multiply each side mean by its observed count, add the two totals and divide by twelve. The result should equal the arithmetic mean of the complete input vector. Repeated strides from one recording can share a common pattern. Use independent recording units when estimating uncertainty across participants.
+
+## Try a change
+
+Drop the final two left intervals, recalculate both side means and compare the two aggregation rules again. With equal sample sizes the two results should coincide. Consider whether missing observations occurred near unusually long strides before treating that smaller sample as representative.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-gait-spatiotemporal-summary/comparison.png" alt="Strides, Average, Rebuilt, VariationPct by Side. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Strides, Average, Rebuilt, VariationPct by Side"><thead><tr><th scope="col">Side</th><th scope="col">Strides</th><th scope="col">Average</th><th scope="col">Rebuilt</th><th scope="col">VariationPct</th></tr></thead><tbody>
+<tr><th scope="row">left</th><td>7</td><td>1.09</td><td>1.09</td><td>2.996318</td></tr>
+<tr><th scope="row">right</th><td>5</td><td>1.17</td><td>1.17</td><td>3.310242</td></tr>
+<tr><th scope="row">both</th><td>12</td><td>1.123333</td><td>1.123333</td><td>4.730884</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-gait-spatiotemporal-summary/example.R" download="gaitr-gait-spatiotemporal-summary-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-gait-spatiotemporal-summary/observations.csv" download="gaitr-gait-spatiotemporal-summary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gaitr-gait-spatiotemporal-summary/comparison.csv" download="gaitr-gait-spatiotemporal-summary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-gait-spatiotemporal-summary/comparison.png" download="gaitr-gait-spatiotemporal-summary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4194)
+dat <- data.frame(side = rep(c("left", "right"), c(7, 5)),
+                  stride_time = c(1.05, 1.04, 1.12, 1.11, 1.09, 1.12, 1.10,
+                                  1.20, 1.14, 1.16, 1.13, 1.22))
+z <- gaitR::gait_spatiotemporal_summary(dat)
+direct <- dplyr::summarise(dplyr::group_by(dat, side), Average = mean(stride_time))
+target <- c(setNames(direct$Average, direct$side), both = mean(dat$stride_time))
+tab <- data.frame(Side = z$side, Strides = z$n, Average = z$mean,
+                  Rebuilt = target[z$side], VariationPct = z$cv)
+stopifnot(max(abs(tab$Average - tab$Rebuilt)) < 1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Recover irregular intervals from frame ticks](../spectral-imaging/hypervideor-hv-time-axis.qmd)
+- [Select a smoothing cutoff from motion residuals](gaitr-gait-residual-cutoff.qmd)
+- [gaitR example and implementation](https://github.com/CTTIR/gaitR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

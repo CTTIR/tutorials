@@ -1,6 +1,7 @@
 ---
 title: Bayesian Hypothesis Testing
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Region of practical equivalence (ROPE) and Bayes factors for Bayesian decisions
 categories:
   - Bayesian Statistics
@@ -30,24 +31,111 @@ ROPE assumes a domain-relevant equivalence margin set in advance; chasing margin
 ## R Implementation
 
 ```r
+# Install logspline for the prior and posterior density comparison.
+stopifnot(requireNamespace("logspline", quietly = TRUE))
 library(bayestestR); library(brms)
 
 set.seed(2026)
 d <- data.frame(y = rnorm(200), x = rnorm(200))
-fit <- brm(y ~ x, data = d, chains = 4, iter = 2000, refresh = 0)
+fit <- brm(y ~ x, data = d, chains = 4,
+           prior = prior(normal(0, 1), class = "b"),
+           sample_prior = "yes", iter = 20000, seed = 2026, refresh = 0)
 
-rope(fit, range = c(-0.1, 0.1))
+rope(fit, range = c(-0.1, 0.1), ci = 1)
 bayesfactor_parameters(fit)
 describe_posterior(fit)
 ```
 
 ## Output & Results
 
-`rope()` returns the percentage of the HPD (or full posterior, depending on the chosen `ci`) inside the equivalence region for each parameter. `bayesfactor_parameters()` returns the Savage-Dickey Bayes factor against the point null. `describe_posterior()` is a one-stop summary that combines the two with point estimates and credible intervals.
+The example generates two independent standard normal variables. The slope has a proper normal prior with standard deviation one. With the interval setting equal to one, the ROPE summary counts the fraction of all sampled slope values between −0.1 and 0.1. Identify the row for x before reading that fraction. The intercept row answers a separate question, even though the same numeric bounds appear in the output.
 
 ## Interpretation
 
-A reporting sentence: "The posterior for $\beta_x$ had 4 % of its 95 % HPD inside the practical-equivalence region $(-0.1, 0.1)$ and a Savage-Dickey Bayes factor of $\mathrm{BF}_{10} = 7.2$ — substantial evidence for a non-null effect on Jeffreys' scale, with most of the posterior lying outside the practical-null region." When the two methods disagree (ROPE inconclusive but Bayes factor decisive, or vice versa), report both and explain which question your study was designed to answer.
+In the seeded example about 83 percent of slope draws lie inside the chosen interval. The Bayes factor against a zero slope is about 0.07 under the specified prior. The default posterior summary can show a different percentage because it first restricts the draws to a credible interval. The point null asks how the density at exactly zero changes from prior to posterior. Read the direction printed with the Bayes factor and invert it when switching numerator and denominator. An interval probability is a different quantity. A concentrated posterior near zero can put substantial mass in a narrow interval while leaving appreciable mass outside it. Here the code retains forty thousand draws to stabilise density estimation. Repeat the calculation with a wider prior on the slope, keeping the equivalence interval fixed. Sensitivity to that prior is part of the evidence assessment.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Updating an event probability as observations arrive">
+<h3>Updating an event probability as observations arrive</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/bayes-hypothesis-testing/comparison.png" alt="Mean, Lower, Upper by N. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Lower, Upper by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Lower</th><th scope="col">Upper</th></tr></thead><tbody>
+<tr><th scope="row">10</th><td>0.3333333</td><td>0.1092634</td><td>0.6097426</td></tr>
+<tr><th scope="row">20</th><td>0.5</td><td>0.2978068</td><td>0.7021932</td></tr>
+<tr><th scope="row">30</th><td>0.5625</td><td>0.3907592</td><td>0.726835</td></tr>
+<tr><th scope="row">40</th><td>0.5238095</td><td>0.3742484</td><td>0.671221</td></tr>
+<tr><th scope="row">50</th><td>0.5576923</td><td>0.4224532</td><td>0.688725</td></tr>
+<tr><th scope="row">60</th><td>0.5322581</td><td>0.4084989</td><td>0.6540447</td></tr>
+<tr><th scope="row">70</th><td>0.4861111</td><td>0.3721687</td><td>0.6007848</td></tr>
+<tr><th scope="row">80</th><td>0.4878049</td><td>0.3808355</td><td>0.595338</td></tr>
+<tr><th scope="row">90</th><td>0.5</td><td>0.3986187</td><td>0.6013813</td></tr>
+<tr><th scope="row">100</th><td>0.4901961</td><td>0.39404</td><td>0.5867165</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bayes-hypothesis-testing/example.R" download="bayes-hypothesis-testing-example.R" class="no-external-icon">R script</a><a href="../../examples/bayes-hypothesis-testing/observations.csv" download="bayes-hypothesis-testing-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bayes-hypothesis-testing/comparison.csv" download="bayes-hypothesis-testing-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bayes-hypothesis-testing/comparison.png" download="bayes-hypothesis-testing-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(2782528)
+dat <- data.frame(success = rbinom(100, 1, .6))
+n <- seq(10, 100, 10)
+a <- 1 + cumsum(dat$success)[n]
+b <- 2 + n - a
+tab <- data.frame(N = n, Mean = a/(a+b),
+                  Lower = qbeta(.025, a, b), Upper = qbeta(.975, a, b))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

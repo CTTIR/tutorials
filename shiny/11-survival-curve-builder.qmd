@@ -1,7 +1,8 @@
 ---
 title: Survival Curve Builder
 date: "2026-04-17"
-description: "Interactive Kaplan-Meier curves, log-rank tests, and Cox model fits, all from a single data input panel"
+date-modified: "2026-12-18"
+description: "A duration can end in an observed event or in the end of observation."
 categories:
   - Survival Analysis
   - shiny
@@ -12,40 +13,120 @@ categories:
 
 ## Purpose
 
-Survival data has a distinctive shape: time, event indicator, covariates. The Survival Curve Builder lets a reader upload such data (or simulate it) and explore Kaplan-Meier estimation, the log-rank test for group comparisons, and Cox proportional hazards regression, with each output updating as inclusion criteria and covariates change.
+The survival curve builder illustrates how those two records contribute differently. A person whose follow-up ends before the event contributes information up to that time. Treating every recorded time as an event would give a different curve, even if the numerical durations were unchanged.
 
-## User inputs
+## Using the controls
 
-- Dataset (built-in lung, ovarian, pbc, or user-uploaded CSV)
-- Time and event columns
-- Grouping variable for curve stratification
-- Covariates for the Cox model with continuous/categorical toggles
-- Subset filters with live row count
+Use a built-in example or supply a CSV. Identify the time column and the event indicator before selecting an optional grouping variable. For the clearest comparison use a numeric indicator with zero for censored observations and one for events. Check the coding in the documentation for any supplied dataset. The time origin and the units should be the same throughout the file.
 
-## Outputs
+## Worked example
 
-- Kaplan-Meier curves with pointwise 95% bands and a risk table below
-- Log-rank test result and, if requested, weighted log-rank variants
-- Cox regression table with hazard ratios, CIs, p-values, and overall model tests
-- Schoenfeld-residual diagnostic plot for each covariate, with a proportional-hazards p-value
-- Predicted survival curves at user-specified covariate profiles
+Start with a single Kaplan–Meier curve. Find an event time well before the end of follow-up. If ten observations are still at risk just before that time and two events occur, the curve retains eight tenths of its previous height. A previous value of 0.75 would fall to 0.60. A censored observation alone produces no drop, although it changes the denominator at later event times.
 
-## Didactic value
+Locate the first point at which the curve reaches one half or lower. Compare that time with the reported median. If the curve never reaches one half, the median cannot be estimated from the observed follow-up. The last available time is an inadequate substitute. Look at the width of the uncertainty band near the right edge, where few observations may remain.
 
-Dragging the stratification variable on and off turns a single pooled curve into a comparison, making the log-rank test's null hypothesis concrete. Watching hazard ratios move as covariates are added teaches confounding adjustment in a way a static example cannot.
+## Interpreting the result
 
-## Embedded in
+Add a grouping variable with a small number of levels and inspect the curves on a common time axis. Then select the Cox option and specify the covariates to include in the model. The curves describe the observed groups, while a fitted hazard ratio compares instantaneous rates conditional on the included covariates. A single ratio can conceal changing effects over time. Check proportionality separately and report the time origin, event coding and amount of censoring with the comparison.
 
-- `survival-analysis/kaplan-meier.md`
-- `survival-analysis/log-rank-test.md`
-- `survival-analysis/cox-regression.md`
+<!-- lab:start -->
 
-## Source code
+## Companion exercise {#example-comparison}
 
-Local: `apps/11-survival-curve-builder/`
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Reconstruct follow-up and a product-limit estimate">
+<h3>Reconstruct follow-up and a product-limit estimate</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../examples/11-survival-curve-builder/comparison.png" alt="Remaining, Estimate, Population by Time. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Remaining, Estimate, Population by Time"><thead><tr><th scope="col">Time</th><th scope="col">Remaining</th><th scope="col">Estimate</th><th scope="col">Population</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>120</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>109</td><td>0.9083333</td><td>0.860708</td></tr>
+<tr><th scope="row">2</th><td>97</td><td>0.8083333</td><td>0.7408182</td></tr>
+<tr><th scope="row">3</th><td>83</td><td>0.6916667</td><td>0.6376282</td></tr>
+<tr><th scope="row">4</th><td>61</td><td>0.5682302</td><td>0.5488116</td></tr>
+<tr><th scope="row">5</th><td>44</td><td>0.4574995</td><td>0.4723666</td></tr>
+<tr><th scope="row">6</th><td>36</td><td>0.425062</td><td>0.4065697</td></tr>
+<tr><th scope="row">7</th><td>32</td><td>0.425062</td><td>0.3499377</td></tr>
+<tr><th scope="row">8</th><td>25</td><td>0.3839269</td><td>0.3011942</td></tr>
+<tr><th scope="row">9</th><td>18</td><td>0.3023425</td><td>0.2592403</td></tr>
+<tr><th scope="row">10</th><td>14</td><td>0.2834461</td><td>0.2231302</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/11-survival-curve-builder/example.R" download="11-survival-curve-builder-example.R" class="no-external-icon">R script</a><a href="../examples/11-survival-curve-builder/observations.csv" download="11-survival-curve-builder-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../examples/11-survival-curve-builder/comparison.csv" download="11-survival-curve-builder-comparison.csv" class="no-external-icon">Results CSV</a><a href="../examples/11-survival-curve-builder/comparison.png" download="11-survival-curve-builder-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
 
-Run with:
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4072559)
+event <- rexp(120, .15)
+end <- runif(120, 3, 15)
+dat <- data.frame(time = pmin(event, end), observed = event <= end)
+times <- sort(dat$time[dat$observed])
+at_risk <- vapply(times, function(t) sum(dat$time >= t), numeric(1))
+survival <- cumprod(1 - 1 / at_risk)
+grid <- 0:10
+tab <- data.frame(Time = grid,
+                  Remaining = sapply(grid, function(t) sum(dat$time >= t)),
+                  Estimate = c(1, survival)[findInterval(grid, times) + 1],
+                  Population = exp(-.15 * grid))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Run locally
+
+Open the [application source](https://github.com/CTTIR/tutorials/tree/main/apps/11-survival-curve-builder) to check the package imports (shiny, survival, survminer, ggplot2). From the root of the downloaded tutorials repository, run the following command in R.
 
 ```r
 shiny::runApp("apps/11-survival-curve-builder")
 ```
+
+## Continue reading
+
+- [Kaplan-Meier Estimation](../tutorials/survival-analysis/kaplan-meier.qmd)
+- [Cox Proportional Hazards Regression](../tutorials/survival-analysis/cox-proportional-hazards.qmd)

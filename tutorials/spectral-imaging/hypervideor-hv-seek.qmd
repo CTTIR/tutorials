@@ -1,0 +1,131 @@
+---
+title: "Check that a named frame and its index retrieve the same pixel · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Will a frame name and a frame number give the same displayed sample?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - purrr
+---
+
+## Will a frame name and a frame number give the same displayed sample?
+
+A viewer can navigate by a numerical slot or by a persistent frame name. Draw a small selection of positions from the supplied image series. For each one, request the frame by slot and then by its original identifier. Read a single location and band immediately after each request to compare the results.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with purrr. Start with the supplied R script in an empty working directory. Find the call to hv_seek and inspect the object passed to it before running the remaining lines. The input file contains 17 records. The results table has 5 rows, identified by the Frame column.
+
+The script constructs a short array or opens the artificial sequence supplied with the package. The CSV keeps the timing information, selection schedule or frame summaries needed for the numerical comparison. Use the original frame keys when moving between displays. A row in a filtered table can have a different position from the source record it describes.
+
+## Read the comparison
+
+The first sampled frame returns 241 and the ninth returns 645 by both routes. The observed differences are zero across all five checks. The values vary substantially across the selected frames, making a repeated lookup of a fixed frame more likely to be detected. A uniform image would be a weak test of navigation.
+
+ByIndex ranges from 184 to 645. Difference remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read the selection returned by each navigation request before issuing the next request. Compare both the frame identifier and several pixel values when a more complete test is needed. The input download supplies the key table and the package example supplies the complete array.
+
+## Try a change
+
+Reorder a copy of the input key table. Use the original slot column to retrieve the reference value and compare that result with one obtained from the new row position. This shows why a displayed row number must be distinguished from the slot assigned at acquisition.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-seek/comparison.png" alt="ByIndex, ByName, Difference by Frame. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="ByIndex, ByName, Difference by Frame"><thead><tr><th scope="col">Frame</th><th scope="col">ByIndex</th><th scope="col">ByName</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>241</td><td>241</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>268</td><td>268</td><td>0</td></tr>
+<tr><th scope="row">9</th><td>645</td><td>645</td><td>0</td></tr>
+<tr><th scope="row">12</th><td>345</td><td>345</td><td>0</td></tr>
+<tr><th scope="row">17</th><td>184</td><td>184</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-seek/example.R" download="hypervideor-hv-seek-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-seek/observations.csv" download="hypervideor-hv-seek-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-seek/comparison.csv" download="hypervideor-hv-seek-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-seek/comparison.png" download="hypervideor-hv-seek-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4351)
+src <- hypervideoR::hv_example()
+f <- hypervideoR::hv_frame_index(src)
+dat <- data.frame(Slot = f$slot, Key = f$frame_id)
+h <- hypervideoR::hv_open(src)
+p <- hypervideoR::hv_playhead(h)
+value <- function(key) {
+  selected <- hypervideoR::hv_seek(p, key)
+  z <- hypervideoR::hv_view(p, selected, rows = 32, cols = 40, bands = 7)
+  as.numeric(z$values)
+}
+tab <- purrr::map_dfr(c(1, 4, 9, 12, 17), function(i) {
+  a <- value(i)
+  b <- value(dat$Key[i])
+  data.frame(Frame = i, ByIndex = a, ByName = b, Difference = abs(a - b))
+})
+hypervideoR::hv_close(h)
+stopifnot(all(tab$Difference == 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read a frame manifest without copying the image array](hypervideor-hv-manifest.qmd)
+- [Keep two independent positions in one image series](hypervideor-hv-playhead.qmd)
+- [Prepare an interactive viewer with fixed intensity limits](hypervideor-hv-viewer.qmd)
+- [Stop a frame traversal at a reproducible condition](hypervideor-hv-walk.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

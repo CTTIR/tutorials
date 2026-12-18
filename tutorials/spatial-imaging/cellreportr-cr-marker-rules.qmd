@@ -1,0 +1,126 @@
+---
+title: "Find accidental matches in sample labels · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Where does a label end and a new label begin?"
+categories:
+  - Spatial Image Analysis
+  - cellreportR
+  - stringr
+---
+
+## Where does a label end and a new label begin?
+
+Imagine two filenames ending in split and unsplit. A search for the first string returns both. If the result controls which files are combined, this small ambiguity changes the number of observations. The exercise deliberately includes a longer word, a numbered suffix, an uppercase initial, a standalone token at the end and a token between underscores.
+
+## Set up the calculation
+
+The calculation uses cellreportR with stringr. Start with the supplied R script in an empty working directory. Find the call to cr_marker_rules and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 8 rows, identified by the File column.
+
+Begin with a small inventory that can be inspected line by line. Keep one stable row number for each original entry and make the result of a rule an additional column. This makes it possible to revisit a decision without having to reconstruct the earlier input from aggregated output. The downloaded data contain the teaching labels, sizes or logical indicators used in the comparison. The script loads any required package examples.
+
+## Read the comparison
+
+A substring search marks seven names. Requiring a complete token gives four. The expression accepts the beginning and end of the stem as boundaries and an underscore between components. The explicit case option allows Split. A dot belongs to the extension in these examples. The stringr check removes that extension before applying the same pattern independently.
+
+Partial ranges from 0 to 1. Check ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare Token and Check by file index. Equal totals can hide two opposite mistakes. Keep the original label beside the flag so that a later change to a naming convention can be checked against the exact names that were used.
+
+## Try a change
+
+Add a hyphenated label and write down the expected flag before changing the expression. If hyphens are valid separators, use a character class for both boundaries. Recheck all eight original names to see whether the wider rule introduced another accidental match.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-marker-rules/comparison.png" alt="Partial, Token, Check by File. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Partial, Token, Check by File"><thead><tr><th scope="col">File</th><th scope="col">Partial</th><th scope="col">Token</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">8</th><td>1</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-marker-rules/example.R" download="cellreportr-cr-marker-rules-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-marker-rules/observations.csv" download="cellreportr-cr-marker-rules-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-marker-rules/comparison.csv" download="cellreportr-cr-marker-rules-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-marker-rules/comparison.png" download="cellreportr-cr-marker-rules-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4091)
+dat <- data.frame(source_file = paste0("series_", c("split", "split2", "nosplit",
+                  "split_03", "03_split", "intact", "Split", "unsplit_4"), ".csv"))
+rule <- function(pattern) {
+  rules <- cellreportR::cr_marker_rules(merge_unit = pattern)
+  cellreportR::cr_extract_markers(tibble::as_tibble(dat), rules = rules)$merge_unit
+}
+token <- "(?i)(^|_)split(_|$)"
+tab <- data.frame(File = seq_len(nrow(dat)), Partial = as.integer(rule("split")),
+                  Token = as.integer(rule(token)),
+                  Check = as.integer(stringr::str_detect(tools::file_path_sans_ext(dat$source_file), token)))
+stopifnot(identical(tab$Token, tab$Check), sum(tab$Check) == 4)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Measure what each dictionary entry adds to a match](../research-tools/scimapr-sm-affiliation-match.qmd)
+- [Reconcile file sizes before importing an archive](../research-tools/harbour-hb-read-dtable.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [stringr documentation and references](https://cran.r-project.org/package=stringr)

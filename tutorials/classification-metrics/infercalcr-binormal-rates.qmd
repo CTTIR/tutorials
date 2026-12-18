@@ -1,0 +1,128 @@
+---
+title: "From a binormal score model to operating rates"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which probabilities change when the decision boundary moves?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - stats
+  - purrr
+---
+
+## The question
+
+Which probabilities change when the decision boundary moves?
+
+A score that reaches the boundary is counted as positive. The reference distribution has mean zero and standard deviation one. The event distribution is wider by a factor of 1.2. Its mean is chosen so that a randomly drawn event score exceeds a randomly drawn reference score with probability 0.85.
+
+## Setting up the calculation
+
+The infercalcR function `binormal_rates()` supplies the starting point. For each cutoff the false positive rate is the upper tail of the reference distribution. Symmetry gives the same answer by evaluating the lower tail at the negative cutoff. The true positive rate requires a different centring and scaling. The script checks this rate against the upper tail of the shifted distribution.
+
+Keep rank information separate from a probability interpretation. Applying the same strictly increasing transformation to all scores preserves their order. A fixed numerical threshold may select a different group after that transformation. If a score is used as a probability, inspect calibration as well as ranking and document the population on which the scale was fitted. For comparisons on the same observations preserve their pairing throughout.
+
+## What the table shows
+
+There are 13 settings in the comparison. At Cut 0.4 the calculation gives TrueRate 0.84514, FalseRate 0.34458, Check 0.34458. Across the full grid the largest absolute difference between FalseRate and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+At a very low cutoff both groups are frequently selected. Moving right reduces both rates. Plot the true positive rate against the false positive rate and maintain the order of the thresholds. Choosing a particular point also requires information about prevalence and the relative cost of each error.
+
+## A check to try
+
+A useful anchor is a cutoff of zero. Half the reference observations should be selected, regardless of the spread of the event distribution. Adding zero to the grid gives a unit test for the location convention. Adding the event mean as a boundary provides an analogous check on the other curve.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore binormal_rates with infercalcR">
+<h3>Explore binormal_rates with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-binormal-rates/comparison.png" alt="TrueRate, FalseRate, Check by Cut. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="TrueRate, FalseRate, Check by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">TrueRate</th><th scope="col">FalseRate</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">-2</th><td>0.9987185</td><td>0.9772499</td><td>0.9772499</td></tr>
+<tr><th scope="row">-1.6</th><td>0.9963459</td><td>0.9452007</td><td>0.9452007</td></tr>
+<tr><th scope="row">-1.2</th><td>0.9905914</td><td>0.8849303</td><td>0.8849303</td></tr>
+<tr><th scope="row">-0.8</th><td>0.9780896</td><td>0.7881446</td><td>0.7881446</td></tr>
+<tr><th scope="row">-0.4</th><td>0.9537609</td><td>0.6554217</td><td>0.6554217</td></tr>
+<tr><th scope="row">0</th><td>0.911353</td><td>0.5</td><td>0.5</td></tr>
+<tr><th scope="row">0.4</th><td>0.8451378</td><td>0.3445783</td><td>0.3445783</td></tr>
+<tr><th scope="row">0.8</th><td>0.7525282</td><td>0.2118554</td><td>0.2118554</td></tr>
+<tr><th scope="row">1.2</th><td>0.6365056</td><td>0.1150697</td><td>0.1150697</td></tr>
+<tr><th scope="row">1.6</th><td>0.5063033</td><td>0.05479929</td><td>0.05479929</td></tr>
+<tr><th scope="row">2</th><td>0.3754197</td><td>0.02275013</td><td>0.02275013</td></tr>
+<tr><th scope="row">2.4</th><td>0.2575665</td><td>0.008197536</td><td>0.008197536</td></tr>
+<tr><th scope="row">2.8</th><td>0.1625087</td><td>0.00255513</td><td>0.00255513</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-binormal-rates/example.R" download="infercalcr-binormal-rates-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-binormal-rates/observations.csv" download="infercalcr-binormal-rates-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-binormal-rates/comparison.csv" download="infercalcr-binormal-rates-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-binormal-rates/comparison.png" download="infercalcr-binormal-rates-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(cut = seq(-2,3,.4))
+tab <- purrr::map_dfr(dat$cut, function(x) {
+  m <- binormal_rates(x, auc = .85, sigma = 1.2)
+  shift <- qnorm(.85) * sqrt(1 + 1.2^2)
+  stopifnot(abs(m$tpr - pnorm(x,shift,1.2,lower.tail = FALSE)) < 1e-8)
+  data.frame(Cut = x, TrueRate = m$tpr, FalseRate = m$fpr, Check = pnorm(-x))
+})
+stopifnot(max(abs(tab$FalseRate - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Constructing score distributions for a given AUC](infercalcr-binormal-model.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [R statistical functions](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

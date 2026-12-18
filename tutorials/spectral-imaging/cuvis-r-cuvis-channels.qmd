@@ -1,0 +1,125 @@
+---
+title: "Inventory channels before combining measurements (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can three channel entries conceal a missing channel?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - dplyr
+---
+
+## Can three channel entries conceal a missing channel?
+
+Suppose every frame is supposed to contain a set of three distinct channels. A reader returns one row per entry and downstream code checks that the table has three rows. This works until an entry is repeated. The example separates the number of listed entries from the number of names in the expected vocabulary.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_channels against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 10 records and the result has 4 rows.
+
+A stored channel needs a name, a frame association and a definition of its axes. Write those attributes down before comparing the values. The simulation changes just one part of that description at a time. This makes the numerical consequence visible even if a real acquisition session is unavailable.
+
+## Read the comparison
+
+The second frame has three rows but contains B twice and lacks C. Frames three and four are shorter and each lacks one channel. Only the first frame contains all three expected names. Grouping by frame before checking membership prevents a channel from another frame filling the gap in the summary.
+
+Entries ranges from 2 to 3. Absent ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A real channel inventory can include names for auxiliary products and channels of different dimensions. Limit the expected set to the intended measurement type and compare the units and shape before stacking the arrays.
+
+## Try a change
+
+Replace one B with an unfamiliar name D. Calculate both directions of the set difference and decide where to store unexpected entries. The original equality check will flag the change because Distinct now counts a name outside the expected vocabulary.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-channels/comparison.png" alt="Entries, Distinct, Absent by Frame. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Entries, Distinct, Absent by Frame"><thead><tr><th scope="col">Frame</th><th scope="col">Entries</th><th scope="col">Distinct</th><th scope="col">Absent</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">4</th><td>2</td><td>2</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-channels/example.R" download="cuvis-r-cuvis-channels-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-channels/observations.csv" download="cuvis-r-cuvis-channels-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-channels/comparison.csv" download="cuvis-r-cuvis-channels-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-channels/comparison.png" download="cuvis-r-cuvis-channels-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4131)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_channels
+planned <- quote(cuvis.r::cuvis_channels(measurement))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Frame = c(1,1,1,2,2,2,3,3,4,4),
+                  Channel = c("A","B","C","A","B","B","B","C","A","C"))
+tab <- dplyr::summarise(dplyr::group_by(dat, Frame), Entries = dplyr::n(),
+  Distinct = dplyr::n_distinct(Channel), Absent = length(setdiff(LETTERS[1:3], Channel)))
+stopifnot(all(tab$Distinct + tab$Absent == 3))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify a rectangular channel read against a known pattern (simulation)](cuvis-r-cuvis-read-channel.qmd)
+- [Align an auxiliary image with its primary frame (simulation)](hypervideor-hv-channel.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

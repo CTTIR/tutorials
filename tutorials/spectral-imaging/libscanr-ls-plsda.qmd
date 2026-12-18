@@ -1,0 +1,137 @@
+---
+title: "Compare fitted and cross-validated spectral classifications · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many latent components help on observations omitted from fitting?"
+categories:
+  - Spectral Imaging
+  - libscanR
+  - purrr
+---
+
+## How many latent components help on observations omitted from fitting?
+
+Use a synthetic spectrum with 41 wavelength channels and a three-level class label. Fit a partial least squares classifier repeatedly while changing the number of latent components. Compare the apparent training accuracy with predictions generated in cross-validation. Reset the random seed for each count so that the held-out folds are comparable.
+
+## Set up the calculation
+
+The calculation uses libscanR with purrr. Start with the supplied R script in an empty working directory. Find the call to ls_plsda and inspect the object passed to it before running the remaining lines. The input file contains 60 records. The results table has 6 rows, identified by the Components column.
+
+The synthetic spectra use three overlapping groups with a known construction. Keep the sample identifier, class and ordered wavelength columns together in the input table. Distinguish the information available to an individual tree, a validation fold and the final fitted classifier. Each evaluation scheme leaves out different observations and can produce a different estimate of agreement.
+
+## Read the comparison
+
+The fitted accuracy rises from about 0.67 at one component to about 0.97 at six. Cross-validated accuracy reaches its highest displayed value around three components and then declines. A large gap suggests that the additional flexibility is fitting patterns that do not recur as reliably in the omitted spectra.
+
+CrossValidated ranges from 0.66667 to 0.78333. Gap ranges from 0 to 0.25. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the reported cross-validated accuracy with the mean of the per-sample agreement indicators. Keep validation enabled for that fit and explicitly request the unvalidated fit for the training comparison. Predictions from a fitted model applied back to its own training matrix cannot reconstruct the omitted-fold predictions.
+
+## Try a change
+
+Repeat the entire component grid at several fold assignments and plot the rank of each choice. If reporting the expected performance of a tuning procedure, choose the component count within an inner split and evaluate the selected fit on separate outer observations.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-plsda/comparison.png" alt="CrossValidated, Fitted, Gap by Components. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="CrossValidated, Fitted, Gap by Components"><thead><tr><th scope="col">Components</th><th scope="col">CrossValidated</th><th scope="col">Fitted</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.6666667</td><td>0.6666667</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.7666667</td><td>0.8166667</td><td>0.05</td></tr>
+<tr><th scope="row">3</th><td>0.7833333</td><td>0.8833333</td><td>0.1</td></tr>
+<tr><th scope="row">4</th><td>0.7666667</td><td>0.9166667</td><td>0.15</td></tr>
+<tr><th scope="row">5</th><td>0.7</td><td>0.95</td><td>0.25</td></tr>
+<tr><th scope="row">6</th><td>0.7166667</td><td>0.9666667</td><td>0.25</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-plsda/example.R" download="libscanr-ls-plsda-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-plsda/observations.csv" download="libscanr-ls-plsda-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/libscanr-ls-plsda/comparison.csv" download="libscanr-ls-plsda-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-plsda/comparison.png" download="libscanr-ls-plsda-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4448)
+nm <- seq(400, 440, by = 1)
+group <- rep(LETTERS[1:3], each = 20)
+id <- sprintf("S%02d", 1:60)
+signals <- t(vapply(seq_along(id), function(i) {
+  centre <- 407 + 6 * match(group[i], LETTERS) + rnorm(1, sd = 3)
+  dnorm(nm, centre, 5) + runif(length(nm), 0, 0.035)
+}, numeric(length(nm))))
+dat <- data.frame(id, group, signals)
+names(dat)[-(1:2)] <- paste0("nm", nm)
+build <- function(i) {
+  spectra <- lapply(i, function(j) libscanR::ls_spectrum(nm, signals[j, ],
+                    metadata = list(sample_id = id[j])))
+  libscanR::ls_dataset(spectra, sample_info = data.frame(sample_id = id[i], label = group[i]))
+}
+ds <- build(seq_along(id))
+tab <- purrr::map_dfr(1:6, function(k) {
+  set.seed(81)
+  held <- libscanR::ls_plsda(ds, "label", n_components = k, validation = "CV")
+  inside <- libscanR::ls_plsda(ds, "label", n_components = k, validation = "none")
+  p <- held$predictions
+  stopifnot(abs(held$accuracy - mean(p$predicted == p$observed)) < 1e-10)
+  data.frame(Components = k, CrossValidated = held$accuracy,
+             Fitted = inside$accuracy, Gap = inside$accuracy - held$accuracy)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Classify spectra on an independent subset](libscanr-ls-classify.qmd)
+- [Study changes in out-of-bag agreement as a forest grows](libscanr-ls-train-classifier.qmd)
+- [libscanR example and implementation](https://github.com/CTTIR/libscanR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

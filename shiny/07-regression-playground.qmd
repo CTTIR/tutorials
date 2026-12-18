@@ -1,7 +1,8 @@
 ---
 title: Regression Playground
 date: "2026-04-17"
-description: "Fit and diagnose regression models interactively: adjust predictors, interactions, and transformations with live output"
+date-modified: "2026-12-18"
+description: "How does a coefficient change when a second predictor enters the equation?"
 categories:
   - "Regression & Modelling"
   - shiny
@@ -12,42 +13,114 @@ categories:
 
 ## Purpose
 
-Students of regression rarely see what happens to the fitted line and the residual diagnostics when a single observation is moved, a predictor is log-transformed, or a high-leverage point is removed. The Regression Playground makes every such change instantaneous and visible.
+The regression playground lets you examine several models for the same outcome, with a coefficient table, fit statistics and diagnostic plots. Begin with a question about a particular comparison. This gives you a reason to include a predictor and a way to interpret a change in its coefficient.
 
-## User inputs
+## Using the controls
 
-- Dataset (built-in or uploaded)
-- Outcome and predictor(s) selection
-- Model family: OLS, logistic, Poisson, negative binomial
-- Transformations: log, square, polynomial, spline (df selector)
-- Interaction toggles between pairs of predictors
-- Subset filters: exclude rows by leverage, residual, or user click
+Choose a built-in dataset or a CSV and select the outcome and predictors. Available families cover an ordinary linear model, a binomial model and a Poisson model. A switch adds pairwise interactions and another applies a logarithm to the outcome. Fit the model after making a selection. Check that the outcome is appropriate for the family and that any values to be logged are positive.
 
-## Outputs
+## Worked example
 
-- Model summary table with coefficients, SEs, t/z, p-values, and confidence intervals
-- Fitted plot with confidence and prediction bands
-- Residual-vs-fitted, Q-Q, scale-location, and leverage plots
-- Marginal effects plot (via `ggeffects`) for any predictor
-- The R code to reproduce the current fit
-- A "model comparison" panel for nested-model likelihood-ratio tests and AIC/BIC
+Use the motor car data with fuel economy as the outcome and weight as the first predictor. Fit a Gaussian model and record the coefficient for weight. The unit of weight in this table is one thousand pounds. Interpret the slope as the fitted change in miles per gallon associated with that much additional weight. Note the residual spread and look for observations far from the fitted line.
 
-## Didactic value
+Add horsepower and fit again. The new coefficient for weight describes a comparison at the same horsepower. If the slope changes, consider how weight and horsepower are related in these cars. Examine whether the sample contains vehicles with similar horsepower across the weight range. A precise-looking fitted line can extend well beyond the combinations that were actually observed.
 
-The app teaches what goes wrong, not just what goes right: the visible effect of a single high-leverage point on the slope estimate; the way residual patterns betray a missed non-linearity; the inflation of standard errors when two predictors are highly collinear. These phenomena are the substance of a regression course but rarely experienced hands-on.
+## Interpreting the result
 
-## Embedded in
+Turn on the interaction for these two predictors. The fitted slope for weight now depends on horsepower. Calculate it at two realistic horsepower values by adding the weight coefficient to the interaction coefficient times the selected value. The coefficient for weight on its own describes the slope at zero horsepower, outside this sample. Compare residual patterns as well as fit statistics, and record which comparisons the data can support.
 
-- `regression-modelling/simple-linear-regression.md`
-- `regression-modelling/diagnostics-and-assumptions.md`
-- `regression-modelling/interactions.md`
+<!-- lab:start -->
 
-## Source code
+## Companion exercise {#example-comparison}
 
-Local: `apps/07-regression-playground/`
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Assess fitted curves on an independent sample">
+<h3>Assess fitted curves on an independent sample</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../examples/07-regression-playground/comparison.png" alt="Training, Test by Degree. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Training, Test by Degree"><thead><tr><th scope="col">Degree</th><th scope="col">Training</th><th scope="col">Test</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.366869</td><td>1.555958</td></tr>
+<tr><th scope="row">2</th><td>0.8319837</td><td>1.077278</td></tr>
+<tr><th scope="row">3</th><td>0.8314178</td><td>1.080456</td></tr>
+<tr><th scope="row">4</th><td>0.8148689</td><td>1.087664</td></tr>
+<tr><th scope="row">5</th><td>0.8018039</td><td>1.111624</td></tr>
+<tr><th scope="row">6</th><td>0.7995893</td><td>1.128236</td></tr>
+<tr><th scope="row">7</th><td>0.7956795</td><td>1.146011</td></tr>
+<tr><th scope="row">8</th><td>0.7955173</td><td>1.145983</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/07-regression-playground/example.R" download="07-regression-playground-example.R" class="no-external-icon">R script</a><a href="../examples/07-regression-playground/observations.csv" download="07-regression-playground-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../examples/07-regression-playground/comparison.csv" download="07-regression-playground-comparison.csv" class="no-external-icon">Results CSV</a><a href="../examples/07-regression-playground/comparison.png" download="07-regression-playground-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
 
-Run with:
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(493027)
+x <- runif(140, -2, 2)
+dat <- data.frame(x, y = 2 + x - x^2 + rnorm(140), train = rep(c(TRUE,FALSE), each = 70))
+fit_curve <- function(k) {
+  model <- lm(y ~ poly(x, k), data = dat[dat$train, ])
+  err <- (predict(model, dat) - dat$y)^2
+  c(Training = sqrt(mean(err[dat$train])), Test = sqrt(mean(err[!dat$train])))
+}
+tab <- data.frame(Degree = 1:8, t(sapply(1:8, fit_curve)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Run locally
+
+Open the [application source](https://github.com/CTTIR/tutorials/tree/main/apps/07-regression-playground) to check the package imports (shiny, ggplot2, broom). From the root of the downloaded tutorials repository, run the following command in R.
 
 ```r
 shiny::runApp("apps/07-regression-playground")
 ```
+
+## Continue reading
+
+- [Multiple Linear Regression](../tutorials/regression-modelling/multiple-linear-regression.qmd)
+- [Residual Diagnostics](../tutorials/regression-modelling/residual-diagnostics.qmd)

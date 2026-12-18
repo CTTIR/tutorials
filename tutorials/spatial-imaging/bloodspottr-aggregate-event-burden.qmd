@@ -1,0 +1,125 @@
+---
+title: "Count distinct events across disjoint fields · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we pool event counts without counting the same area twice?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - dplyr
+---
+
+## How can we pool event counts without counting the same area twice?
+
+Imagine four regions divided into three fields each. The fields have different sizes but share a rectangular pixel calibration. Assign each field a unique key by joining its region and field number. A valid pooled event density requires that the underlying regions of the image are disjoint and every event has one assigned field.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with dplyr. Start with the supplied R script in an empty working directory. Find the call to aggregate_event_burden and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 4 rows, identified by the Region column.
+
+For this exercise a coloured mark is simply a set of grid cells. The package uses fixed column names for the marked area and the area eligible for counting. Work through the physical unit conversion before reading those names into your own application. Store counts and eligible areas separately so a later analysis can regroup tiles using the appropriate denominator.
+
+## Read the comparison
+
+The first region contains 22 events. Its fields contain six thousand eligible pixels in total, each covering 0.0002 square millimetres. Dividing by 1.2 gives about 18.33 events per square millimetre. The occupied percentage answers how much of that area carries a mark. This simulation allocates five pixels to each event.
+
+Count ranges from 14 to 22. OccupiedPct ranges from 1.1667 to 1.8333. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compute the area directly from the pixel count and the two calibration dimensions. Check one region by hand, then compare the direct calculation to every matched package row. A distinct file name is insufficient evidence of a distinct physical field when two images overlap.
+
+## Try a change
+
+Copy the first row and rerun the aggregation with its original physical identifier. Inspect the duplicate warning or error. Then draw a boundary-crossing object on paper and specify a centroid rule for assigning it to exactly one field before counting.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-aggregate-event-burden/comparison.png" alt="Count, Rate, ByArea, OccupiedPct by Region. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Rate, ByArea, OccupiedPct by Region"><thead><tr><th scope="col">Region</th><th scope="col">Count</th><th scope="col">Rate</th><th scope="col">ByArea</th><th scope="col">OccupiedPct</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>22</td><td>18.33333</td><td>18.33333</td><td>1.833333</td></tr>
+<tr><th scope="row">B</th><td>15</td><td>12.5</td><td>12.5</td><td>1.25</td></tr>
+<tr><th scope="row">C</th><td>14</td><td>11.66667</td><td>11.66667</td><td>1.166667</td></tr>
+<tr><th scope="row">D</th><td>17</td><td>14.16667</td><td>14.16667</td><td>1.416667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-aggregate-event-burden/example.R" download="bloodspottr-aggregate-event-burden-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-aggregate-event-burden/observations.csv" download="bloodspottr-aggregate-event-burden-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-aggregate-event-burden/comparison.csv" download="bloodspottr-aggregate-event-burden-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-aggregate-event-burden/comparison.png" download="bloodspottr-aggregate-event-burden-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4061)
+dat <- expand.grid(Field = 1:3, Region = LETTERS[1:4], stringsAsFactors = FALSE)
+dat$Events <- sample(1:10, 12, replace = TRUE)
+dat$Pixels <- 1000 * dat$Field
+m <- with(dat, bloodspottR::measure_event_burden(Events, 5 * Events, Pixels, 10, 20))
+m$physical_area_id <- paste(dat$Region, dat$Field)
+m$Region <- dat$Region
+y <- bloodspottR::aggregate_event_burden(m, by = "Region")
+a <- dplyr::summarise(dplyr::group_by(dat, Region), Count = sum(Events),
+                       Rate = sum(Events) / (sum(Pixels) * 0.0002))
+i <- match(a$Region, y$Region)
+tab <- data.frame(a, ByArea = y$events_per_mm2[i],
+                  OccupiedPct = y$relative_positive_area_percent[i])
+stopifnot(max(abs(tab$Rate - tab$ByArea)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Pool spot densities over unequal image tiles](bloodspottr-aggregate-burden.qmd)
+- [Calibrate the area beneath a spot count](bloodspottr-measure-burden.qmd)
+- [Compare event counts at equal occupied area](bloodspottr-measure-event-burden.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

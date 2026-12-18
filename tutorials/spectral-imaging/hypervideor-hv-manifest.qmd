@@ -1,0 +1,122 @@
+---
+title: "Read a frame manifest without copying the image array · hypervideoR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which timing details survive a compact description of an image series?"
+categories:
+  - Spectral Imaging
+  - hypervideoR
+  - jsonlite
+---
+
+## Which timing details survive a compact description of an image series?
+
+A manifest can carry the order, clock and dimensions of an image sequence without embedding the numerical array. Build six frames with unequal tick intervals, export the description as JSON and parse it with an independent reader. The original tick table provides a reference for the reconstructed times.
+
+## Set up the calculation
+
+The calculation uses hypervideoR with jsonlite. Start with the supplied R script in an empty working directory. Find the call to hv_manifest and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Slot column.
+
+The script constructs a short array or opens the artificial sequence supplied with the package. The CSV keeps the timing information, selection schedule or frame summaries needed for the numerical comparison. Use the original frame keys when moving between displays. A row in a filtered table can have a different position from the source record it describes.
+
+## Read the comparison
+
+The first three times are zero, 0.040 and 0.085 seconds. The next frame arrives at 0.180 seconds. This uneven spacing is preserved in the parsed description even though the pixel values are absent. An application can therefore build a time axis from the compact record before deciding which frames to read.
+
+Time ranges from 0 to 0.26. Direct ranges from 0 to 0.26. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the decoded time vector with the original ticks divided by one thousand. Inspect the top-level names and confirm that the numerical payload is absent. The compact record describes the sequence. Recreating the actual intensities still requires the source array or the generation code.
+
+## Try a change
+
+Create a second series with the same frame count and regular ticks. Compare the manifest times and the number of frames. A check based on the array shape alone cannot distinguish the two recordings. Add a test of frame identifiers when the same slot number can occur in more than one series.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypervideor-hv-manifest/comparison.png" alt="Time, Tick, Direct by Slot. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Time, Tick, Direct by Slot"><thead><tr><th scope="col">Slot</th><th scope="col">Time</th><th scope="col">Tick</th><th scope="col">Direct</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.04</td><td>40</td><td>0.04</td></tr>
+<tr><th scope="row">3</th><td>0.085</td><td>85</td><td>0.085</td></tr>
+<tr><th scope="row">4</th><td>0.18</td><td>180</td><td>0.18</td></tr>
+<tr><th scope="row">5</th><td>0.215</td><td>215</td><td>0.215</td></tr>
+<tr><th scope="row">6</th><td>0.26</td><td>260</td><td>0.26</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypervideor-hv-manifest/example.R" download="hypervideor-hv-manifest-example.R" class="no-external-icon">R script</a><a href="../../examples/hypervideor-hv-manifest/observations.csv" download="hypervideor-hv-manifest-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypervideor-hv-manifest/comparison.csv" download="hypervideor-hv-manifest-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypervideor-hv-manifest/comparison.png" download="hypervideor-hv-manifest-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4344)
+dat <- data.frame(Slot = 1:6, Tick = c(0, 40, 85, 180, 215, 260))
+s <- hypervideoR::hv_source(array(1:36, c(2, 3, 1, 6)), ticks = dat$Tick, tick_seconds = .001)
+record <- jsonlite::fromJSON(hypervideoR::hv_manifest(s))
+frames <- record$frames
+tab <- data.frame(Slot = frames$slot, Time = frames$time, Tick = dat$Tick,
+                  Direct = dat$Tick / 1000)
+stopifnot(is.null(record$payload), nrow(frames) == 6, max(abs(tab$Direct - tab$Time)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep two independent positions in one image series](hypervideor-hv-playhead.qmd)
+- [Check that a named frame and its index retrieve the same pixel](hypervideor-hv-seek.qmd)
+- [Prepare an interactive viewer with fixed intensity limits](hypervideor-hv-viewer.qmd)
+- [Stop a frame traversal at a reproducible condition](hypervideor-hv-walk.qmd)
+- [hypervideoR example and implementation](https://github.com/CTTIR/hypervideoR)
+- [jsonlite documentation and references](https://cran.r-project.org/package=jsonlite)

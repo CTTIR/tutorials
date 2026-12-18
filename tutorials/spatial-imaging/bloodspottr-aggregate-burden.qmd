@@ -1,0 +1,124 @@
+---
+title: "Pool spot densities over unequal image tiles · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Should every tile receive the same weight when estimating a density?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - dplyr
+---
+
+## Should every tile receive the same weight when estimating a density?
+
+Split a panel into two disjoint fields. Count the marks in each and record how many pixels were eligible for counting. If the desired result is the density over the combined area, a large field must contribute in proportion to its area. Giving the two field densities equal weight instead describes a field chosen uniformly at random.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with dplyr. Start with the supplied R script in an empty working directory. Find the call to aggregate_burden and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 4 rows, identified by the Panel column.
+
+For this exercise a coloured mark is simply a set of grid cells. The package uses fixed column names for the marked area and the area eligible for counting. Work through the physical unit conversion before reading those names into your own application. Store counts and eligible areas separately so a later analysis can regroup tiles using the appropriate denominator.
+
+## Read the comparison
+
+Panel A has an equally weighted mean of forty and a pooled density near 21.33. Panel D shows an even larger difference. Its small field contains as many marks as its large field. The small denominator makes that local density high, but most of the combined area belongs to the lower-density field.
+
+EqualWeight ranges from 20 to 53.333. ByCount ranges from 19.2 to 35.2. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Multiply each local density by the area used in its denominator. This recovers the corresponding count. Summing these products and dividing by total area must reproduce the result from pooled counts. The script verifies this identity by matching on panel labels.
+
+## Try a change
+
+Split the large field of panel D into two equal pieces and assign three marks to each. Give the pieces distinct identifiers. Recompute the two averages and identify which one remains unchanged when the same panel is represented by more rows.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-aggregate-burden/comparison.png" alt="EqualWeight, Pooled, ByCount by Panel. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="EqualWeight, Pooled, ByCount by Panel"><thead><tr><th scope="col">Panel</th><th scope="col">EqualWeight</th><th scope="col">Pooled</th><th scope="col">ByCount</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>40</td><td>21.33333</td><td>21.33333</td></tr>
+<tr><th scope="row">B</th><td>32</td><td>35.2</td><td>35.2</td></tr>
+<tr><th scope="row">C</th><td>20</td><td>20</td><td>20</td></tr>
+<tr><th scope="row">D</th><td>53.33333</td><td>19.2</td><td>19.2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-aggregate-burden/example.R" download="bloodspottr-aggregate-burden-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-aggregate-burden/observations.csv" download="bloodspottr-aggregate-burden-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-aggregate-burden/comparison.csv" download="bloodspottr-aggregate-burden-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-aggregate-burden/comparison.png" download="bloodspottr-aggregate-burden-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4060)
+dat <- data.frame(Tile = 1:8, Panel = rep(LETTERS[1:4], each = 2),
+                  Count = c(4, 8, 2, 9, 3, 5, 6, 6),
+                  Pixels = c(100, 800, 200, 300, 240, 400, 900, 100))
+m <- with(dat, bloodspottR::measure_burden(Count, Count * 4, Pixels, 25, 25))
+m$physical_area_id <- dat$Tile
+m$Panel <- dat$Panel
+pool <- bloodspottR::aggregate_burden(m, by = "Panel")
+z <- dplyr::summarise(dplyr::group_by(m, Panel),
+                       EqualWeight = mean(spots_per_mm2),
+                       Pooled = weighted.mean(spots_per_mm2, tissue_area_mm2))
+tab <- data.frame(z, ByCount = pool$spots_per_mm2[match(z$Panel, pool$Panel)])
+stopifnot(max(abs(tab$Pooled - tab$ByCount)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count distinct events across disjoint fields](bloodspottr-aggregate-event-burden.qmd)
+- [Calibrate the area beneath a spot count](bloodspottr-measure-burden.qmd)
+- [Compare event counts at equal occupied area](bloodspottr-measure-event-burden.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

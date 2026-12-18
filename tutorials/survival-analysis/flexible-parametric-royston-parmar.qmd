@@ -1,6 +1,7 @@
 ---
 title: Royston-Parmar Flexible Parametric Models
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Splines on the log-cumulative-hazard for flexible baseline without leaving parametric modelling
 categories:
   - Survival Analysis
@@ -53,6 +54,95 @@ plot(fit, type = "survival")
 ## Interpretation
 
 A reporting sentence: "A Royston-Parmar PH model with two internal knots estimated the hazard ratio for female sex at 0.60 (95 % CI 0.42 to 0.85), close to the Cox estimate of 0.59 (0.42 to 0.83); the spline baseline captured a hazard peak around 9 months that the Weibull model missed entirely (AIC: Royston-Parmar 1{,}890, Weibull 1{,}908)." Reporting AIC across knots and against simpler parametric alternatives makes the choice transparent.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Reconstruct follow-up and a product-limit estimate">
+<h3>Reconstruct follow-up and a product-limit estimate</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/flexible-parametric-royston-parmar/comparison.png" alt="Remaining, Estimate, Population by Time. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Remaining, Estimate, Population by Time"><thead><tr><th scope="col">Time</th><th scope="col">Remaining</th><th scope="col">Estimate</th><th scope="col">Population</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>120</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>103</td><td>0.8583333</td><td>0.860708</td></tr>
+<tr><th scope="row">2</th><td>88</td><td>0.7333333</td><td>0.7408182</td></tr>
+<tr><th scope="row">3</th><td>80</td><td>0.6666667</td><td>0.6376282</td></tr>
+<tr><th scope="row">4</th><td>62</td><td>0.5386881</td><td>0.5488116</td></tr>
+<tr><th scope="row">5</th><td>51</td><td>0.4847877</td><td>0.4723666</td></tr>
+<tr><th scope="row">6</th><td>37</td><td>0.3944222</td><td>0.4065697</td></tr>
+<tr><th scope="row">7</th><td>28</td><td>0.3282315</td><td>0.3499377</td></tr>
+<tr><th scope="row">8</th><td>18</td><td>0.2549123</td><td>0.3011942</td></tr>
+<tr><th scope="row">9</th><td>11</td><td>0.1887331</td><td>0.2592403</td></tr>
+<tr><th scope="row">10</th><td>5</td><td>0.09804319</td><td>0.2231302</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/flexible-parametric-royston-parmar/example.R" download="flexible-parametric-royston-parmar-example.R" class="no-external-icon">R script</a><a href="../../examples/flexible-parametric-royston-parmar/observations.csv" download="flexible-parametric-royston-parmar-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/flexible-parametric-royston-parmar/comparison.csv" download="flexible-parametric-royston-parmar-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/flexible-parametric-royston-parmar/comparison.png" download="flexible-parametric-royston-parmar-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(9416161)
+event <- rexp(120, .15)
+end <- runif(120, 3, 15)
+dat <- data.frame(time = pmin(event, end), observed = event <= end)
+times <- sort(dat$time[dat$observed])
+at_risk <- vapply(times, function(t) sum(dat$time >= t), numeric(1))
+survival <- cumprod(1 - 1 / at_risk)
+grid <- 0:10
+tab <- data.frame(Time = grid,
+                  Remaining = sapply(grid, function(t) sum(dat$time >= t)),
+                  Estimate = c(1, survival)[findInterval(grid, times) + 1],
+                  Population = exp(-.15 * grid))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

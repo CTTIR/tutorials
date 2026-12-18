@@ -1,0 +1,130 @@
+---
+title: "Encoding a decision boundary as a reusable rule"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can the same threshold be applied by a reporting function and a manual classifier?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - yardstick
+  - purrr
+---
+
+## The question
+
+How can the same threshold be applied by a reporting function and a manual classifier?
+
+For each simulated probability, assign the positive label when the score reaches or exceeds the specified boundary. The cutoff_rule object records that choice as part of the analysis specification. An explicit comparison of the raw scores makes the decision visible on individual rows.
+
+## Setting up the calculation
+
+The infercalcR function `cutoff_rule()` supplies the starting point. The F1 measure combines precision and recall using their harmonic mean. The accuracy column uses all observations, including correctly rejected non-events. Verify F1 with yardstick after imposing identical factor levels. The two metrics can prefer different operating rules because they count different contributions to performance.
+
+The data frame holds one simulated event label and a probability score for every observation. The seed fixes both the covariate and the random outcome. Rebuilding the table with a new seed is a way to study sampling variation. The rows in the displayed comparison reuse the same observations. Differences between those rows arise from changes in the analysis settings. Summing the sample sizes across rows would count the same evidence repeatedly.
+
+## What the table shows
+
+There are 7 settings in the comparison. At Cut 0.5 the calculation gives f1 0.6875, accuracy 0.6875, Check 0.6875. Across the full grid the largest absolute difference between f1 and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+Check a new row with a score exactly on the threshold. A strict comparison would move it to the other class. Ties are particularly important for rounded scores. Retain the unrounded score for analysis when possible and document the tie rule when the deployed score has a fixed precision.
+
+## A check to try
+
+To check the boundary calculation independently, count true positives, missed events and false positives from the individual labels. Twice the first count divided by twice that count plus the other two is F1. True negatives do not enter that expression, whereas they contribute to accuracy.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cutoff_rule with infercalcR">
+<h3>Explore cutoff_rule with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-cutoff-rule/comparison.png" alt="f1, accuracy, Check by Cut. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="f1, accuracy, Check by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">f1</th><th scope="col">accuracy</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">0.2</th><td>0.6899563</td><td>0.55625</td><td>0.6899563</td></tr>
+<tr><th scope="row">0.3</th><td>0.7317073</td><td>0.65625</td><td>0.7317073</td></tr>
+<tr><th scope="row">0.4</th><td>0.7419355</td><td>0.7</td><td>0.7419355</td></tr>
+<tr><th scope="row">0.5</th><td>0.6875</td><td>0.6875</td><td>0.6875</td></tr>
+<tr><th scope="row">0.6</th><td>0.6131387</td><td>0.66875</td><td>0.6131387</td></tr>
+<tr><th scope="row">0.7</th><td>0.4642857</td><td>0.625</td><td>0.4642857</td></tr>
+<tr><th scope="row">0.8</th><td>0.2736842</td><td>0.56875</td><td>0.2736842</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-cutoff-rule/example.R" download="infercalcr-cutoff-rule-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-cutoff-rule/observations.csv" download="infercalcr-cutoff-rule-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-cutoff-rule/comparison.csv" download="infercalcr-cutoff-rule-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-cutoff-rule/comparison.png" download="infercalcr-cutoff-rule-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+x <- rnorm(160)
+dat <- data.frame(y = rbinom(160,1,plogis(x)), a = plogis(x), b = plogis(x+rnorm(160)))
+dat <- data.frame(y = dat$y, a = dat$a)
+truth <- factor(dat$y, levels = c(1,0))
+tab <- purrr::map_dfr(seq(.2,.8,.1), function(cut) {
+  rule <- cutoff_rule(cutoff = cut)
+  s <- classification_spec(dat, truth = "y", positive_label = 1, scores = "a",
+                           rule = rule, score_scale = "probability")
+  z <- evaluate_cutoff(s)
+  a <- classification_table(z)
+  get_rate <- function(id) a$value[a$metric_id == id]
+  selected <- factor(1L*(dat$a >= cut), levels = c(1,0))
+  check <- yardstick::f_meas_vec(truth, selected)
+  stopifnot(abs(get_rate("f1") - check) < 1e-9)
+  data.frame(Cut = cut, f1 = get_rate("f1"), accuracy = get_rate("accuracy"), Check = check)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspecting all attainable score thresholds](infercalcr-cutoff-sweep.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [yardstick package documentation](https://cran.r-project.org/package=yardstick)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

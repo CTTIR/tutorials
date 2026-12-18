@@ -1,0 +1,134 @@
+---
+title: "Link a zoom request to a region of interest · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which rectangle will a zoom command send to a viewer?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - ggplot2
+---
+
+## Which rectangle will a zoom command send to a viewer?
+
+A viewer can frame a selected region from two opposing corners. A common error is to pass width and height in place of the second corner. The script creates four rectangles and uses a small recording object as the destination of the canvas message. This exposes the coordinates before any browser scaling takes place.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to at_canvas_fit and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Region column.
+
+Check the coordinate convention before comparing an annotation and its raster representation. Store which dimension is horizontal, where the origin lies and whether a rectangle includes its far boundary. The R script constructs the original objects and saves the values used in the comparison. A reduced preview is useful for navigation, but counts of the original labels belong with the full grid.
+
+## Read the comparison
+
+![](../../examples/hyperannotatr-at-canvas-fit/detail.png){fig-alt="The outer rectangle spans 96 by 64 units and two interior rectangles have equal width but very different heights." width="100%"}
+
+The outer rectangle spans 96 by 64 units and two interior rectangles have equal width but very different heights. The vertical scale increases downwards to match an image display. A box may be much wider than it is tall, so preserving the aspect ratio can leave unused space beside the selected region.
+
+Width ranges from 30 to 96. Area ranges from 462 to 6144. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Subtract the first pair of coordinates from the second in the recorded message and compare those dimensions with the input row. This tests the requested rectangle and the canvas identifier. It cannot verify the final zoom level chosen by a particular browser or device.
+
+## Try a change
+
+Move both horizontal corners of one rectangle by five units. Its area must stay fixed. Move the right corner alone and predict the change in area. Then try the same region in a viewer whose aspect ratio differs from that of the data. Record any padding separately from the requested bounds.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-canvas-fit/comparison.png" alt="Width, Height, Area by Region. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Width, Height, Area by Region"><thead><tr><th scope="col">Region</th><th scope="col">Width</th><th scope="col">Height</th><th scope="col">Area</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>96</td><td>64</td><td>6144</td></tr>
+<tr><th scope="row">B</th><td>33</td><td>44</td><td>1452</td></tr>
+<tr><th scope="row">C</th><td>33</td><td>14</td><td>462</td></tr>
+<tr><th scope="row">D</th><td>30</td><td>35</td><td>1050</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-canvas-fit/example.R" download="hyperannotatr-at-canvas-fit-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-canvas-fit/observations.csv" download="hyperannotatr-at-canvas-fit-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-canvas-fit/comparison.csv" download="hyperannotatr-at-canvas-fit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-canvas-fit/comparison.png" download="hyperannotatr-at-canvas-fit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4223)
+dat <- data.frame(Region = LETTERS[1:4], Left = c(0, 5, 15, 55), Top = c(0, 10, 4, 21),
+                  Right = c(96, 38, 48, 85), Bottom = c(64, 54, 18, 56))
+collect <- function(row) {
+  message <- NULL
+  session <- list(sendCustomMessage = function(type, payload) message <<- payload)
+  proxy <- hyperannotatR::at_canvas_proxy("canvas", session = session)
+  hyperannotatR::at_canvas_fit(proxy, bbox = unname(unlist(row[2:5])))
+  v <- message$bbox
+  stopifnot(identical(message$id, "canvas"), length(v) == 4)
+  data.frame(Region = row$Region, Width = v[3] - v[1], Height = v[4] - v[2],
+             Area = (v[3] - v[1]) * (v[4] - v[2]))
+}
+tab <- do.call(rbind, lapply(seq_len(nrow(dat)), function(i) collect(dat[i, ])))
+g <- ggplot2::ggplot(dat) +
+  ggplot2::geom_rect(ggplot2::aes(xmin = Left, xmax = Right, ymin = Top, ymax = Bottom,
+                                  colour = Region), fill = NA, linewidth = 1.4) +
+  ggplot2::scale_y_reverse() + ggplot2::coord_equal() + ggplot2::theme_minimal(base_size = 14)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the area fraction of a downsampled annotation](hyperannotatr-at-mask-preview.qmd)
+- [Reconcile object labels with measured pixel counts](../spatial-imaging/segmantr-sg-mask-legend.qmd)
+- [Match region names to the pixels in an exported mask](../spatial-imaging/segmantr-sg-roi-mask-legend.qmd)
+- [Find small objects that vanish in a mask preview](../spatial-imaging/segmantr-sg-roi-mask-preview.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

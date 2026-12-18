@@ -1,0 +1,122 @@
+---
+title: "Choosing an offset for fold change · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When does adding a constant erase a relative difference?"
+categories:
+  - "Research Tools in R"
+  - cellreportR
+  - purrr
+---
+
+## When does adding a constant erase a relative difference?
+
+Compute fold changes against the named baseline for the same synthetic marker. The offset keeps ratios defined when a denominator is near zero. It also introduces a quantity in the original measurement units. The table follows the extremes of the reported median log ratios as that quantity grows.
+
+## Inspect the comparison
+
+Use `cellreportR::cr_fold_change()` to follow the example. The first minimum of Highest is 3.099707 at Offset 100. The maximum is 3.343065 at Offset 0. Look for Offset 100 and 0 in the table. These give the low and high values of Span, respectively 3.100793 and 3.34465.
+
+Follow Highest and Span together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Offset before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+For two positive numbers, adding the same large constant to both pushes their ratio toward one and its base-two logarithm toward zero. Multiply all signals by ten and repeat with both the original and a tenfold offset. Only the latter preserves the relative size of the adjustment. An offset of zero requires suitable positive inputs. Record how missing or zero reference values were handled before combining groups.
+
+## Respect the experimental unit
+
+Summarising all measurements first weights wells according to how many observations they contribute. A mean of well means gives each well the same weight. As a sensitivity exercise, duplicate the observations of a single well under fresh row identifiers and compare both summaries. The number of independent wells remains fixed. For uncertainty calculations preserve the unit at which conditions were assigned and retain the record of which measurements came from it.
+
+## Reproduce the result in R
+
+The extract has 2,461 rows and 11 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_fold_change() with cellreportR">
+<h3>Explore cr_fold_change() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-fold-change/comparison.png" alt="Lowest, Highest, Span by Offset. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lowest, Highest, Span by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Lowest</th><th scope="col">Highest</th><th scope="col">Span</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>-0.001585483</td><td>3.343065</td><td>3.34465</td></tr>
+<tr><th scope="row">0.1</th><td>-0.001584823</td><td>3.342794</td><td>3.344379</td></tr>
+<tr><th scope="row">1</th><td>-0.001578901</td><td>3.340363</td><td>3.341942</td></tr>
+<tr><th scope="row">10</th><td>-0.001521459</td><td>3.316317</td><td>3.317839</td></tr>
+<tr><th scope="row">50</th><td>-0.001300571</td><td>3.21503</td><td>3.21633</td></tr>
+<tr><th scope="row">100</th><td>-0.001086102</td><td>3.099707</td><td>3.100793</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-fold-change/example.R" download="cellreportr-cr-fold-change-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-fold-change/observations.csv" download="cellreportr-cr-fold-change-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-fold-change/comparison.csv" download="cellreportr-cr-fold-change-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-fold-change/comparison.png" download="cellreportr-cr-fold-change-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+e <- cr_example_experiment(seed = 2026, n_cells_per_well = 25)
+dat <- merge(e$cells[c("cell_id","well","marker_1")], e$design, by = "well")
+tab <- purrr::map_dfr(c(0,.1,1,10,50,100), function(a) {
+  fc <- cr_fold_change(e, "marker_1", "Untreated", eps = a)
+  x <- fc$summary$median_log2_fc
+  data.frame(Offset = a, Lowest = min(x), Highest = max(x), Span = diff(range(x)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Express the span at the largest offset as a proportion of the unadjusted log span. A small fraction signals strong compression.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+tail(x$Span,1)/x$Span[1]
+```
+
+The result from the supplied file is **0.9270904**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Background subtraction and the pile-up at zero](../research-tools/cellreportr-cr-background-subtract.qmd)
+- [Checking a batch correction with planted offsets](../research-tools/cellreportr-cr-correct-batch.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)

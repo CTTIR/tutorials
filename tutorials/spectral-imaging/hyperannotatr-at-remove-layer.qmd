@@ -1,0 +1,128 @@
+---
+title: "Measure what a layer removal would leave behind · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does removing one whole layer do to an annotation inventory?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - purrr
+---
+
+## What does removing one whole layer do to an annotation inventory?
+
+Four synthetic layers contain one, two, three and four rectangles. Starting from the full ten-region project each time, construct a separate copy that omits one named layer. Count the layers and regions remaining in each copy. No files are changed. This provides a simple preview of the scope of a proposed edit.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with purrr. Start with the supplied R script in an empty working directory. Find the call to at_remove_layer and inspect the object passed to it before running the remaining lines. The input file contains 4 records. The results table has 4 rows, identified by the Omitted column.
+
+The annotation package supplies teaching images that can be opened locally. The script constructs the review order or the individual shapes and records the relevant input values in a small table. Each comparison starts with a known object, so it is possible to predict the result before inspecting the package output. Recreate that starting object before repeating a proposed change.
+
+## Read the comparison
+
+Every copy has three layers, yet the remaining region counts range from six to nine. The number of layers affected is therefore a poor measure of how much annotation work is involved. A layer containing several small regions can also occupy less area than another layer with one large object.
+
+Layers remains at 3. Difference ranges from 1 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Subtract the remaining region count from the original total and compare with the known size of the omitted layer. Finally read the original layer list again. It should still contain all four layers because each proposed edit started from the unchanged in-memory example.
+
+## Try a change
+
+Repeat the experiment with all four layers containing the same number of rectangles but different rectangle widths. Compare region counts with the combined covered area. If the shapes overlap, use a union mask for the covered area so that shared pixels contribute only once.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-remove-layer/comparison.png" alt="Layers, Remaining, Difference by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Layers, Remaining, Difference by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Layers</th><th scope="col">Remaining</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>3</td><td>9</td><td>1</td></tr>
+<tr><th scope="row">B</th><td>3</td><td>8</td><td>2</td></tr>
+<tr><th scope="row">C</th><td>3</td><td>7</td><td>3</td></tr>
+<tr><th scope="row">D</th><td>3</td><td>6</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-remove-layer/example.R" download="hyperannotatr-at-remove-layer-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-remove-layer/observations.csv" download="hyperannotatr-at-remove-layer-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-remove-layer/comparison.csv" download="hyperannotatr-at-remove-layer-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-remove-layer/comparison.png" download="hyperannotatr-at-remove-layer-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4246)
+dat <- data.frame(Name = LETTERS[1:4], Size = 1:4)
+layers <- purrr::map2(dat$Name, dat$Size, function(name, k) {
+  x <- hyperannotatR::at_layer(name)
+  for (i in seq_len(k)) x <- hyperannotatR::at_layer_add(x, hyperannotatR::at_roi_rect(
+    12 * i, 12, 12 * i + 6, 18, label = "box", id = paste0(name, i)))
+  x
+})
+p <- hyperannotatR::at_project(hyperannotatR::at_example_image("cube"), layers)
+tab <- purrr::map_dfr(dat$Name, function(name) {
+  copy <- hyperannotatR::at_remove_layer(p, name)
+  z <- hyperannotatR::at_layers(copy)
+  data.frame(Omitted = name, Layers = nrow(z), Remaining = sum(z$n_rois),
+             Difference = nrow(hyperannotatR::at_rois(p)) - sum(z$n_rois))
+})
+stopifnot(all(tab$Difference == dat$Size), nrow(hyperannotatR::at_layers(p)) == 4)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the current image when moving through a review queue](hyperannotatr-at-current.qmd)
+- [Distinguish a wavelength axis from a list of channels](hyperannotatr-at-is-spectral.qmd)
+- [Reconcile a layer inventory with its individual regions](hyperannotatr-at-layers.qmd)
+- [Check region membership after excluding one annotation](hyperannotatr-at-remove-roi.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

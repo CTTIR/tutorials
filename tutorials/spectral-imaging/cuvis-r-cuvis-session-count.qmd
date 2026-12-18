@@ -1,0 +1,130 @@
+---
+title: "Distinguish scheduled slots from observed frames (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which denominator belongs in a frame-completeness measure?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - dplyr
+---
+
+## Which denominator belongs in a frame-completeness measure?
+
+A session may contain a number of scheduled positions with only some measurements present. Here the first ten positions include three gaps. One count increases at every scheduled step and the other only when a frame is available. The fraction in the table compares the two cumulative quantities at each step.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_session_count against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 10 records and the result has 10 rows.
+
+A recording can have three different indices for the same observation. Its scheduled position, the number of earlier frames actually read and its timestamp need not advance together. Reconstruct the correspondence before comparing a duration, rate or count. The examples below use short artificial series that can be checked directly against the input table.
+
+## Read the comparison
+
+At position six there are three available measurements and three gaps. All four remaining measurements are present, so the final proportion is seven out of ten. The rise in that proportion does not indicate that any earlier data have been recovered. It reflects the additional complete positions entering the denominator.
+
+Recorded ranges from 1 to 7. Fraction ranges from 0.5 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A session count depends on the item type requested. Confirm that the denominator refers to scheduled positions before using this calculation. Keep a separate index of the missing locations for interpolation, time alignment or exclusion decisions.
+
+## Try a change
+
+Move all three gaps to the end of the sequence. The final counts stay fixed. Compare the curves halfway through the session and consider which one better describes a process that stopped recording for a continuous interval.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-session-count/comparison.png" alt="Recorded, GapCount, Fraction by Slot. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Recorded, GapCount, Fraction by Slot"><thead><tr><th scope="col">Slot</th><th scope="col">Recorded</th><th scope="col">GapCount</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>1</td><td>0.6666667</td></tr>
+<tr><th scope="row">4</th><td>3</td><td>1</td><td>0.75</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>2</td><td>0.6</td></tr>
+<tr><th scope="row">6</th><td>3</td><td>3</td><td>0.5</td></tr>
+<tr><th scope="row">7</th><td>4</td><td>3</td><td>0.5714286</td></tr>
+<tr><th scope="row">8</th><td>5</td><td>3</td><td>0.625</td></tr>
+<tr><th scope="row">9</th><td>6</td><td>3</td><td>0.6666667</td></tr>
+<tr><th scope="row">10</th><td>7</td><td>3</td><td>0.7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-session-count/example.R" download="cuvis-r-cuvis-session-count-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-session-count/observations.csv" download="cuvis-r-cuvis-session-count-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-session-count/comparison.csv" download="cuvis-r-cuvis-session-count-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-session-count/comparison.png" download="cuvis-r-cuvis-session-count-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4136)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_session_count
+planned <- quote(cuvis.r::cuvis_session_count(session, item_type = "no_gaps"))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Slot = 1:10, Present = c(1,1,0,1,0,0,1,1,1,1))
+tab <- dplyr::transmute(dat, Slot, Recorded = cumsum(Present),
+                        GapCount = Slot - Recorded, Fraction = Recorded / Slot)
+stopifnot(all(tab$Recorded + tab$GapCount == dat$Slot))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare session durations under irregular sampling (simulation)](cuvis-r-cuvis-session-info.qmd)
+- [Preserve the original slot index when filtering frames (simulation)](cuvis-r-cuvis-slot-index.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

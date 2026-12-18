@@ -1,0 +1,143 @@
+---
+title: "Building a label queue without using the held-out case · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which uncertain predictions should receive a limited annotation budget?"
+categories:
+  - "Spectral Imaging"
+  - hypermodR
+  - dplyr
+---
+
+## Which uncertain predictions should receive a limited annotation budget?
+
+Six eligible spectra carry two probabilities each. The queue receives copies with the outcome removed, a budget of four and a separate seventh observation reserved for evaluation. Join predictions back to the queue by identifier. The absolute gap between the two class probabilities supplies a check on entropy in the binary setting.
+
+## Inspect the comparison
+
+Use `hypermodR::hm_active_learning()` to follow the example. The first minimum of Margin is 0.2 at ID o5. The maximum is 0.4 at ID o2. The top value occurs 2 times. Information ranges from 0.6108643 to 0.6730117. The first rows attaining those limits have ID values o2 and o5, respectively. The top value occurs 2 times.
+
+Use **Show changes** to subtract the values for ID o5 from every row. At o3 the change in Margin is 0.2, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+A probability close to one half has high entropy and a small gap. Equal gaps can produce ties. Inspect which tied records enter the budget and whether several come from the same subject. A long queue of nearly identical records can be less useful than one covering distinct regions. The ordering exercise uses supplied predictions and does not estimate an improvement from obtaining more labels.
+
+## Separate development and assessment
+
+In a larger experiment, assign complete subjects to partitions before deriving features or tuning a model. Repeated acquisitions from the same source can make a random row split appear easier than a split by subject. Save the original partition identifiers and compare competing procedures on the same held-out observations. When a procedure uses feedback to change its next training sample, reserve a separate evaluation set throughout that process.
+
+## Reproduce the result in R
+
+The accompanying extract contains 6 rows with the following fields in file order — `id`, `a`, `b`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hm_active_learning() with hypermodR">
+<h3>Explore hm_active_learning() with hypermodR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-active-learning/comparison.png" alt="Information, Margin by ID. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Information, Margin by ID"><thead><tr><th scope="col">ID</th><th scope="col">Information</th><th scope="col">Margin</th></tr></thead><tbody>
+<tr><th scope="row">o5</th><td>0.6730117</td><td>0.2</td></tr>
+<tr><th scope="row">o6</th><td>0.6730117</td><td>0.2</td></tr>
+<tr><th scope="row">o2</th><td>0.6108643</td><td>0.4</td></tr>
+<tr><th scope="row">o3</th><td>0.6108643</td><td>0.4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-active-learning/example.R" download="hypermodr-hm-active-learning-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-active-learning/observations.csv" download="hypermodr-hm-active-learning-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hypermodr-hm-active-learning/comparison.csv" download="hypermodr-hm-active-learning-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-active-learning/comparison.png" download="hypermodr-hm-active-learning-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hypermodR)
+set.seed(2026)
+task <- hm_task("y", "classification", "spectrum", "subject_id")
+reference <- data.frame(
+  observation_id = paste0("o", 1:6),
+  y = c("a", "a", "b", "b", "a", "b"),
+  subject_id = c("s1", "s1", "s1", "s2", "s2", "s2"),
+  acquisition_id = paste0("a", 1:6)
+)
+probabilities <- cbind(
+  a = c(0.8, 0.3, 0.7, 0.1, 0.6, 0.4),
+  b = c(0.2, 0.7, 0.3, 0.9, 0.4, 0.6)
+)
+prediction <- hm_prediction(
+  c("a", "b", "a", "b", "a", "b"), task, reference$observation_id,
+  probabilities, class_map = c("a", "b")
+)
+pool <- reference
+pool$y <- NA_character_
+heldout <- data.frame(observation_id = "o7", y = "a", subject_id = "s3",
+                      acquisition_id = "a7")
+data <- hm_dataset(matrix(seq_len(14), 7, 2), rbind(reference, heldout),
+                   data.frame(wavelength = c(500, 600)))
+queue <- hm_active_learning(
+  prediction, pool, training_ids = reference$observation_id,
+  heldout_ids = "o7", budget = 4, seed = 1, reference_revision = "rev-1",
+  data = data, split = list(train = 1:6, test = 7L)
+)
+dat <- data.frame(id = reference$observation_id, probabilities)
+tab <- dplyr::transmute(queue$queue, ID = observation_id, Information = entropy,
+  Margin = abs(dat$a[match(ID, dat$id)] - dat$b[match(ID, dat$id)]))
+stopifnot(!"o7" %in% tab$ID, all(diff(tab$Information) <= 0))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count distinct information values among the four selected observations. Multiple candidates can have the same uncertainty even when their preferred classes differ.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+length(unique(round(x$Information,10)))
+```
+
+The result from the supplied file is **2**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Checking a physical inverse against a fitted calibration](../spectral-imaging/hypermodr-hm-physics-kernel.qmd)
+- [A two-stream model specification and an ablation exercise](../spectral-imaging/hypermodr-hm-dual-stream-mhsi.qmd)
+- [hypermodR in the package guide](../../methods.qmd#hypermodr) · [source for the example version](https://github.com/CTTIR/hypermodR/tree/91d399fcb703705f1f2fef68dd4a3c263c4b81cf) · [R package versions](../../examples/packages.csv)

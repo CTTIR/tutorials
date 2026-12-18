@@ -1,6 +1,7 @@
 ---
 title: Funnel Plots (Visualisation)
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Study effect vs. precision plot used to detect publication bias in meta-analysis
 categories:
   - Data Visualisation
@@ -54,6 +55,88 @@ A funnel plot with each study marked at its $(y_i, \mathrm{SE}_i)$ position, a v
 ## Interpretation
 
 A reporting sentence: "The funnel plot of 10 studies showed visible asymmetry (Egger's regression slope $-2.1$, $p = 0.04$); trim-and-fill imputed three additional studies on the right and shifted the pooled estimate from $-0.55$ (95 % CI $-0.78$ to $-0.32$) to $-0.42$ (95 % CI $-0.66$ to $-0.17$), suggesting that publication bias inflates the apparent effect by roughly 25 %." Always pair the visual with a formal test; a single test rarely provides strong evidence on its own.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study weights and leave-one-out estimates">
+<h3>Study weights and leave-one-out estimates</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/funnel-plots-viz/comparison.png" alt="Effect, Weight, Remaining by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Effect, Weight, Remaining by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Effect</th><th scope="col">Weight</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.3545797</td><td>0.1779714</td><td>0.3386761</td></tr>
+<tr><th scope="row">2</th><td>-0.09147987</td><td>0.02766886</td><td>0.3538276</td></tr>
+<tr><th scope="row">3</th><td>0.3917557</td><td>0.2574456</td><td>0.3240849</td></tr>
+<tr><th scope="row">4</th><td>0.23231</td><td>0.1651516</td><td>0.363108</td></tr>
+<tr><th scope="row">5</th><td>0.1105371</td><td>0.04627391</td><td>0.3527129</td></tr>
+<tr><th scope="row">6</th><td>0.2897404</td><td>0.0706582</td><td>0.3454423</td></tr>
+<tr><th scope="row">7</th><td>0.2998133</td><td>0.07550324</td><td>0.3449115</td></tr>
+<tr><th scope="row">8</th><td>0.5866518</td><td>0.05256285</td><td>0.327906</td></tr>
+<tr><th scope="row">9</th><td>0.4942238</td><td>0.1267643</td><td>0.3193371</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/funnel-plots-viz/example.R" download="funnel-plots-viz-example.R" class="no-external-icon">R script</a><a href="../../examples/funnel-plots-viz/observations.csv" download="funnel-plots-viz-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/funnel-plots-viz/comparison.csv" download="funnel-plots-viz-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/funnel-plots-viz/comparison.png" download="funnel-plots-viz-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(1595505)
+se <- runif(9, .08, .3)
+dat <- data.frame(study = 1:9, se, effect = rnorm(9, .25, sqrt(se^2 + .02)))
+w <- 1 / dat$se^2
+pool <- function(i) weighted.mean(dat$effect[-i], w[-i])
+tab <- data.frame(Omitted = dat$study, Effect = dat$effect,
+                  Weight = w/sum(w), Remaining = sapply(dat$study, pool))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

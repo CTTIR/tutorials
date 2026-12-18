@@ -1,0 +1,130 @@
+---
+title: "Trace the area added by each new region · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much area did the last annotation contribute?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - dplyr
+---
+
+## How much area did the last annotation contribute?
+
+A dashboard can show a plausible running total while silently dropping a small region or inserting one twice. In this example seven nonoverlapping squares are placed along an image. Their side lengths increase one pixel at a time. Saving a new version of the project after every insertion lets us compare the change in the total with the known area of that particular square.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with dplyr. Start with the supplied R script in an empty working directory. Find the call to at_add_roi and inspect the object passed to it before running the remaining lines. The input file contains 7 records. The results table has 7 rows, identified by the Side column.
+
+The image comes from the example resources in hyperannotatR. The script supplies the geometry or the dimensions assigned to each entry. Coordinates start from a common image grid. Keep the same grid when comparing two calculations. Areas refer to square pixels. Translating an object, scaling the grid and clipping a shape to a boundary have different consequences for the measured area.
+
+## Read the comparison
+
+The first area is 16 square pixels. After the second insertion the sum is 41 and the new contribution is 25. The final square contributes 100 by itself. A plot of the running total hides the individual contributions, while differencing that column reconstructs them. The initial zero represents an empty layer before the loop starts.
+
+Expected ranges from 16 to 100. Total ranges from 16 to 371. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Verify that the differences agree with the squared sides in insertion order. If a rectangle is defined by two corner coordinates, its width is the distance between those coordinates. Counting both endpoints as separate pixels would introduce a systematic discrepancy.
+
+## Try a change
+
+Move the squares so that two overlap. The sum of annotated areas still includes both complete squares, whereas counting distinct covered pixels would count their intersection once. Draw the two outlines and decide which total is relevant before reporting coverage.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-add-roi/comparison.png" alt="Expected, Added, Total by Side. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Expected, Added, Total by Side"><thead><tr><th scope="col">Side</th><th scope="col">Expected</th><th scope="col">Added</th><th scope="col">Total</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>16</td><td>16</td><td>16</td></tr>
+<tr><th scope="row">5</th><td>25</td><td>25</td><td>41</td></tr>
+<tr><th scope="row">6</th><td>36</td><td>36</td><td>77</td></tr>
+<tr><th scope="row">7</th><td>49</td><td>49</td><td>126</td></tr>
+<tr><th scope="row">8</th><td>64</td><td>64</td><td>190</td></tr>
+<tr><th scope="row">9</th><td>81</td><td>81</td><td>271</td></tr>
+<tr><th scope="row">10</th><td>100</td><td>100</td><td>371</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-add-roi/example.R" download="hyperannotatr-at-add-roi-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-add-roi/observations.csv" download="hyperannotatr-at-add-roi-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-add-roi/comparison.csv" download="hyperannotatr-at-add-roi-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-add-roi/comparison.png" download="hyperannotatr-at-add-roi-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4220)
+img <- hyperannotatR::at_example_image("cube")
+layer <- hyperannotatR::at_layer("boxes", labels = "Square")
+proj <- hyperannotatR::at_project(img, layer)
+dat <- data.frame(Left = seq(5, 95, 15), Side = 4:10)
+area <- numeric(nrow(dat))
+for (i in seq_len(nrow(dat))) {
+  x <- dat$Left[i]
+  d <- dat$Side[i]
+  roi <- hyperannotatR::at_roi_rect(x, 6, x + d, 6 + d, label = "Square")
+  proj <- hyperannotatR::at_add_roi(proj, "boxes", roi)
+  area[i] <- sum(hyperannotatR::at_rois(proj)$area_px)
+}
+tab <- dplyr::transmute(dat, Side, Expected = Side^2, Added = diff(c(0, area)),
+                        Total = area)
+stopifnot(all(tab$Expected == tab$Added))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Keep image order when applying a shared operation](hyperannotatr-at-batch-apply.qmd)
+- [Group annotations without moving their coordinates](hyperannotatr-at-project.qmd)
+- [Separate counts from total region area by label](hyperannotatr-at-rois.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

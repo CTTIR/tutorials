@@ -1,0 +1,130 @@
+---
+title: "Power from a noncentral F distribution"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A known pair of degrees of freedom and a noncentrality parameter determine two F distributions."
+categories:
+  - Sample Size & Power
+  - inferguidR
+  - power
+  - f-design
+---
+
+## The question
+
+A known pair of degrees of freedom and a noncentrality parameter determine two F distributions. The upper tail of the central distribution sets a critical value. Integrating the alternative distribution above that value gives power. Several very different experimental designs can generate the same distributional inputs.
+
+## Design choices
+
+The worked scenario uses lambda = 14, df1 = 3, df2 = 60. Keep the scenario fixed when reading across the output. Changing the effect definition and the requested reliability at the same time would make the contribution of either choice hard to identify.
+
+This general distribution model takes the alternative law directly. It has no built-in conversion from an effect on an observed scale to a required sample count. Use the fixed-distribution power mode and vary the nominal significance level as a sensitivity exercise. Choose the decision threshold before seeing the measurements in an application.
+
+## Reading the calculation
+
+At the five percent level the resulting power is 0.87386 and the probability of missing the specified departure is 0.12614. Reducing the level to one percent brings power to 0.68877. At ten percent the corresponding value is 0.93068. Each change reallocates probability between the two kinds of error.
+
+An independent calculation can start from reference quantiles. Form the rejection region using only the null distribution. Then integrate the alternative probability over the same region without recomputing its endpoints. This separates the decision rule from the mechanism supplying its operating characteristics.
+
+## Sensitivity check
+
+Reconstruct the first row with the upper-tail F quantile and the noncentral F distribution in base R. Change only the denominator degrees of freedom and explain the change in precision.
+
+A useful numerical check is to simulate the alternative statistic directly. Compute the fraction beyond the reference cutoffs. With ten thousand draws the standard error of any such fraction is at most 0.005. If the discrepancy is much larger, check the tail direction and parameterisation before running more draws.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the planning scenarios with inferguidR">
+<h3>Explore the planning scenarios with inferguidR</h3>
+<img class="example-static" loading="lazy" src="../../examples/design-f-generic/comparison.png" alt="Power, Miss by Alpha. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Power, Miss by Alpha"><thead><tr><th scope="col">Alpha</th><th scope="col">Power</th><th scope="col">Miss</th></tr></thead><tbody>
+<tr><th scope="row">0.005</th><td>0.5975702</td><td>0.4024298</td></tr>
+<tr><th scope="row">0.01</th><td>0.6887747</td><td>0.3112253</td></tr>
+<tr><th scope="row">0.025</th><td>0.8013698</td><td>0.1986302</td></tr>
+<tr><th scope="row">0.05</th><td>0.8738592</td><td>0.1261408</td></tr>
+<tr><th scope="row">0.075</th><td>0.9091986</td><td>0.09080138</td></tr>
+<tr><th scope="row">0.1</th><td>0.9306833</td><td>0.06931667</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/design-f-generic/example.R" download="design-f-generic-example.R" class="no-external-icon">R script</a><a href="../../examples/design-f-generic/observations.csv" download="design-f-generic-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/design-f-generic/comparison.csv" download="design-f-generic-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/design-f-generic/comparison.png" download="design-f-generic-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(inferguidR)
+method <- "f_generic"
+parameters <- list(lambda = 14, df1 = 3, df2 = 60)
+settings <- list()
+# For this generic model the distribution is specified directly.
+dat <- data.frame(alpha = c(.005, .01, .025, .05, .075, .10))
+analyse <- function(alpha) {
+  inputs <- c(list(alpha = alpha), parameters)
+  spec <- analysis_spec(method, "post_hoc", inputs = inputs,
+                        options = settings)
+  result <- calculate_power(spec)
+  stopifnot(result$status$code == "ok")
+  result$achieved$power
+}
+prob <- vapply(dat$alpha, analyse, numeric(1))
+tab <- data.frame(Alpha = dat$alpha, Power = prob, Miss = 1 - prob)
+stopifnot(all(diff(prob) >= 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Applying the result
+
+To obtain a sample size for an actual design, specify how the parameters change with the number of independent observations. Derive that relation from the proposed statistic, then recalculate both the critical values and the alternative law at each candidate size. Holding every parameter in this example fixed would give the same answer for every sample count.
+
+## Further reading
+
+- [Power Analysis: Introduction](power-analysis-introduction.qmd)
+- [Power functions and design specifications](https://github.com/CTTIR/inferguidR)

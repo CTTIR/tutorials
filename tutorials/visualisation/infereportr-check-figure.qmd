@@ -1,0 +1,126 @@
+---
+title: "Check a figure for paper and projection · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which features of a figure can be checked automatically before export?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## Which features of a figure can be checked automatically before export?
+
+Two drawings use exactly the same observations. One relies on default axis text and a colour change. The other includes units, an explicit point shape and a reporting theme. Both are inspected against a paper target and a slide target. The detailed output provides a reason for each judgement.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to check_figure and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 18 records. The results table has 4 rows, identified by the Case column.
+
+A visual check should include the encoded data and the final appearance. Ask a reader to identify a particular observation, state its group and describe the relevant comparison. Record any hesitation and inspect the corresponding legend, scale and label. Repeat once in a reduced format or in monochrome. A successful numerical check on a built plot can establish that a layer exists while leaving unanswered whether a reader can use it accurately.
+
+## Read the comparison
+
+A plain plot triggers a failure and an additional note in the example. The labelled variant passes all six checks for each target. The counts condense different kinds of checks into one table, so read the printed detail before deciding what to revise. A correct label can still tell the wrong scientific story.
+
+Checks remains at 6. Other ranges from 0 to 1. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Every check is assigned to a pass, a failure or another outcome. Summing these counts recovers the number of checks actually returned. The detailed table matters when versions change because a new check can increase the total without changing the existing findings. Archive the table alongside the design being reviewed.
+
+## Try a change
+
+Give the horizontal axis a plausible label with the wrong unit and repeat the inspection. Decide whether the automated checks could discover the error using only the figure object. Add a manual comparison with the data dictionary and a proof at the intended publication size.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-check-figure/comparison.png" alt="Checks, Pass, Fail, Other by Case. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Checks, Pass, Fail, Other by Case"><thead><tr><th scope="col">Case</th><th scope="col">Checks</th><th scope="col">Pass</th><th scope="col">Fail</th><th scope="col">Other</th></tr></thead><tbody>
+<tr><th scope="row">plain paper</th><td>6</td><td>4</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">plain slide</th><td>6</td><td>4</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">labelled paper</th><td>6</td><td>6</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">labelled slide</th><td>6</td><td>6</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-check-figure/example.R" download="infereportr-check-figure-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-check-figure/observations.csv" download="infereportr-check-figure-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-check-figure/comparison.csv" download="infereportr-check-figure-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-check-figure/comparison.png" download="infereportr-check-figure-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4408)
+dat <- data.frame(duration=1:18,value=sin(1:18)+1:18)
+p <- ggplot2::ggplot(dat,ggplot2::aes(duration,value))
+designs <- list(plain=p+ggplot2::geom_point(colour="red"),
+                labelled=p+ggplot2::geom_point(shape=1)+
+                  infereportR::theme_figure()+
+                  ggplot2::labs(x="Elapsed time (s)",y="Reading (mm)"))
+tab <- purrr::map_dfr(names(designs),function(name)
+  purrr::map_dfr(c("paper","slide"),function(target) {
+    review <- infereportR::check_figure(designs[[name]],target=target)
+    print(review)
+    data.frame(Case=paste(name,target),Checks=nrow(review),
+      Pass=sum(review$status=="pass"),Fail=sum(review$status=="fail"),
+      Other=sum(!review$status %in% c("pass","fail")))
+  }))
+stopifnot(all(tab$Pass+tab$Fail+tab$Other==tab$Checks))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Sparklines and the danger of a missing time point](infereportr-figure-sparklines.qmd)
+- [Distinct plotting shapes after scale training](infereportr-scale-shape-figure.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

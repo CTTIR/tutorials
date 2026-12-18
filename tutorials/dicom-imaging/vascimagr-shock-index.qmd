@@ -1,0 +1,120 @@
+---
+title: "Compare the mean of ratios with a ratio of sums · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Whose weight changes when ratios are pooled?"
+categories:
+  - DICOM Imaging
+  - vascimagR
+  - dplyr
+---
+
+## Whose weight changes when ratios are pooled?
+
+A pair of observations contains a numerator and a positive denominator for each row. One summary gives equal weight to the two row ratios. Another adds the numerators and denominators separately before dividing. Both are well defined. The distinction matters whenever the denominators differ and the individual ratios are unequal.
+
+## Set up the calculation
+
+The calculation uses vascimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to shock_index and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 6 rows, identified by the Group column.
+
+Write down the denominator before comparing normalised measurements. It may belong to a frame, to the initial member of a pair or to a collection of observations. Changing that choice can produce different answers from the same raw values. In these exercises the downloaded table retains the inputs so that the numerator and denominator can be examined separately and the calculation repeated before aggregation.
+
+## Read the comparison
+
+In the first group the individual ratios are 0.6 and 1.8. Their average is 1.2, whereas dividing the combined numerator of 150 by the combined denominator of 150 gives one. In group three the denominators agree. In group five the ratios agree. Both situations yield identical summaries for different reasons.
+
+Equal ranges from 0.55714 to 1.2. Difference ranges from -0.0066667 to 0.2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Multiply each row ratio by its denominator to recover the numerator. The ratio of sums is therefore a weighted mean of the individual ratios with denominator weights. The script checks this identity across all groups. Zero denominators require a separate policy before forming any individual ratio.
+
+## Try a change
+
+Duplicate the row with the larger denominator in each pair and recompute the two summaries. Track how much weight each original observation now receives. Then hold both denominators fixed and change one numerator to examine when the difference between the summaries changes sign.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-shock-index/comparison.png" alt="Equal, Pooled, Weighted, Difference by Group. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Equal, Pooled, Weighted, Difference by Group"><thead><tr><th scope="col">Group</th><th scope="col">Equal</th><th scope="col">Pooled</th><th scope="col">Weighted</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.2</td><td>1</td><td>1</td><td>0.2</td></tr>
+<tr><th scope="row">2</th><td>0.9</td><td>0.8571429</td><td>0.8571429</td><td>0.04285714</td></tr>
+<tr><th scope="row">3</th><td>0.75</td><td>0.75</td><td>0.75</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>0.66</td><td>0.6666667</td><td>0.6666667</td><td>-0.006666667</td></tr>
+<tr><th scope="row">5</th><td>0.6</td><td>0.6</td><td>0.6</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>0.5571429</td><td>0.5454545</td><td>0.5454545</td><td>0.01168831</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-shock-index/example.R" download="vascimagr-shock-index-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-shock-index/observations.csv" download="vascimagr-shock-index-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/vascimagr-shock-index/comparison.csv" download="vascimagr-shock-index-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-shock-index/comparison.png" download="vascimagr-shock-index-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4792)
+dat <- data.frame(Group = rep(1:6, each = 2), First = rep(c(60, 90), 6),
+                  Second = as.vector(rbind(rep(100, 6), seq(50, 175, 25))))
+dat$Ratio <- vascimagR::shock_index(dat$First, dat$Second)
+tab <- dplyr::summarise(dplyr::group_by(dat, Group),
+                        Equal = mean(Ratio), Pooled = sum(First) / sum(Second),
+                        Weighted = weighted.mean(Ratio, Second), Difference = Equal - Pooled)
+stopifnot(max(abs(tab$Pooled - tab$Weighted)) < 1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Rebuild a bilateral symmetry trace from two grids](../spatial-imaging/pressr-pr-calc-saddle-slip.qmd)
+- [Distinguish a percentage change from a final percentage](vascimagr-avce-class.qmd)
+- [vascimagR example and implementation](https://github.com/CTTIR/vascimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

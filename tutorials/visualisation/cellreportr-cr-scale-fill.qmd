@@ -1,0 +1,126 @@
+---
+title: "Keep named fills consistent when a group disappears · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Will a category retain its colour after another category is removed?"
+categories:
+  - Data Visualisation
+  - cellreportR
+  - ggplot2
+---
+
+## Will a category retain its colour after another category is removed?
+
+A sequence of small bar charts often uses different subsets of a shared set of categories. Assign colours once to four named keys and draw a chart after removing the second one. A parallel calculation supplies the same colours without names, allowing the scale to assign them to the remaining categories in order.
+
+## Set up the calculation
+
+The calculation uses cellreportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to cr_scale_fill and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 4 records. The results table has 3 rows, identified by the Group column.
+
+Separate the type of quantity being represented from the choice of palette. A numerical deviation needs a scale with a meaningful centre. Unordered groups need a stable dictionary that can be reused on another subset. The worked chart is saved as detail.png in the same directory as the comparison figure. Inspect the chart beside the table before deciding which differences should be emphasised.
+
+## Read the comparison
+
+![](../../examples/cellreportr-cr-scale-fill/detail.png){fig-alt="Three bars retain the original first, third and fourth colours." width="100%"}
+
+Three bars retain the original first, third and fourth colours. With the positional version the same bars use the first, second and third entries. The heights are identical in both versions, but a reader using colour to follow the third group from one panel to another could now be tracking the wrong group.
+
+Named ranges from 1 to 4. Original ranges from 1 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Match the actual fills from each trained bar layer back to the original vector. Compare the resulting indices with the retained category positions. This detects a reassignment even when the colours are hard to distinguish by eye. It assumes every original palette entry is unique.
+
+## Try a change
+
+Reverse the order of the factor levels in the reduced table. Repeat the two mappings and compare the labels attached to the bars. To keep empty positions as well as consistent fills, specify all four levels on the horizontal scale and decide how a missing group should be described.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-scale-fill/comparison.png" alt="Named, Position, Original by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Named, Position, Original by Group"><thead><tr><th scope="col">Group</th><th scope="col">Named</th><th scope="col">Position</th><th scope="col">Original</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">C</th><td>3</td><td>2</td><td>3</td></tr>
+<tr><th scope="row">D</th><td>4</td><td>3</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-scale-fill/example.R" download="cellreportr-cr-scale-fill-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-scale-fill/observations.csv" download="cellreportr-cr-scale-fill-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cellreportr-cr-scale-fill/comparison.csv" download="cellreportr-cr-scale-fill-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-scale-fill/comparison.png" download="cellreportr-cr-scale-fill-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4109)
+dat <- data.frame(Key = LETTERS[1:4], Value = c(11, 6, 9, 15))
+pal <- stats::setNames(unname(cellreportR::cr_palette(4)), dat$Key)
+chart <- function(d, p) ggplot2::ggplot(d, ggplot2::aes(Key, Value, fill = Key)) +
+  ggplot2::geom_col(width = .7) + cellreportR::cr_scale_fill(values = p) +
+  ggplot2::theme_minimal(base_size = 15)
+cols <- function(p) ggplot2::ggplot_build(p)$data[[1]]$fill
+g <- chart(dat[-2, ], pal)
+old <- cols(chart(dat, pal))
+tab <- data.frame(Group = dat$Key[-2], Named = match(cols(g), old),
+                  Position = match(cols(chart(dat[-2, ], unname(pal))), old),
+                  Original = c(1, 3, 4))
+stopifnot(all(tab$Named == tab$Original))
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Choose a meaningful centre for a diverging colour scale](cellreportr-cr-scale-diverging.qmd)
+- [Keep a consistent fill order across yearly counts](scimapr-sm-scale-fill.qmd)
+- [cellreportR example and implementation](https://github.com/CTTIR/cellreportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

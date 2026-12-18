@@ -1,0 +1,134 @@
+---
+title: "Measure mask overlap after a one-pixel displacement (simulation) · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why is a small mask more sensitive to displacement?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - purrr
+---
+
+## Why is a small mask more sensitive to displacement?
+
+Two circles of the same radius are drawn on a square pixel grid. Their centres are separated by exactly one pixel. Increasing the radius while leaving that displacement fixed shows how the size of an object affects two common overlap scores. Both masks are defined directly from coordinates so there is no uncertainty about which pixels belong to them.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to fracimagR::nnunet_predict against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with purrr on artificial data. No external model, instrument or service is run. The downloadable input has 1600 records and the result has 10 rows.
+
+A comparison of two masks depends on whether the question concerns covered area, individual objects or continuity. Choose the unit of analysis first and keep the original geometrical information available. The exercises use deliberately simple shapes and known counts. This allows a single change in geometry to be studied apart from the details of an image model.
+
+## Read the comparison
+
+At radius one each object has five pixels. Two are shared, giving a Dice value of 0.4 and a Jaccard value of 0.25. For the larger objects a one-pixel shift generally removes a smaller share of the area. Pixel rounding produces small irregularities in the progression, especially near the smallest radii.
+
+Area ranges from 5 to 317. Jaccard ranges from 0.25 to 0.87574. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A prediction program supplies a mask for a separate evaluation. Match the coordinate system and label definition to the reference before scoring. The algebraic identity relating Dice and Jaccard checks the implementation. It also shows why the two scores are dependent summaries of the same counts.
+
+## Try a change
+
+Try a two-pixel shift or shift both axes together. Plot the loss of overlap against radius and compare the curves. Then examine a larger object with a small internal hole. The same overlap value can result from different geometric errors.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-nnunet-predict/comparison.png" alt="Area, Dice, Jaccard by Radius. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Dice, Jaccard by Radius"><thead><tr><th scope="col">Radius</th><th scope="col">Area</th><th scope="col">Dice</th><th scope="col">Jaccard</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>5</td><td>0.4</td><td>0.25</td></tr>
+<tr><th scope="row">2</th><td>13</td><td>0.6153846</td><td>0.4444444</td></tr>
+<tr><th scope="row">3</th><td>29</td><td>0.7586207</td><td>0.6111111</td></tr>
+<tr><th scope="row">4</th><td>49</td><td>0.8163265</td><td>0.6896552</td></tr>
+<tr><th scope="row">5</th><td>81</td><td>0.8641975</td><td>0.7608696</td></tr>
+<tr><th scope="row">6</th><td>113</td><td>0.8849558</td><td>0.7936508</td></tr>
+<tr><th scope="row">7</th><td>149</td><td>0.8993289</td><td>0.8170732</td></tr>
+<tr><th scope="row">8</th><td>197</td><td>0.9137056</td><td>0.8411215</td></tr>
+<tr><th scope="row">9</th><td>253</td><td>0.9249012</td><td>0.8602941</td></tr>
+<tr><th scope="row">10</th><td>317</td><td>0.9337539</td><td>0.8757396</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-nnunet-predict/example.R" download="fracimagr-nnunet-predict-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-nnunet-predict/observations.csv" download="fracimagr-nnunet-predict-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-nnunet-predict/comparison.csv" download="fracimagr-nnunet-predict-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-nnunet-predict/comparison.png" download="fracimagr-nnunet-predict-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4164)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- fracimagR::nnunet_predict
+planned <- quote(fracimagR::nnunet_predict(input, dataset, output_dir = output_dir))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- expand.grid(X = 1:40, Y = 1:40)
+tab <- purrr::map_dfr(1:10, function(r) {
+  a <- with(dat, (X - 20)^2 + (Y - 20)^2 <= r^2)
+  b <- with(dat, (X - 21)^2 + (Y - 20)^2 <= r^2)
+  data.frame(Radius = r, Area = sum(a), Dice = 2 * sum(a & b) / (sum(a) + sum(b)),
+             Jaccard = sum(a & b) / sum(a | b))
+})
+stopifnot(max(abs(tab$Dice - 2*tab$Jaccard/(1+tab$Jaccard))) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare two sets of object masks by instance (simulation)](../spatial-imaging/segmantr-sg-predict-model.qmd)
+- [Check continuity along a thin segmented structure (simulation)](vascimagr-totalseg-vessels.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

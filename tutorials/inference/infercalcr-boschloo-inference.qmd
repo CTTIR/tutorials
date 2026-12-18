@@ -1,0 +1,119 @@
+---
+title: "Reporting a signed difference beside an exact test"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How should the direction of an exact comparison appear in a results table?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - purrr
+---
+
+## The question
+
+How should the direction of an exact comparison appear in a results table?
+
+In the second sample four of seven observations have the event. In the first sample the count increases from zero to five with its denominator held at five. Each row represents a possible result of the same experiment. The signed difference is the first event fraction minus the second.
+
+## Setting up the calculation
+
+The infercalcR function `boschloo_inference()` supplies the starting point. The inference interface packages the estimate and probability together. Extract the result row and compare the estimate with direct subtraction. At one event in the first sample the difference is about minus 0.371. The one-sided probability is about 0.128. The magnitude of a negative difference and the evidence against the null answer separate questions.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+There are 6 settings in the comparison. At First 3 the calculation gives Difference 0.028571, P 0.58702, Check 0.028571. Across the full grid the largest absolute difference between Difference and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+Exchanging the group labels changes the sign. To express the same scientific alternative after swapping labels also exchange the tail direction. Keep the two denominators in any published result so a reader can recover the observed fractions. A small exact probability alone supplies no interval for the size of the underlying difference.
+
+## A check to try
+
+Attach an explicit label to the event before constructing counts. Complementing the event in both groups reverses the sign of the risk difference even though the same twelve observations remain. If the event definition is changed during data preparation, update the alternative and check both raw fractions before interpreting the test.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_inference with infercalcR">
+<h3>Explore boschloo_inference with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-inference/comparison.png" alt="Difference, P, Check by First. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Difference, P, Check by First"><thead><tr><th scope="col">First</th><th scope="col">Difference</th><th scope="col">P</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>-0.5714286</td><td>0.02834202</td><td>-0.5714286</td></tr>
+<tr><th scope="row">1</th><td>-0.3714286</td><td>0.1284041</td><td>-0.3714286</td></tr>
+<tr><th scope="row">2</th><td>-0.1714286</td><td>0.3287614</td><td>-0.1714286</td></tr>
+<tr><th scope="row">3</th><td>0.02857143</td><td>0.5870176</td><td>0.02857143</td></tr>
+<tr><th scope="row">4</th><td>0.2285714</td><td>0.8096147</td><td>0.2285714</td></tr>
+<tr><th scope="row">5</th><td>0.4285714</td><td>1</td><td>0.4285714</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-inference/example.R" download="infercalcr-boschloo-inference-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-inference/observations.csv" download="infercalcr-boschloo-inference-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-boschloo-inference/comparison.csv" download="infercalcr-boschloo-inference-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-inference/comparison.png" download="infercalcr-boschloo-inference-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(a = 0:5, n1 = 5, b = 4, n2 = 7)
+tab <- purrr::map_dfr(dat$a, function(i) {
+  r <- boschloo_inference(i,5,4,7,variant = "less")
+  y <- result_data(r)
+  data.frame(First = i, Difference = y$estimate, P = y$p.value,
+             Check = i/5 - 4/7)
+})
+stopifnot(max(abs(tab$Difference - tab$Check)) < 1e-9)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Selecting a Boschloo tail convention](infercalcr-boschloo-variants.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

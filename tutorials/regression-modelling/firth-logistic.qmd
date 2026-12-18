@@ -1,0 +1,131 @@
+---
+title: "Separation and Firth logistic regression"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Ten puzzle solvers receive a hint and all ten succeed."
+categories:
+  - Regression & Modelling
+  - separation
+  - logistic-regression
+  - likelihood
+---
+
+## Introduction
+
+Ten puzzle solvers receive a hint and all ten succeed. Among ten other solvers, three succeed. The difference is clear in the table, yet an ordinary logistic regression has trouble assigning it a finite coefficient. What can be estimated from a group with no observed failures?
+
+## Prerequisites
+
+Use a binary predictor for the hint and code success as one. The rows represent independent attempts by different people. Use base R for the ordinary fit and install logistf for the penalised comparison. Inspect the four counts before looking at a model summary.
+
+## Theory
+
+For those without a hint the fitted probability can equal three tenths. In the hint group, raising the coefficient pushes the fitted probability closer to one and continues to improve the likelihood. Some predictor values still contain both outcomes, so this is a case of quasi-complete separation.
+
+## Assumptions and design
+
+Firth’s method adds a penalty involving the information matrix to the log likelihood. In this simple two-group model the estimated odds ratio can also be recovered by adding one half to each cell count. That arithmetic shortcut depends on the design. Applying it independently to several overlapping tables would generally give a different analysis from fitting a multivariable model.
+
+## Output and results
+
+At eight iterations the ordinary log odds ratio is about 10.4 and a convergence warning is expected. Allowing 35 iterations yields about 25.4. The second run can declare convergence because further changes in likelihood are tiny. The likelihood still has its supremum at an infinite coefficient.
+
+## Interpretation
+
+The penalised odds ratio is 45. Its profile interval extends from about 3.85 to more than 6,400. The empty cell leaves much of the upper range plausible. An odds ratio of 45 also does not mean that people are 45 times as likely to solve the puzzle. The observed proportions are one and 0.30.
+
+## Comparing approaches
+
+An exact conditional analysis of the table is useful for testing an association. A Bayesian fit with a stated prior provides another way to stabilise large coefficients. Compare these methods by the quantity estimated, their interval construction and the assumptions that keep extreme estimates in check.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/firth-logistic/comparison.png" alt="Solved, Unsolved, Penalised by Hint. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Solved, Unsolved, Penalised by Hint"><thead><tr><th scope="col">Hint</th><th scope="col">Solved</th><th scope="col">Unsolved</th><th scope="col">Penalised</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>3</td><td>7</td><td>0.3181818</td></tr>
+<tr><th scope="row">1</th><td>10</td><td>0</td><td>0.9545455</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/firth-logistic/example.R" download="firth-logistic-example.R" class="no-external-icon">R script</a><a href="../../examples/firth-logistic/observations.csv" download="firth-logistic-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/firth-logistic/comparison.csv" download="firth-logistic-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/firth-logistic/comparison.png" download="firth-logistic-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+d <- data.frame(hint = rep(0:1, each = 10),
+                solved = c(rep(0, 7), rep(1, 13)))
+ordinary <- function(n) {
+  m <- glm(solved ~ hint, data = d, family = binomial(),
+           control = glm.control(maxit = n, epsilon = 1e-10))
+  c(beta = coef(m)[2], converged = m$converged)
+}
+rbind(ordinary(8), ordinary(35))
+pen <- logistf::logistf(solved ~ hint, data = d)
+odds <- exp(c(coef(pen)[2], pen$ci.lower[2], pen$ci.upper[2]))
+stopifnot(abs(odds[1] - (10.5 * 7.5) / (0.5 * 3.5)) < 0.01)
+unname(odds)
+
+dat <- d
+tab <- data.frame(Hint = 0:1, Solved = c(3,10), Unsolved = c(7,0),
+                  Penalised = plogis(coef(pen)[1] + 0:1 * coef(pen)[2]))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the counts, the separation pattern and the penalised profile interval. If hints were chosen by the participants, the association may reflect who asked for help. Changing the fitting algorithm has no bearing on how the groups were formed.
+
+## Further reading
+
+- [Logistic Regression](logistic-regression.qmd)
+- [Penalised likelihood with logistf](https://rdrr.io/cran/logistf/man/logistf.html)

@@ -1,6 +1,7 @@
 ---
 title: The Sign Test
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Testing a median or paired difference using only the direction of each observation
 categories:
   - Inferential Statistics
@@ -39,39 +40,127 @@ No symmetry, no shape assumption.
 ## R Implementation
 
 ```r
-library(BSDA)
+sign_test <- function(d) {
+  nonzero <- d[d != 0]
+  if (!length(nonzero)) stop("All differences are zero")
+  binom.test(sum(nonzero > 0), length(nonzero), p = 0.5)
+}
 set.seed(2026)
 
 # One-sample: test whether median equals 100
 x <- rlnorm(30, meanlog = log(105), sdlog = 0.3)
-SIGN.test(x, md = 100)
+sign_test(x - 100)
 
 # Paired: test whether intervention changes a score
 pre  <- rpois(25, 5)
 post <- pre + sample(-1:3, 25, replace = TRUE)
-SIGN.test(post, pre, md = 0)
+sign_test(post - pre)
 ```
 
 ## Output & Results
 
-```
-        One-sample Sign-Test
-data:  x
-s = 21, p-value = 0.021
-alternative hypothesis: true median is not equal to 100
-95 percent confidence interval: 97.5 to 120
-
-        Dependent-samples Sign-Test
-data:  post and pre
-S = 19, p-value = 0.016
-95 percent CI for median difference: 0.5 to 2.0
-```
-
-Both tests reject: the one-sample median significantly exceeds 100; paired differences are significantly positive.
+The first sample has 15 observations above the reference among 30 nonzero differences. The exact two-sided p-value is one. In the paired example there are 17 increases among 24 nonzero changes and one zero. The two-sided p-value is about 0.0639.
 
 ## Interpretation
 
-"The median post-intervention score was 7.0 (95 % CI 0.5 to 2.0 for the paired difference), significantly higher than pre (sign test, 19 of 25 positive differences, exact binomial p = 0.016)."
+The paired sample shows more increases than decreases, but the exact interval for the conditional probability of an increase runs from about 0.489 to 0.874. It includes one half. The magnitude of each change is absent from this calculation.
+
+For 20 pairs with six increases, four decreases and ten unchanged values, an ordinary sign test uses ten informative pairs. The proportion of increases among those pairs is 0.60, while the proportion among all pairs is 0.30. Report the unchanged observations explicitly, since the conditional analysis alone hides how often any change occurred.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/sign-test/comparison.png" alt="Value, Centred by Quantile. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Value, Centred by Quantile"><thead><tr><th scope="col">Quantile</th><th scope="col">Value</th><th scope="col">Centred</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2</td><td>-3.6</td></tr>
+<tr><th scope="row">0.1</th><td>2.9</td><td>-2.7</td></tr>
+<tr><th scope="row">0.2</th><td>3.8</td><td>-1.8</td></tr>
+<tr><th scope="row">0.3</th><td>4.7</td><td>-0.9</td></tr>
+<tr><th scope="row">0.4</th><td>5</td><td>-0.6</td></tr>
+<tr><th scope="row">0.5</th><td>5.5</td><td>-0.1</td></tr>
+<tr><th scope="row">0.6</th><td>6.4</td><td>0.8</td></tr>
+<tr><th scope="row">0.7</th><td>7</td><td>1.4</td></tr>
+<tr><th scope="row">0.8</th><td>7.2</td><td>1.6</td></tr>
+<tr><th scope="row">0.9</th><td>8.1</td><td>2.5</td></tr>
+<tr><th scope="row">1</th><td>9</td><td>3.4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sign-test/example.R" download="sign-test-example.R" class="no-external-icon">R script</a><a href="../../examples/sign-test/observations.csv" download="sign-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/sign-test/comparison.csv" download="sign-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sign-test/comparison.png" download="sign-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "sign_test_one_sample"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(x = c(5, 6, 7, 4, 3, 8, 7, 2, 5, 9), mu0 = 4)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- data.frame(x = inputs$x)
+probs <- seq(0, 1, .1)
+tab <- data.frame(Quantile = probs, Value = quantile(dat$x, probs),
+                  Centred = quantile(dat$x - mean(dat$x), probs))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(binom.test(sum(inputs$x > inputs$mu0), sum(inputs$x != inputs$mu0), p = .5))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

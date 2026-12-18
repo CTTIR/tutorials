@@ -1,6 +1,7 @@
 ---
 title: Randomisation Methods
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Simple, block, and stratified randomisation for RCT allocation"
 categories:
   - Clinical Biostatistics
@@ -35,34 +36,123 @@ Allocation is concealed until the participant is enrolled; blocks / strata defin
 
 ```r
 library(blockrand)
-
 set.seed(2026)
-# Block randomisation with variable block sizes (4, 6)
 alloc <- blockrand(n = 60, num.levels = 2,
-                   levels = c("ctrl", "trt"),
-                   block.sizes = c(2, 3))
-head(alloc, 10)
-table(alloc$treatment)
+                   levels = c("ctrl", "trt"), block.sizes = c(2, 3))
+print(table(alloc$treatment))
+blocks <- with(alloc, table(block.id, treatment))
+stopifnot(all(blocks[,1] == blocks[,2]))
+print(table(head(alloc$treatment, 60)))
 
-# Stratified randomisation: stratify by sex
+# Generate a separate list for each of two simulated strata.
 library(randomizeR)
-pbr <- pbrPar(rb = c(4, 6), K = 2, ratio = c(1, 1))
-rand_m <- genSeq(pbr, r = 1, seed = 2026)
-rand_f <- genSeq(pbr, r = 1, seed = 2027)
+plan <- rpbrPar(N = 30, rb = c(4, 6), K = 2,
+                groups = c("ctrl", "trt"), filledBlock = FALSE)
+one_list <- function(seed) {
+  sequence <- genSeq(plan, r = 1, seed = seed)
+  as.vector(getRandList(sequence))
+}
+lists <- data.frame(first = one_list(2026), second = one_list(2027))
+print(lapply(lists, table))
+stopifnot(nrow(lists) == 30)
 ```
 
 ## Output & Results
 
-Allocation sequence with approximately equal arm counts; variable block sizes prevent predictability at block boundaries.
+The first schedule gives 30 assignments to each arm in the first 60 positions. Each completed block has equal counts. The blockrand argument gives multiples of the number of arms, so two and three produce blocks of four and six. Check both the full schedule and the prefix used for recruitment.
 
 ## Interpretation
 
-"Block-randomisation with variable block sizes (4, 6) was used to allocate 60 participants, guaranteeing equal arm counts at every 20-participant batch. Stratification by centre ensured balance across sites."
+The two separate lists happen to end with 15 assignments per arm in each stratum for these seeds. An arbitrary cut at position 20 or at the end of recruitment can fall inside an unfinished block. Balance is guaranteed at completed block boundaries only. Varying the size makes boundaries harder to guess. Keep the sequence concealed until each assignment is due.
+
+List which features must balance across groups and which are recorded only for later adjustment. Excessive stratification creates many small cells with incomplete blocks. Simulate the planned enrolment across strata and examine the distribution of final imbalances, including the smallest strata.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/randomization-methods/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-1.26194</td><td>-0.2686183</td><td>0.9933215</td></tr>
+<tr><th scope="row">2</th><td>-0.2836064</td><td>0.0003860636</td><td>0.2839925</td></tr>
+<tr><th scope="row">3</th><td>0.08823283</td><td>0.6509886</td><td>0.5627558</td></tr>
+<tr><th scope="row">4</th><td>0.1161194</td><td>0.9521346</td><td>0.8360152</td></tr>
+<tr><th scope="row">5</th><td>0.8131865</td><td>0.986315</td><td>0.1731285</td></tr>
+<tr><th scope="row">6</th><td>0.6019515</td><td>0.9497756</td><td>0.3478241</td></tr>
+<tr><th scope="row">7</th><td>1.010768</td><td>1.285618</td><td>0.2748499</td></tr>
+<tr><th scope="row">8</th><td>0.8030375</td><td>1.262913</td><td>0.4598751</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/randomization-methods/example.R" download="randomization-methods-example.R" class="no-external-icon">R script</a><a href="../../examples/randomization-methods/observations.csv" download="randomization-methods-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/randomization-methods/comparison.csv" download="randomization-methods-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/randomization-methods/comparison.png" download="randomization-methods-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4283181)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 
-- Use variable block sizes (e.g., 4 and 6) to prevent predictability; investigators guessing the next allocation defeats concealment.
+- Use variable block sizes (e.g., 4 and 6) to reduce predictability; investigators guessing the next allocation defeats concealment.
 - Stratify on a small number of strong prognostic variables (typically 2-3); over-stratification creates empty cells.
 - Centralise the allocation schedule; local administration risks unblinding.
 - Document randomisation method and concealment in the published paper and trial registry.
-- For small trials, stratified block randomisation is usually the best choice.
+- Check simulated end-of-recruitment imbalances before settling on a design.

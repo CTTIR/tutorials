@@ -1,0 +1,123 @@
+---
+title: "Quartile marks for small groups · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which part of a point cloud does the middle half occupy?"
+categories:
+  - "Data Visualisation"
+  - infereportR
+  - ggplot2
+---
+
+## Which part of a point cloud does the middle half occupy?
+
+Sort the ten PlantGrowth weights within each group. The median lies halfway between two order statistics. The lower and upper quartiles use interpolation under the default R convention. The short marks let readers see those positions while preserving the ten observations. Horizontal jitter is seeded and leaves every measured height unchanged.
+
+![Quartile marks for small groups](../../examples/infereportr-stat-quartiles/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `infereportR::stat_quartiles()` to follow the example. Average ranges from 4.661 to 5.526. The first rows attaining those limits have group values trt1 and trt2, respectively. Lower ranges from 4.2075 to 5.2675. The first rows attaining those limits have group values trt1 and trt2, respectively.
+
+Use **Show changes** to subtract the values for group ctrl from every row. At trt2 the change in Average is 0.494, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Compare the distance from the median to each quartile with the distance from the median to the mean. Shift the largest value in one group and recompute. The mean can move appreciably while the three lines stay in place. Document a different quantile convention if a spreadsheet gives slightly different hinges. These descriptive intervals contain the middle half of observed values and have no stated confidence coverage.
+
+## What the plot leaves visible
+
+Use the original group factor for the marks and for the independent numerical summary. If you drop a measurement while editing a layer, the plot and calculation can silently refer to different groups. Add a missing weight in a copy of the dataset and inspect the row counts passed to each calculation. A complete-case comparison should name the omitted group and give both the starting and retained counts.
+
+## Reproduce the result in R
+
+The accompanying extract contains 30 rows with the following fields in file order — `weight`, `group`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore stat_quartiles() with infereportR">
+<h3>Explore stat_quartiles() with infereportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-stat-quartiles/comparison.png" alt="Lower, Middle, Upper, Average by group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lower, Middle, Upper, Average by group"><thead><tr><th scope="col">group</th><th scope="col">Lower</th><th scope="col">Middle</th><th scope="col">Upper</th><th scope="col">Average</th></tr></thead><tbody>
+<tr><th scope="row">ctrl</th><td>4.55</td><td>5.155</td><td>5.2925</td><td>5.032</td></tr>
+<tr><th scope="row">trt1</th><td>4.2075</td><td>4.55</td><td>4.87</td><td>4.661</td></tr>
+<tr><th scope="row">trt2</th><td>5.2675</td><td>5.435</td><td>5.735</td><td>5.526</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-stat-quartiles/example.R" download="infereportr-stat-quartiles-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-stat-quartiles/observations.csv" download="infereportr-stat-quartiles-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infereportr-stat-quartiles/comparison.csv" download="infereportr-stat-quartiles-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-stat-quartiles/comparison.png" download="infereportr-stat-quartiles-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infereportR)
+set.seed(2026)
+library(ggplot2)
+dat <- datasets::PlantGrowth
+tab <- as.data.frame(dplyr::summarise(dplyr::group_by(dat, group),
+  Lower = quantile(weight, .25), Middle = median(weight),
+  Upper = quantile(weight, .75), Average = mean(weight)))
+view <- ggplot(dat, aes(group, weight)) +
+  geom_point(shape = 1, position = position_jitter(width = .07, height = 0, seed = 12)) +
+  stat_quartiles() + theme_minimal()
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the largest interquartile range. This uses the vertical distance between the outside quartile marks in the original measurement units.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Upper-x$Lower)
+```
+
+The result from the supplied file is **0.7425**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Putting an omnibus comparison above raw observations](../visualisation/infereportr-stat-omnibus.qmd)
+- [Making denominators visible in stacked proportions](../visualisation/infereportr-stat-stacklabel.qmd)
+- [infereportR in the package guide](../../methods.qmd#infereportr) · [source for the example version](https://github.com/CTTIR/infereportR/tree/1cbd0ceed08541f2e06252801841442dc4762ed7) · [R package versions](../../examples/packages.csv)

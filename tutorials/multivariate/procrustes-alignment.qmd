@@ -1,0 +1,132 @@
+---
+title: "Procrustes alignment of two projections"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How far has a point moved when the coordinate axes themselves have turned?"
+categories:
+  - Multivariate Methods
+  - vegan
+  - ggplot2
+---
+
+## How far has a point moved when the coordinate axes themselves have turned?
+
+Two projections of the same observations may be drawn in very different orientations. A component can change sign without changing the relationships among observations. Comparing the first coordinates row by row can give a large apparent disagreement even for two drawings that preserve all distances.
+
+## Building the comparison
+
+Create eighteen points, rotate the entire cloud by a right angle and translate it. Then move the seventh point by an additional amount. Keep the point identifiers in the same order. A Procrustes fit centres the configurations and finds an orthogonal transformation that minimises the sum of squared distances between matched points. In this example the scale is held fixed.
+
+First inspect the segments drawn from original to transformed positions. Their direction and length combine the common motion with the perturbation. After alignment the residual length measures the discrepancy left for each matched pair. The seventh point stands out even though several other points moved farther on the original drawing.
+
+## Reading the results
+
+The fitted orientation and centre use all eighteen pairs, including the unusual one. Part of its displacement is therefore absorbed into the common transformation. Even an unperturbed point can have a small residual. Remove point seven from the fitting set and estimate the transformation again to see how much it affected the rest of the cloud.
+
+Locate the largest remaining displacement without relying on the point order in a graphic. The assertion at the end tests whether the recovered index matches the one deliberately perturbed.
+
+## A further experiment
+
+Try multiplying all transformed coordinates by two. With scaling disabled the residuals now reflect a size difference as well as local distortion. Decide whether absolute distance carries meaning before allowing rescaling. If a mirror image would change the scientific interpretation, check the determinant of the rotation matrix. Alignment also presupposes correct identities. A permutation of row identifiers is a data error that rotation cannot repair.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Procrustes alignment of two projections">
+<h3>Procrustes alignment of two projections</h3>
+<img class="example-static" loading="lazy" src="../../examples/procrustes-alignment/comparison.png" alt="Before, After by Point. Values are listed in the following table.">
+<details><summary>Results table · 18 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Before, After by Point"><thead><tr><th scope="col">Point</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.81645</td><td>0.0497678</td></tr>
+<tr><th scope="row">2</th><td>6.592374</td><td>0.06431805</td></tr>
+<tr><th scope="row">3</th><td>1.413335</td><td>0.03516973</td></tr>
+<tr><th scope="row">4</th><td>2.12798</td><td>0.05529643</td></tr>
+<tr><th scope="row">5</th><td>3.171738</td><td>0.04491179</td></tr>
+<tr><th scope="row">6</th><td>2.955584</td><td>0.05515235</td></tr>
+<tr><th scope="row">7</th><td>2.700191</td><td>0.8414472</td></tr>
+<tr><th scope="row">8</th><td>4.242181</td><td>0.06606668</td></tr>
+<tr><th scope="row">9</th><td>4.415083</td><td>0.05655113</td></tr>
+<tr><th scope="row">10</th><td>1.304515</td><td>0.0443939</td></tr>
+<tr><th scope="row">11</th><td>2.257446</td><td>0.04343676</td></tr>
+<tr><th scope="row">12</th><td>1.624812</td><td>0.04844782</td></tr>
+<tr><th scope="row">13</th><td>3.663579</td><td>0.05590158</td></tr>
+<tr><th scope="row">14</th><td>0.5695707</td><td>0.04507546</td></tr>
+<tr><th scope="row">15</th><td>2.796515</td><td>0.04795654</td></tr>
+<tr><th scope="row">16</th><td>2.265228</td><td>0.05081666</td></tr>
+<tr><th scope="row">17</th><td>3.196967</td><td>0.049692</td></tr>
+<tr><th scope="row">18</th><td>1.659848</td><td>0.04834296</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/procrustes-alignment/example.R" download="procrustes-alignment-example.R" class="no-external-icon">R script</a><a href="../../examples/procrustes-alignment/observations.csv" download="procrustes-alignment-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/procrustes-alignment/comparison.csv" download="procrustes-alignment-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/procrustes-alignment/comparison.png" download="procrustes-alignment-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(831)
+x <- cbind(rnorm(18),rnorm(18))
+y <- x%*%matrix(c(0,-1,1,0),2)
+y <- sweep(y,2,c(2,-1),"+")
+y[7,] <- y[7,]+c(.8,-.4)
+dat <- data.frame(X=x[,1],Y=x[,2],U=y[,1],V=y[,2])
+fit <- vegan::procrustes(x,y,scale=FALSE)
+tab <- data.frame(Point=seq_len(nrow(x)),Before=sqrt(rowSums((x-y)^2)),
+                  After=as.numeric(residuals(fit)))
+print(ggplot2::ggplot(dat,ggplot2::aes(X,Y))+
+ ggplot2::geom_segment(ggplot2::aes(xend=U,yend=V))+ggplot2::coord_equal())
+stopifnot(which.max(tab$After)==7)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Principal Component Analysis](principal-component-analysis.qmd)
+- [Covariance shrinkage and predictive scores](shrinkage-covariance.qmd)
+- [vegan package documentation](https://cran.r-project.org/package=vegan)
+- [ggplot2 package documentation](https://cran.r-project.org/package=ggplot2)

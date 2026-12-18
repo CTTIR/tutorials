@@ -1,0 +1,129 @@
+---
+title: "Read a densely connected term network · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What can a term network tell us when every term is linked?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - igraph
+---
+
+## What can a term network tell us when every term is linked?
+
+Attach short neutral labels to the ten concepts in a simulated index. The vocabulary is deliberately small. A document containing three terms can generate three unordered pairs. If most combinations eventually occur, the presence of a connection carries little information about which terms recur most often together.
+
+## Set up the calculation
+
+The calculation uses scimapR with igraph. Start with the supplied R script in an empty working directory. Find the call to sm_network_coword and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 337 records. The results table has 10 rows, identified by the Term column.
+
+A network of vocabulary terms and a network of document vectors can both be built from one collection. Their nodes represent different units. The exercise uses synthetic data so that labels have no substantive interpretation. Decide whether you need a count of co-occurrences or a measure of proximity before comparing two network summaries. Retain the vocabulary and the algorithm used to build the vectors.
+
+## Read the comparison
+
+In this run all ten terms have nine neighbours. Their total edge weights differ substantially. Term 9 occurs 43 times and contributes 119 pair occurrences across its edges. Multiple co-occurring terms in a single document explain why the latter number can exceed the former.
+
+Occurrences ranges from 26 to 50. Weight ranges from 68 to 132. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+An undirected edge contributes its weight to the strength of each endpoint. The script checks that total strength equals twice the sum of edge weights. This catches accidental one-sided aggregation. A second check should identify any duplicate work and term combinations before constructing a new index.
+
+## Try a change
+
+Choose one focal term and count its distinct companions directly from the input table. Next require at least ten joint occurrences before retaining an edge. Compare how often the focal term appears with how many distinct partners remain after filtering.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-network-coword/comparison.png" alt="Occurrences, Neighbours, Weight by Term. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Occurrences, Neighbours, Weight by Term"><thead><tr><th scope="col">Term</th><th scope="col">Occurrences</th><th scope="col">Neighbours</th><th scope="col">Weight</th></tr></thead><tbody>
+<tr><th scope="row">term1</th><td>26</td><td>9</td><td>68</td></tr>
+<tr><th scope="row">term10</th><td>32</td><td>9</td><td>85</td></tr>
+<tr><th scope="row">term2</th><td>26</td><td>9</td><td>81</td></tr>
+<tr><th scope="row">term3</th><td>26</td><td>9</td><td>73</td></tr>
+<tr><th scope="row">term4</th><td>50</td><td>9</td><td>132</td></tr>
+<tr><th scope="row">term5</th><td>30</td><td>9</td><td>70</td></tr>
+<tr><th scope="row">term6</th><td>31</td><td>9</td><td>87</td></tr>
+<tr><th scope="row">term7</th><td>29</td><td>9</td><td>82</td></tr>
+<tr><th scope="row">term8</th><td>44</td><td>9</td><td>115</td></tr>
+<tr><th scope="row">term9</th><td>43</td><td>9</td><td>119</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-network-coword/example.R" download="scimapr-sm-network-coword-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-network-coword/observations.csv" download="scimapr-sm-network-coword-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-network-coword/comparison.csv" download="scimapr-sm-network-coword-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-network-coword/comparison.png" download="scimapr-sm-network-coword-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4658)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+ids <- match(s$concepts$concept_name, unique(s$concepts$concept_name))
+s$concepts$concept_name <- paste0("Term", ids)
+dat <- s$concepts[c("work_id", "concept_id", "concept_name")]
+g <- scimapR::sm_network_coword(s)
+d <- igraph::degree(g, mode = "all")
+idx <- head(order(-d, igraph::V(g)$name), 12)
+weights <- igraph::strength(g)
+mentions <- igraph::vertex_attr(g, "freq")
+stopifnot(sum(weights) > 0, sum(weights) == 2 * sum(igraph::E(g)$weight))
+tab <- data.frame(Term = igraph::V(g)$name[idx], Occurrences = mentions[idx],
+                  Neighbours = d[idx], Weight = weights[idx])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Build a neighbourhood from document vectors](scimapr-sm-network-semantic.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [igraph documentation and references](https://cran.r-project.org/package=igraph)

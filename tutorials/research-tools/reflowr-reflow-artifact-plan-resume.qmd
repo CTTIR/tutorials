@@ -1,0 +1,128 @@
+---
+title: "Test whether a resumed calculation preserves the original result · reflowR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What should remain identical when a calculation resumes?"
+categories:
+  - Research Tools in R
+  - reflowR
+  - purrr
+---
+
+## What should remain identical when a calculation resumes?
+
+The example uses a small dependency plan with a single seeded draw of 24 uniform values. The first run writes its result into a new temporary directory. Before resuming, the script reads and retains the original vector. This gives a reference independent of any later reading of the same stored object.
+
+## Set up the calculation
+
+The calculation uses reflowR with purrr. Start with the supplied R script in an empty working directory. Find the call to reflow_artifact_plan_resume and inspect the object passed to it before running the remaining lines. The input file contains 24 records. The results table has 6 rows, identified by the Length column.
+
+A plan gives each calculation an identifier and records how its output can be read later. The script builds a fresh plan in temporary storage and uses the value returned by the installed package. The CSV keeps the original numerical values needed to repeat the final comparison in a plain R session. The stage record and the values serve different purposes in that comparison.
+
+## Read the comparison
+
+The median of the first four values is about 0.396. At eight values it is about 0.710. Those changes reflect an expanding subset of one fixed draw. The comparison of original and resumed results is made at the same subset size. Every paired median agrees and the largest individual discrepancy remains zero.
+
+First ranges from 0.39584 to 0.71157. MaxError remains at 0. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check both the saved node record and all 24 values. Equal medians are insufficient because many different data sets can share the same central observations. The prefix comparison is useful for locating the first discrepancy, while equality of the complete vectors is the final test.
+
+## Try a change
+
+Change the seed and create a fresh plan in a second directory. Compare that new vector with the first one. This additional run asks how sensitive the statistic is to a different draw. It should be kept separate from resuming an existing calculation with exactly the same specification.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/reflowr-reflow-artifact-plan-resume/comparison.png" alt="First, Resumed, MaxError by Length. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Resumed, MaxError by Length"><thead><tr><th scope="col">Length</th><th scope="col">First</th><th scope="col">Resumed</th><th scope="col">MaxError</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>0.3958388</td><td>0.3958388</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>0.7099719</td><td>0.7099719</td><td>0</td></tr>
+<tr><th scope="row">12</th><td>0.7115711</td><td>0.7115711</td><td>0</td></tr>
+<tr><th scope="row">16</th><td>0.7073692</td><td>0.7073692</td><td>0</td></tr>
+<tr><th scope="row">20</th><td>0.7073692</td><td>0.7073692</td><td>0</td></tr>
+<tr><th scope="row">24</th><td>0.7011844</td><td>0.7011844</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/reflowr-reflow-artifact-plan-resume/example.R" download="reflowr-reflow-artifact-plan-resume-example.R" class="no-external-icon">R script</a><a href="../../examples/reflowr-reflow-artifact-plan-resume/observations.csv" download="reflowr-reflow-artifact-plan-resume-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/reflowr-reflow-artifact-plan-resume/comparison.csv" download="reflowr-reflow-artifact-plan-resume-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/reflowr-reflow-artifact-plan-resume/comparison.png" download="reflowr-reflow-artifact-plan-resume-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4599)
+library(reflowR)
+draw <- reflow_call_stage("draw", "stats::runif", list(n = 24), seed = 41)
+plan <- reflow_artifact_plan(draw)
+path <- tempfile()
+first <- reflow_artifact_plan_run(plan, path)
+read <- function(job) readRDS(file.path(job$nodes$draw$descriptor$bundle, "value.rds"))
+before <- read(first)
+second <- reflowR::reflow_artifact_plan_resume(plan, path)
+after <- read(second)
+dat <- data.frame(Original = before, Resumed = after)
+tab <- purrr::map_dfr(c(4, 8, 12, 16, 20, 24), function(n) {
+  rows <- seq_len(n)
+  data.frame(Length = n, First = median(before[rows]), Resumed = median(after[rows]),
+             MaxError = max(abs(before[rows] - after[rows])))
+})
+stopifnot(identical(first, second), identical(before, after), all(tab$MaxError == 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Test the execution order of dependent calculations](reflowr-reflow-artifact-plan-run.qmd)
+- [reflowR example and implementation](https://github.com/CTTIR/reflowR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

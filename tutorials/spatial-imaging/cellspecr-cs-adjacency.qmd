@@ -1,0 +1,127 @@
+---
+title: "Keeping isolated vertices in an adjacency graph · cellspecR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which objects disappear when a graph is built from edges alone?"
+categories:
+  - "Spatial Image Analysis"
+  - cellspecR
+  - igraph
+---
+
+## Which objects disappear when a graph is built from edges alone?
+
+Supply an explicit edge list to a small example and retrieve it through the adjacency accessor. The vertex list includes an eighth object without neighbours. Passing that list to igraph preserves the object and the denominator for any average degree. This exercise examines supplied edges and makes no inference about how an image generated them.
+
+## Inspect the comparison
+
+Use `cellspecR::cs_adjacency()` to follow the example. Look for Vertex 1 and 2 in the table. These give the low and high values of Bridges, respectively 0 and 5.833333. The first minimum of Degree is 0 at Vertex 8. The maximum is 3 at Vertex 2. The top value occurs 3 times.
+
+Follow Bridges and Degree together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Vertex before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Summing the degrees must count every undirected edge twice. The second graph measure, stored as Bridges, is unnormalised vertex betweenness. It credits a vertex for fractions of shortest paths that run through it. A graph bridge in the strict sense is an edge. Add a shortcut between two endpoints and examine which vertices lose betweenness although their degree is unchanged.
+
+## Two representations of a graph
+
+Keep one table for vertices and another for connections. An endpoint should map to exactly one vertex inside the same frame. Check for self-links and for pairs repeated in reverse order before treating a graph as simple and undirected. For an independent check, create a symmetric matrix with a one for each permitted connection. Its row sums give degrees, and half its total counts distinct undirected connections.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `from`, `to`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cs_adjacency() with cellspecR">
+<h3>Explore cs_adjacency() with cellspecR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellspecr-cs-adjacency/comparison.png" alt="Degree, Bridges by Vertex. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Degree, Bridges by Vertex"><thead><tr><th scope="col">Vertex</th><th scope="col">Degree</th><th scope="col">Bridges</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>5.833333</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>1.666667</td></tr>
+<tr><th scope="row">4</th><td>3</td><td>4</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>5.5</td></tr>
+<tr><th scope="row">6</th><td>2</td><td>1.166667</td></tr>
+<tr><th scope="row">7</th><td>2</td><td>0.8333333</td></tr>
+<tr><th scope="row">8</th><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellspecr-cs-adjacency/example.R" download="cellspecr-cs-adjacency-example.R" class="no-external-icon">R script</a><a href="../../examples/cellspecr-cs-adjacency/observations.csv" download="cellspecr-cs-adjacency-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellspecr-cs-adjacency/comparison.csv" download="cellspecr-cs-adjacency-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellspecr-cs-adjacency/comparison.png" download="cellspecr-cs-adjacency-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellspecR)
+set.seed(2026)
+x <- cs_example()
+ids <- as.character(head(cs_cells(x)$cell_id, 8))
+# Supply a small undirected edge list for a demonstration of degree.
+x$adjacency <- data.frame(from = ids[c(1:6,2,4)], to = ids[c(2:7,5,7)])
+dat <- cs_adjacency(x)
+g <- igraph::graph_from_data_frame(dat, directed = FALSE,
+                                    vertices = ids)
+tab <- data.frame(Vertex = seq_along(ids), Degree = igraph::degree(g),
+                  Bridges = igraph::betweenness(g, normalized = FALSE))
+stopifnot(sum(tab$Degree) == 2 * nrow(dat))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the number of undirected edges from the sum of vertex degrees. The isolated vertex contributes zero to the sum.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Degree)/2
+```
+
+The result from the supplied file is **8**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Moving a signal matrix into SpatialExperiment](../spatial-imaging/cellspecr-cs-as-spe.qmd)
+- [Testing a round trip through a spatial container](../spatial-imaging/cellspecr-cs-from-spe.qmd)
+- [cellspecR in the package guide](../../methods.qmd#cellspecr) · [source for the example version](https://github.com/CTTIR/cellspecR/tree/2991f607fbbec508792bd0e3681647b703c1ce13) · [R package versions](../../examples/packages.csv)

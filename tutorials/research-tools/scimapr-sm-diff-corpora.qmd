@@ -1,0 +1,123 @@
+---
+title: "Distinguish changed fields from changed works · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many records are affected by a change to a collection?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## How many records are affected by a change to a collection?
+
+A comparison between two snapshots can count edited fields, affected works or both. Build a controlled update by adding one citation to each of a known number of works. Leave identifiers, authors and references alone. This makes the number of affected records known before either comparison is run.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_diff_corpora and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 100 records. The results table has 4 rows, identified by the Edits column.
+
+A collection summary can change when a source corrects a record, a new observation is added or an analyst draws a new sample. Save the original table with a stable identifier and change only one of these mechanisms at a time. This makes it possible to trace a difference in a headline statistic to a particular update, or to quantify the variation expected from resampling the same set of records.
+
+## Read the comparison
+
+With a single edited field per work, the field count and the distinct work count coincide. Editing 24 works leaves 76 unchanged. This equality depends on the construction of the example. A revision of two fields in one row can generate several differences attached to the same identifier.
+
+FieldRows ranges from 1 to 24. Unchanged ranges from 76 to 99. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A join on the work identifier alone would match every record in these two snapshots. The anti-join also checks the observed count. In an open collection, reconcile added and removed keys first, then compare fields only among shared keys. Report each category separately.
+
+## Try a change
+
+Change the title of one work whose citation count has already changed. Include that field in the independent comparison and inspect the detailed differences. Count unique identifiers again before subtracting affected works from the number of common keys.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-diff-corpora/comparison.png" alt="FieldRows, DistinctWorks, Unchanged by Edits. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="FieldRows, DistinctWorks, Unchanged by Edits"><thead><tr><th scope="col">Edits</th><th scope="col">FieldRows</th><th scope="col">DistinctWorks</th><th scope="col">Unchanged</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1</td><td>99</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>4</td><td>96</td></tr>
+<tr><th scope="row">12</th><td>12</td><td>12</td><td>88</td></tr>
+<tr><th scope="row">24</th><td>24</td><td>24</td><td>76</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-diff-corpora/example.R" download="scimapr-sm-diff-corpora-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-diff-corpora/observations.csv" download="scimapr-sm-diff-corpora-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-diff-corpora/comparison.csv" download="scimapr-sm-diff-corpora-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-diff-corpora/comparison.png" download="scimapr-sm-diff-corpora-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4637)
+s <- scimapR::sm_example_corpus(n_works = 100L, n_authors = 36L,
+                                n_clusters = 4L, seed = 75L)
+dat <- s$works[c("work_id", "cited_by_count")]
+tab <- do.call(rbind, lapply(c(1, 4, 12, 24), function(n) {
+  updated <- s
+  updated$works$cited_by_count[seq_len(n)] <- dat$cited_by_count[seq_len(n)] + 1
+  delta <- scimapR::sm_diff_corpora(s, updated)
+  z <- dplyr::anti_join(dat, updated$works, by = names(dat))
+  stopifnot(nrow(z) == n, dplyr::n_distinct(delta$changed$work_id) == n)
+  data.frame(Edits = n, FieldRows = nrow(delta$changed), DistinctWorks = nrow(z),
+             Unchanged = nrow(dat) - nrow(z))
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Bootstrap a median in a skewed citation sample](scimapr-sm-metric-summary.qmd)
+- [Trace the influence of a citation outlier](scimapr-sm-summary-works.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

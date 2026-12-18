@@ -1,0 +1,129 @@
+---
+title: "How an objective moves a classification threshold · infercalcR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When do Youden’s index, F1 and the Matthews coefficient choose the same cutoff?"
+categories:
+  - "Classification Metrics"
+  - infercalcR
+  - yardstick
+---
+
+## When do Youden’s index, F1 and the Matthews coefficient choose the same cutoff?
+
+Each of 180 simulated scores has one binary outcome. A larger score favours the positive class. The selection step searches the observed scores, then yardstick reconstructs sensitivity and specificity from individual labels. Putting level 1 first makes the event convention explicit. Assign scores exactly at the cutoff to the positive class.
+
+## Inspect the comparison
+
+Use `infercalcR::select_cutoff()` to follow the example. Look for Goal max youden and max mcc in the table. These give the low and high values of Cutoff, respectively 0.5120494 and 0.5839281. Sensitivity ranges from 0.6351351 to 0.7432432. The first rows attaining those limits have Goal values max mcc and max youden, respectively. The top value occurs 2 times. Select Goal max f1 to see how the values line up in a single case. Its readings are Cutoff 0.5120494, Sensitivity 0.7432432, Specificity 0.7169811.
+
+Follow Cutoff and Sensitivity together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Goal before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Youden and F1 agree here despite weighting the four cells differently. The Matthews choice trades some sensitivity for specificity. Tie several neighbouring scores by rounding before fitting and count how many predictions change together. For an estimate of future performance, choose the rule inside each training split, freeze it and score the untouched split. The numbers displayed here describe the selection sample.
+
+## From scores to decisions
+
+A score transformation that preserves order can leave the entire ROC curve unchanged while moving every numerical cutoff. Square each score as a diagnostic and transform the chosen cutoff by the same rule. The predicted classes should be identical. Keeping the original cutoff instead demonstrates the cost of transferring a number between incompatible scales. If probability calibration matters, inspect observed rates in score intervals on a new sample as well.
+
+## Reproduce the result in R
+
+The accompanying extract contains 180 rows with the following fields in file order — `y`, `score`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore select_cutoff() with infercalcR">
+<h3>Explore select_cutoff() with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-select-cutoff/comparison.png" alt="Cutoff, Sensitivity, Specificity by Goal. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Cutoff, Sensitivity, Specificity by Goal"><thead><tr><th scope="col">Goal</th><th scope="col">Cutoff</th><th scope="col">Sensitivity</th><th scope="col">Specificity</th></tr></thead><tbody>
+<tr><th scope="row">max_youden</th><td>0.5120494</td><td>0.7432432</td><td>0.7169811</td></tr>
+<tr><th scope="row">max_f1</th><td>0.5120494</td><td>0.7432432</td><td>0.7169811</td></tr>
+<tr><th scope="row">max_mcc</th><td>0.5839281</td><td>0.6351351</td><td>0.8207547</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-select-cutoff/example.R" download="infercalcr-select-cutoff-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-select-cutoff/observations.csv" download="infercalcr-select-cutoff-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infercalcr-select-cutoff/comparison.csv" download="infercalcr-select-cutoff-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-select-cutoff/comparison.png" download="infercalcr-select-cutoff-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+# One binary observation and a continuous score per unit.
+x <- rnorm(180)
+dat <- data.frame(y = rbinom(180, 1, plogis(x - .5)), score = plogis(x))
+spec <- classification_spec(dat, truth = "y", positive_label = 1,
+                            scores = "score", cutoff = .5,
+                            score_scale = "probability")
+tab <- purrr::map_dfr(c("max_youden","max_f1","max_mcc"), function(goal) {
+  ans <- select_cutoff(spec, objective = goal)
+  op <- ans$models[[1]]$operating_point
+  picked <- dat$score >= op$cutoff
+  truth <- factor(dat$y, levels = c(1, 0))
+  pred <- factor(as.integer(picked), levels = c(1, 0))
+  stopifnot(sum(picked) == op$n_alerts)
+  data.frame(Goal = goal, Cutoff = op$cutoff,
+             Sensitivity = yardstick::sens_vec(truth, pred),
+             Specificity = yardstick::spec_vec(truth, pred))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare objectives on the sum of sensitivity and specificity minus one. The maximum over these three reported choices should be attained by the Youden choice, with ties possible.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Sensitivity + x$Specificity - 1)
+```
+
+The result from the supplied file is **0.4602244**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [What makes an exact test two-sided?](../inference/infercalcr-boschloo-variant-details.qmd)
+- [Adding tiny probabilities after exponentiation fails](../statistical-computing/infercalcr-log-probability-add.qmd)
+- [infercalcR in the package guide](../../methods.qmd#infercalcr) · [source for the example version](https://github.com/CTTIR/infercalcR/tree/a899b4c3ad409f19712b6e7d9b1b9fed3cb56737) · [R package versions](../../examples/packages.csv)

@@ -1,0 +1,133 @@
+---
+title: "Match negative binomial contrasts by feature · bambamR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do we know that a wrapper is reporting the intended contrast?"
+categories:
+  - Statistical Computing
+  - bambamR
+  - DESeq2
+---
+
+## How do we know that a wrapper is reporting the intended contrast?
+
+Create three hundred anonymous features and twelve samples. Each entry is an artificial count from an overdispersed distribution. For the first five features, double the observed counts in the second group. This plants a shift with a known direction while leaving considerable variability across samples. The model estimates group differences on a logarithmic scale.
+
+## Set up the calculation
+
+The calculation uses bambamR with DESeq2. Start with the supplied R script in an empty working directory. Find the call to bb_deseq2 and inspect the object passed to it before running the remaining lines. The input file contains 300 records. The results table has 12 rows, identified by the Feature column.
+
+The comparison uses synthetic counts with no external data dependencies. Install the Bioconductor packages named in the script before starting. The negative binomial approach works on the original counts with fitted dispersions. The weighted linear approach first transforms the measurements and estimates precision. Decide how to handle low counts and how to define the contrast before comparing their outputs.
+
+## Read the comparison
+
+The first feature has an estimated log ratio near 0.75. Exponentiating base two puts that estimate back on the ratio scale. It need not equal two exactly because the groups started with different random counts and the fit includes sample-specific normalisation. Error gives the standard error of the fitted coefficient.
+
+LogRatio ranges from -0.21515 to 1.3266. Error ranges from 0.24984 to 0.37052. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Match the output by feature identifier before comparing any numbers. Both routes use the same fitting engine. Agreement tests the transfer of sample metadata and the extraction of results. An independent distributional check would also inspect how the estimated dispersion changes with the fitted mean.
+
+## Try a change
+
+Reverse the order of the groups in both contrast specifications. Compare the signed estimates and the two-sided probabilities. Leave the feature order and input counts untouched. Then add a multiple-testing adjustment and report how the set of highlighted rows changes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bambamr-bb-deseq2/comparison.png" alt="LogRatio, Wrapper, Direct, Error by Feature. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="LogRatio, Wrapper, Direct, Error by Feature"><thead><tr><th scope="col">Feature</th><th scope="col">LogRatio</th><th scope="col">Wrapper</th><th scope="col">Direct</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">F001</th><td>0.7493791</td><td>0.002705199</td><td>0.002705199</td><td>0.2498437</td></tr>
+<tr><th scope="row">F002</th><td>1.326627</td><td>0.000342993</td><td>0.000342993</td><td>0.3705187</td></tr>
+<tr><th scope="row">F003</th><td>1.042739</td><td>0.0001278877</td><td>0.0001278877</td><td>0.2722207</td></tr>
+<tr><th scope="row">F004</th><td>0.7596567</td><td>0.01058273</td><td>0.01058273</td><td>0.2971839</td></tr>
+<tr><th scope="row">F005</th><td>0.6071823</td><td>0.03588744</td><td>0.03588744</td><td>0.2893824</td></tr>
+<tr><th scope="row">F006</th><td>0.1602391</td><td>0.5547136</td><td>0.5547136</td><td>0.2712645</td></tr>
+<tr><th scope="row">F007</th><td>0.2368333</td><td>0.4489674</td><td>0.4489674</td><td>0.3128009</td></tr>
+<tr><th scope="row">F008</th><td>0.1308847</td><td>0.6453545</td><td>0.6453545</td><td>0.2843926</td></tr>
+<tr><th scope="row">F009</th><td>0.2697097</td><td>0.4653683</td><td>0.4653683</td><td>0.3694472</td></tr>
+<tr><th scope="row">F010</th><td>-0.2151514</td><td>0.4867529</td><td>0.4867529</td><td>0.3093555</td></tr>
+<tr><th scope="row">F011</th><td>0.5667117</td><td>0.02718815</td><td>0.02718815</td><td>0.2565692</td></tr>
+<tr><th scope="row">F012</th><td>-0.1634781</td><td>0.6272657</td><td>0.6272657</td><td>0.3366663</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bambamr-bb-deseq2/example.R" download="bambamr-bb-deseq2-example.R" class="no-external-icon">R script</a><a href="../../examples/bambamr-bb-deseq2/observations.csv" download="bambamr-bb-deseq2-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bambamr-bb-deseq2/comparison.csv" download="bambamr-bb-deseq2-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bambamr-bb-deseq2/comparison.png" download="bambamr-bb-deseq2-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4053)
+condition <- factor(rep(c("A", "B"), each = 6))
+counts <- matrix(rnbinom(3600, mu = 40, size = 9), nrow = 300)
+dimnames(counts) <- list(sprintf("F%03d", 1:300), sprintf("S%02d", 1:12))
+counts[1:5, condition == "B"] <- 2L * counts[1:5, condition == "B"]
+meta <- data.frame(condition, row.names = colnames(counts))
+dat <- data.frame(Feature = rownames(counts), counts)
+term <- c("condition", "B", "A")
+a <- bambamR::bb_deseq2(counts, meta, contrast = term)
+d <- DESeq2::DESeqDataSetFromMatrix(counts, meta, ~ condition)
+fit <- DESeq2::DESeq(d, quiet = TRUE)
+b <- DESeq2::results(fit, contrast = term, alpha = 0.05)
+j <- match(rownames(b), a$gene)
+stopifnot(!anyNA(j), max(abs(a$pvalue[j] - b$pvalue)) < 1e-7)
+tab <- data.frame(Feature = rownames(b), LogRatio = b$log2FoldChange,
+                  Wrapper = a$pvalue[j], Direct = b$pvalue, Error = b$lfcSE)[1:12, ]
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inspect the precision weights behind a linear contrast](bambamr-bb-limma-voom.qmd)
+- [bambamR example and implementation](https://github.com/CTTIR/bambamR)
+- [DESeq2 documentation and references](https://bioconductor.org/packages/DESeq2/)

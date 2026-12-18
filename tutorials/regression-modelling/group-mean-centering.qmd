@@ -1,0 +1,124 @@
+---
+title: "Group means and changes within groups"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a positive relationship between groups coexist with a negative relationship inside each group?"
+categories:
+  - Regression & Modelling
+  - lme4
+  - dplyr
+---
+
+## How can a positive relationship between groups coexist with a negative relationship inside each group?
+
+Think of eight measurements from each of twenty-five instruments. Some instruments usually run at high settings. Within an instrument, the setting varies around its own long-run level. A single line through all measurements mixes these sources of variation, even when the scientific question concerns changing a setting on one instrument.
+
+## Building the comparison
+
+Compute the mean setting separately for every instrument and subtract it from each observed setting. The deviations sum to zero within every group. The numerical check at the end of the example makes this identity explicit. Retain the group mean as its own predictor so that the model can describe differences in baseline level as well.
+
+Fit a random intercept for the instrument and separate fixed slopes for the deviation and the mean. The first slope describes a change relative to the same instrument's average. The second compares instruments whose averages differ while their relative positions are held fixed. The random intercept accommodates residual resemblance between readings from a common instrument.
+
+## Reading the results
+
+The plotted quantities are changes in predicted response relative to zero displacement. A two-unit increase within a group gives a change of about minus 1.69. A two-unit difference between means gives about plus 4.43. A pooled regression follows the positive direction and misses the within-group association.
+
+As a numerical check, compare the rows at plus and minus two. Each fitted contrast should reverse sign without changing magnitude because these fitted slopes are constant. A quadratic term would change that pattern.
+
+## A further experiment
+
+Drop all but two observations from half the instruments. Recompute the means after subsetting and compare the results with the original fit. The observed mean of a short series is a noisy summary of the typical setting. Consider whether precision varies by instrument, whether the slopes themselves could vary and whether using future observations to centre a predictor would be feasible in the intended application.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Group means and changes within groups">
+<h3>Group means and changes within groups</h3>
+<img class="example-static" loading="lazy" src="../../examples/group-mean-centering/comparison.png" alt="Within, Between, Pooled by Change. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Within, Between, Pooled by Change"><thead><tr><th scope="col">Change</th><th scope="col">Within</th><th scope="col">Between</th><th scope="col">Pooled</th></tr></thead><tbody>
+<tr><th scope="row">-2</th><td>1.694116</td><td>-4.431294</td><td>-1.875626</td></tr>
+<tr><th scope="row">-1.6</th><td>1.355293</td><td>-3.545035</td><td>-1.500501</td></tr>
+<tr><th scope="row">-1.2</th><td>1.01647</td><td>-2.658777</td><td>-1.125376</td></tr>
+<tr><th scope="row">-0.8</th><td>0.6776466</td><td>-1.772518</td><td>-0.7502505</td></tr>
+<tr><th scope="row">-0.4</th><td>0.3388233</td><td>-0.8862588</td><td>-0.3751253</td></tr>
+<tr><th scope="row">0</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">0.4</th><td>-0.3388233</td><td>0.8862588</td><td>0.3751253</td></tr>
+<tr><th scope="row">0.8</th><td>-0.6776466</td><td>1.772518</td><td>0.7502505</td></tr>
+<tr><th scope="row">1.2</th><td>-1.01647</td><td>2.658777</td><td>1.125376</td></tr>
+<tr><th scope="row">1.6</th><td>-1.355293</td><td>3.545035</td><td>1.500501</td></tr>
+<tr><th scope="row">2</th><td>-1.694116</td><td>4.431294</td><td>1.875626</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/group-mean-centering/example.R" download="group-mean-centering-example.R" class="no-external-icon">R script</a><a href="../../examples/group-mean-centering/observations.csv" download="group-mean-centering-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/group-mean-centering/comparison.csv" download="group-mean-centering-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/group-mean-centering/comparison.png" download="group-mean-centering-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(830)
+dat <- data.frame(id=factor(rep(1:25,each=8)),x=rep(rnorm(25),each=8)+rnorm(200))
+dat <- dplyr::mutate(dplyr::group_by(dat,id),avg=mean(x),dev=x-avg)
+dat <- as.data.frame(dplyr::ungroup(dat))
+dat$y <- -.8*dat$dev+2*dat$avg+rep(rnorm(25),each=8)+rnorm(200)
+fit <- lme4::lmer(y~dev+avg+(1|id),dat)
+pool <- lm(y~x,dat)
+z <- seq(-2,2,.4)
+tab <- data.frame(Change=z,Within=z*lme4::fixef(fit)[2],
+                  Between=z*lme4::fixef(fit)[3],Pooled=z*coef(pool)[2])
+stopifnot(max(abs(tapply(dat$dev,dat$id,sum)))<1e-10)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Mixed-Effects Models: Introduction](mixed-models-intro.qmd)
+- [Average changes on the probability scale](average-marginal-change.qmd)
+- [lme4 package documentation](https://cran.r-project.org/package=lme4)
+- [dplyr package documentation](https://cran.r-project.org/package=dplyr)

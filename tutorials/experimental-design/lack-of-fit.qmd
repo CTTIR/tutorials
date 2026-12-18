@@ -1,0 +1,119 @@
+---
+title: "Pure error and lack of fit in a replicated design"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can repeated settings distinguish curvature from ordinary measurement variation?"
+categories:
+  - Experimental Design
+  - stats
+  - broom
+---
+
+## How can repeated settings distinguish curvature from ordinary measurement variation?
+
+Simulate a response at five equally spaced settings with five independent replicates at each setting. A straight line captures a trend, yet the five sample means can still bend away from it. Replicates give a direct estimate of the variation expected among observations at exactly the same setting.
+
+## Building the comparison
+
+Fit a model that treats the setting as a factor. It estimates one mean for each of the five levels without imposing a relationship across levels. Its residuals are deviations from the corresponding sample means. With twenty-five observations and five estimated means, twenty degrees of freedom remain for pure error.
+
+The linear model estimates two parameters. Relative to the unrestricted level means it imposes three restrictions. Subtract the pure-error sum of squares from the linear residual sum of squares and divide by three. Dividing this mean square by the pure-error mean square yields the ordinary lack-of-fit statistic under independent normal errors with common variance.
+
+## Reading the results
+
+For this run the linear lack-of-fit statistic is about 28.3. Adding a squared term leaves two restrictions and reduces the statistic to about 0.37. The fitted quadratic closely follows the group means. A large tail probability for the quadratic comparison leaves many possible response shapes between the five settings, especially near the boundaries.
+
+The linear fit leaves about 11.9 units of residual sum of squares. Approximately 2.27 of those are already present within settings. The difference is the variation attributed to lack of fit in the first comparison.
+
+## A further experiment
+
+Replace the five independent replicates at each level by repeated readouts of one preparation and reconsider what pure error would now measure. Inspect spread by setting and add observations at intermediate levels to assess interpolation. A close fit to existing means tells us very little about extrapolation outside the experimental range. Keep an independent check near the intended operating point.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Pure error and lack of fit in a replicated design">
+<h3>Pure error and lack of fit in a replicated design</h3>
+<img class="example-static" loading="lazy" src="../../examples/lack-of-fit/comparison.png" alt="Mean, Linear, Quadratic by Level. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Linear, Quadratic by Level"><thead><tr><th scope="col">Level</th><th scope="col">Mean</th><th scope="col">Linear</th><th scope="col">Quadratic</th></tr></thead><tbody>
+<tr><th scope="row">-2</th><td>4.450191</td><td>3.669952</td><td>4.40882</td></tr>
+<tr><th scope="row">-1</th><td>3.798495</td><td>4.270482</td><td>3.901048</td></tr>
+<tr><th scope="row">0</th><td>4.191577</td><td>4.871012</td><td>4.132144</td></tr>
+<tr><th scope="row">1</th><td>5.125418</td><td>5.471542</td><td>5.102108</td></tr>
+<tr><th scope="row">2</th><td>6.78938</td><td>6.072073</td><td>6.810941</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/lack-of-fit/example.R" download="lack-of-fit-example.R" class="no-external-icon">R script</a><a href="../../examples/lack-of-fit/observations.csv" download="lack-of-fit-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/lack-of-fit/comparison.csv" download="lack-of-fit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/lack-of-fit/comparison.png" download="lack-of-fit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(850)
+dat <- data.frame(x=rep(-2:2,each=5))
+dat$y <- 4+.6*dat$x+.4*dat$x^2+rnorm(25,sd=.4)
+line <- lm(y~x,dat)
+curve <- lm(y~x+I(x^2),dat)
+full <- lm(y~factor(x),dat)
+print(broom::tidy(anova(line,full)))
+print(broom::tidy(anova(curve,full)))
+tab <- data.frame(Level=-2:2,Mean=as.numeric(tapply(dat$y,dat$x,mean)),
+                  Linear=predict(line)[seq(1,25,5)],
+                  Quadratic=predict(curve)[seq(1,25,5)])
+stopifnot(df.residual(full)==20)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Response Surface Methodology](response-surface-methodology.qmd)
+- [Resolving aliases with a factorial foldover](foldover-design.qmd)
+- [stats package documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)
+- [broom package documentation](https://cran.r-project.org/package=broom)

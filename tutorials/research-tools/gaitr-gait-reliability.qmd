@@ -1,0 +1,124 @@
+---
+title: "Absolute agreement and consistency under a fixed offset · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two measurements track the same ordering while disagreeing in value?"
+categories:
+  - Research Tools in R
+  - gaitR
+  - irr
+---
+
+## Can two measurements track the same ordering while disagreeing in value?
+
+Forty independent units receive two measurements. The second includes noise and a common shift. An agreement coefficient treats the systematic displacement as a source of disagreement. A consistency coefficient allows a persistent difference between measurement occasions and concentrates on the relative ordering of units.
+
+## Set up the calculation
+
+The calculation uses gaitR with irr. Start with the supplied R script in an empty working directory. Find the call to gait_reliability and inspect the object passed to it before running the remaining lines. The input file contains 40 records. The results table has 7 rows, identified by the Shift column.
+
+Choose an agreement measure with a specific downstream decision in mind. A repeat measurement can preserve the ordering of objects and still change a quantity that matters to a reader. A useful experiment introduces a known disturbance, measures the response of the chosen statistic and identifies any disturbances that remain invisible. Keep the unperturbed result as a reference and avoid treating the different perturbation levels as independent observations from a population.
+
+## Read the comparison
+
+The consistency curve stays flat as the offset grows. Absolute agreement falls from about 0.95 to 0.43. The average-measure coefficient describes reliability for a mean of the repeated readings. Reporting it for a workflow that retains only one reading would answer a different question about precision.
+
+Agreement ranges from 0.43072 to 0.94654. Average ranges from 0.6021 to 0.97254. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reference calculation explicitly requests a two-way model, single readings and agreement. Those choices specify the quantity to compare. Selecting an average or a consistency option on one side silently changes the estimand. Keep the chosen coefficient, the number of readings and the interval method in the results table when applying this to a new design.
+
+## Try a change
+
+Repeat the grid with twice the between-unit spread and unchanged measurement noise. A larger coefficient may reflect a more heterogeneous sample. Put an ordinary difference plot beside the table so the fixed offset can still be read in the original measurement units.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-gait-reliability/comparison.png" alt="Agreement, Consistency, Average by Shift. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Agreement, Consistency, Average by Shift"><thead><tr><th scope="col">Shift</th><th scope="col">Agreement</th><th scope="col">Consistency</th><th scope="col">Average</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.9465434</td><td>0.9452483</td><td>0.9725377</td></tr>
+<tr><th scope="row">0.5</th><td>0.915876</td><td>0.9452483</td><td>0.9560911</td></tr>
+<tr><th scope="row">1</th><td>0.8351268</td><td>0.9452483</td><td>0.9101571</td></tr>
+<tr><th scope="row">1.5</th><td>0.7282303</td><td>0.9452483</td><td>0.8427468</td></tr>
+<tr><th scope="row">2</th><td>0.617605</td><td>0.9452483</td><td>0.7636042</td></tr>
+<tr><th scope="row">2.5</th><td>0.5167103</td><td>0.9452483</td><td>0.6813566</td></tr>
+<tr><th scope="row">3</th><td>0.4307226</td><td>0.9452483</td><td>0.602105</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-gait-reliability/example.R" download="gaitr-gait-reliability-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-gait-reliability/observations.csv" download="gaitr-gait-reliability-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gaitr-gait-reliability/comparison.csv" download="gaitr-gait-reliability-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-gait-reliability/comparison.png" download="gaitr-gait-reliability-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4191)
+dat <- data.frame(first=rnorm(40,5,2))
+dat$second <- dat$first+rnorm(40,sd=.7)
+tab <- purrr::map_dfr(seq(0,3,.5),function(offset) {
+  y <- cbind(dat$first,dat$second+offset)
+  a <- gaitR::gait_reliability(y,type="agreement")
+  c <- gaitR::gait_reliability(y,type="consistency")
+  ref <- irr::icc(y,model="twoway",type="agreement",unit="single")
+  stopifnot(abs(a$estimate-ref$value)<1e-8)
+  data.frame(Shift=offset,Agreement=a$estimate,Consistency=c$estimate,
+             Average=gaitR::gait_reliability(y,unit="average")$estimate)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Mask overlap when a label shifts by one pixel](../spectral-imaging/hyperannotatr-at-mask-agreement.qmd)
+- [gaitR example and implementation](https://github.com/CTTIR/gaitR)
+- [irr documentation and references](https://cran.r-project.org/package=irr)

@@ -1,0 +1,123 @@
+---
+title: "Detect duplicated image coordinates with composite keys · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which combination of columns identifies one image plane?"
+categories:
+  - DICOM Imaging
+  - fracimagR
+  - dplyr
+---
+
+## Which combination of columns identifies one image plane?
+
+Create three synthetic series with planes numbered one through four within each series. Plane numbers recur by design. A key made from both the series label and the plane number should identify one record. Add known copies of selected rows to distinguish a repeated local number from a repeated observation.
+
+## Set up the calculation
+
+The calculation uses fracimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to integrity_summary and inspect the object passed to it before running the remaining lines. The input file contains 12 records. The results table has 5 rows, identified by the Copies column.
+
+An image directory and a measurement table offer complementary inventories. One records files and header identifiers. The other should state which combinations of series, positions and measurements were expected. Retain the expected layout as a separate object so that extra rows, missing rows and empty measurements can be counted against the same reference.
+
+## Read the comparison
+
+At baseline there are twelve rows and no repeated composite keys. Appending four different rows produces sixteen records and four extra rows. In this example the number of repeated keys equals the number of extra rows because each selected record was copied only once.
+
+Records ranges from 12 to 16. ExcessRows ranges from 0 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The package prints a diagnostic summary and returns the input table invisibly. Use the returned rows to count observations by both key columns. Compare those counts to a direct duplicated check. Keep the conflicting records available until you know whether the duplication reflects a repeated measurement.
+
+## Try a change
+
+Append the same row four times. Compare the number of key groups with more than one record to the number of records beyond the first in each group. Then change one copied intensity. The key conflict remains even though the full rows are now different.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-integrity-summary/comparison.png" alt="Records, RepeatedKeys, ExcessRows by Copies. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Records, RepeatedKeys, ExcessRows by Copies"><thead><tr><th scope="col">Copies</th><th scope="col">Records</th><th scope="col">RepeatedKeys</th><th scope="col">ExcessRows</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>12</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>13</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>14</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>15</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">4</th><td>16</td><td>4</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-integrity-summary/example.R" download="fracimagr-integrity-summary-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-integrity-summary/observations.csv" download="fracimagr-integrity-summary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/fracimagr-integrity-summary/comparison.csv" download="fracimagr-integrity-summary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-integrity-summary/comparison.png" download="fracimagr-integrity-summary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4161)
+dat <- expand.grid(Series = LETTERS[1:3], Plane = 1:4, stringsAsFactors = FALSE)
+dat$Intensity <- round(rnorm(nrow(dat), 40, 4), 2)
+tab <- do.call(rbind, lapply(0:4, function(n) {
+  x <- rbind(dat, head(dat, n))
+  y <- fracimagR::integrity_summary(x, id_cols = c("Series", "Plane"))
+  k <- dplyr::count(y, Series, Plane)
+  data.frame(Copies = n, Records = nrow(y), RepeatedKeys = sum(k$n > 1),
+             ExcessRows = sum(duplicated(y[c("Series", "Plane")])))
+}))
+stopifnot(all(tab$Copies == tab$ExcessRows))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Inventory files by image series before stacking slices](vascimagr-dicom-series-table.qmd)
+- [Locate missing measurements within a series](thoraximagr-integrity-summary.qmd)
+- [Check completeness against the expected acquisition grid](vascimagr-integrity-summary.qmd)
+- [fracimagR example and implementation](https://github.com/CTTIR/fracimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,127 @@
+---
+title: "Diagnose unstable ratios in a corrected spectrum (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Where does a one-unit perturbation matter most?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - dplyr
+---
+
+## Where does a one-unit perturbation matter most?
+
+Consider a corrected value expressed as a signal divided by a positive reference span. If both shrink together, the initial ratio can be identical across the spectrum. A fixed additive change in the numerator then produces a much larger relative effect where the span is small. This exercise isolates that arithmetic using seven invented bands.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_reprocess against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 7 records and the result has 7 rows.
+
+Both examples examine the sensitivity of a corrected signal. First calculate the value under the original assumptions. Then change one quantity while keeping the observed row labels and all other settings fixed. A graphical comparison is most useful when it preserves the pairing between the original and the altered result.
+
+## Read the comparison
+
+Every initial ratio is 0.35. When the span is one hundred the perturbation changes the ratio by 0.01. At a span of five the same perturbation changes it by 0.2. The difference column is exactly the reciprocal of the supplied span. Plotting it against the ratio after perturbation makes the common offset visible.
+
+Ratio remains at 0.35. Difference ranges from 0.01 to 0.2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A reprocessed measurement needs an explicit context and output mode. This sensitivity calculation explains why a small denominator deserves inspection. Its numbers give no device-specific correction and should never be read as a recommended threshold.
+
+## Try a change
+
+Try an error proportional to the signal instead of a fixed increment. Compare the shape of the new curve. Add an explicit rule for a zero or missing reference and retain a separate indicator for every affected band before computing summaries.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-reprocess/comparison.png" alt="Ratio, Perturbed, Difference by Band. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Ratio, Perturbed, Difference by Band"><thead><tr><th scope="col">Band</th><th scope="col">Ratio</th><th scope="col">Perturbed</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.35</td><td>0.36</td><td>0.01</td></tr>
+<tr><th scope="row">2</th><td>0.35</td><td>0.3625</td><td>0.0125</td></tr>
+<tr><th scope="row">3</th><td>0.35</td><td>0.3666667</td><td>0.01666667</td></tr>
+<tr><th scope="row">4</th><td>0.35</td><td>0.375</td><td>0.025</td></tr>
+<tr><th scope="row">5</th><td>0.35</td><td>0.4</td><td>0.05</td></tr>
+<tr><th scope="row">6</th><td>0.35</td><td>0.45</td><td>0.1</td></tr>
+<tr><th scope="row">7</th><td>0.35</td><td>0.55</td><td>0.2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-reprocess/example.R" download="cuvis-r-cuvis-reprocess-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-reprocess/observations.csv" download="cuvis-r-cuvis-reprocess-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-reprocess/comparison.csv" download="cuvis-r-cuvis-reprocess-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-reprocess/comparison.png" download="cuvis-r-cuvis-reprocess-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4135)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_reprocess
+planned <- quote(cuvis.r::cuvis_reprocess(ctx, measurement, mode = "reflectance"))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Band = 1:7, Span = c(100, 80, 60, 40, 20, 10, 5))
+dat$Signal <- .35 * dat$Span
+tab <- dplyr::transmute(dat, Band, Ratio = Signal / Span,
+                        Perturbed = (Signal + 1) / Span, Difference = Perturbed - Ratio)
+stopifnot(all(abs(tab$Difference * dat$Span - 1) < 1e-8))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare measurements after subtracting a local background (simulation)](../spatial-imaging/bloodspottr-bs-analyze.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

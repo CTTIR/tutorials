@@ -1,6 +1,7 @@
 ---
 title: Paired t-Test
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Comparing two dependent measurements by applying a one-sample t-test to their differences
 categories:
   - Inferential Statistics
@@ -60,22 +61,107 @@ shapiro.test(pre - post)
 
 ## Output & Results
 
-```
-# A tibble: 1 x 8
-  estimate statistic p.value parameter conf.low conf.high method       alternative
-     <dbl>     <dbl>   <dbl>     <dbl>    <dbl>     <dbl> <chr>        <chr>
-1     6.04      6.88 <0.001        29     4.25      7.84 Paired t-... two.sided
-
-Cohen's d (paired) |         95% CI
--------------------------------------
-1.26              | [0.78, 1.74]
-```
-
-The post-intervention measurement is 6.0 mmHg lower on average; $t(29) = 6.88$, $p < 0.001$, large paired effect.
+For the 30 complete pairs, the mean of the initial value minus the later value is 6.74, with a 95 percent interval from 5.29 to 8.19. Both implementations give a statistic of 9.51 on 29 degrees of freedom and p below 0.001. The standardised difference is 1.74.
 
 ## Interpretation
 
-In a manuscript: "Blood pressure decreased by 6.0 mmHg on average from baseline to week 12 (paired t(29) = 6.88, p < 0.001, Cohen's d_z = 1.26, 95 % CI 4.3 to 7.8 mmHg)."
+The later values are lower on average. Reversing the subtraction would change the signs of both limits and the estimate while preserving the two-sided p-value. Specify the ordering in the figure caption and distinguish the average change from individual variation in the paired responses.
+
+Try rearranging the second column while keeping both column means fixed. The mean paired difference will stay the same, but its standard error will usually change because the covariance has changed. This is why sorting two files independently before subtracting can produce a convincing and incorrect result. Join by a unique identifier and inspect a few pairs against the source before analysis.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/paired-t-test/comparison.png" alt="X, Y, Difference by Row. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y, Difference by Row"><thead><tr><th scope="col">Row</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>5.2</td><td>3.8</td><td>1.4</td></tr>
+<tr><th scope="row">2</th><td>6.1</td><td>5.9</td><td>0.2</td></tr>
+<tr><th scope="row">3</th><td>4.9</td><td>4.2</td><td>0.7</td></tr>
+<tr><th scope="row">4</th><td>7.3</td><td>5.1</td><td>2.2</td></tr>
+<tr><th scope="row">5</th><td>5.8</td><td>6.7</td><td>-0.9</td></tr>
+<tr><th scope="row">6</th><td>6.5</td><td>4.8</td><td>1.7</td></tr>
+<tr><th scope="row">7</th><td>7.1</td><td>3.9</td><td>3.2</td></tr>
+<tr><th scope="row">8</th><td>4.7</td><td>5.3</td><td>-0.6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/paired-t-test/example.R" download="paired-t-test-example.R" class="no-external-icon">R script</a><a href="../../examples/paired-t-test/observations.csv" download="paired-t-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/paired-t-test/comparison.csv" download="paired-t-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/paired-t-test/comparison.png" download="paired-t-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "t_means_paired"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(id = c("participant_1", "participant_2", "participant_3",
+"participant_4", "participant_5", "participant_6", "participant_7", "participant_8"
+), x = c(5.2, 6.1, 4.9, 7.3, 5.8, 6.5, 7.1, 4.7), y = c(3.8, 5.9, 4.2, 5.1,
+6.7, 4.8, 3.9, 5.3)), class = "data.frame", row.names = c(NA, -8L)))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+tab <- data.frame(Row = seq_len(nrow(dat)), X = dat$x, Y = dat$y,
+                  Difference = dat$x - dat$y)
+
+# Compare the same test and check its probability.
+second <- broom::tidy(t.test(dat$x, dat$y, paired = TRUE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

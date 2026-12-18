@@ -1,0 +1,121 @@
+---
+title: "Preserve a region across pyramid levels · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What should stay constant when an annotation moves down an image pyramid?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - sf
+---
+
+## What should stay constant when an annotation moves down an image pyramid?
+
+Large images often contain several resolutions of the same field. Coordinates refer to a particular level. A rectangle described in the pixel coordinates of a smaller image has fewer square pixels, although it can still represent exactly the same part of the original image. Transform the polygon before measuring it at the new level.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with sf. Start with the supplied R script in an empty working directory. Find the call to at_transform and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 4 records. The results table has 4 rows, identified by the Box column.
+
+An image has both a coordinate system and a sampling grid. A rotation in a common coordinate system preserves distance. Changing the grid level changes the numerical value assigned to a distance in pixels. Preserve the transformation with the annotation and state the units on both axes. With rectangular pixels, convert the axes to a common physical scale before comparing shapes.
+
+## Read the comparison
+
+A box with area six hundred at the original resolution occupies 37.5 square pixels at level two. In this example both axes shrink by a factor of four. The area ratio is therefore one sixteenth. Fractional areas are expected because the polygon is represented by continuous coordinates rather than a count of selected raster centres.
+
+Base ranges from 600 to 11400. Ratio remains at 0.0625. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Use sf to measure the original, reduced and restored geometries independently. Confirm that all restored areas agree within tolerance. An accidental shift can preserve area, so also compare the coordinates of a chosen corner when adapting the example to a new pyramid or a cropped field.
+
+## Try a change
+
+Repeat the exercise with a rectangle whose edges fall between integer pixel coordinates. Compare its continuous area with the count of raster centres inside. Explain the effect of rounding at the coarse level before converting the rectangle back to the original grid.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-transform/comparison.png" alt="Base, Reduced, Restored, Ratio by Box. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Base, Reduced, Restored, Ratio by Box"><thead><tr><th scope="col">Box</th><th scope="col">Base</th><th scope="col">Reduced</th><th scope="col">Restored</th><th scope="col">Ratio</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>600</td><td>37.5</td><td>600</td><td>0.0625</td></tr>
+<tr><th scope="row">2</th><td>2700</td><td>168.75</td><td>2700</td><td>0.0625</td></tr>
+<tr><th scope="row">3</th><td>7200</td><td>450</td><td>7200</td><td>0.0625</td></tr>
+<tr><th scope="row">4</th><td>11400</td><td>712.5</td><td>11400</td><td>0.0625</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-transform/example.R" download="hyperannotatr-at-transform-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-transform/observations.csv" download="hyperannotatr-at-transform-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-transform/comparison.csv" download="hyperannotatr-at-transform-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-transform/comparison.png" download="hyperannotatr-at-transform-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4262)
+img <- hyperannotatR::at_example_image("multiplex")
+dat <- data.frame(Width = c(30, 60, 90, 120), Height = c(20, 45, 80, 95))
+tab <- do.call(rbind, lapply(seq_len(nrow(dat)), function(i) {
+  r <- hyperannotatR::at_roi_rect(2, 4, 2 + dat$Width[i], 4 + dat$Height[i], label = "A")
+  small <- hyperannotatR::at_transform(r, from_level = 0, to_level = 2, img = img)
+  back <- hyperannotatR::at_transform(small, from_level = 2, to_level = 0, img = img)
+  area <- function(x) as.numeric(sf::st_area(x$geometry))
+  data.frame(Box = i, Base = area(r), Reduced = area(small),
+             Restored = area(back), Ratio = area(small) / area(r))
+}))
+stopifnot(max(abs(tab$Base - tab$Restored)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Separate a profile diameter from its bounding box](../spatial-imaging/bloodspottr-bs-profile-extent.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [sf documentation and references](https://cran.r-project.org/package=sf)

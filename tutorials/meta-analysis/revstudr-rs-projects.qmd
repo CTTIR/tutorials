@@ -1,0 +1,125 @@
+---
+title: "Compare review workloads across projects (simulation) · revstudR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Is the project with the largest pending share also the largest workload?"
+categories:
+  - Meta-Analysis
+  - revstudR
+  - dplyr
+---
+
+## Is the project with the largest pending share also the largest workload?
+
+The teaching inventory contains five review projects of different sizes. For each one we compute how many reports remain, the proportion unfinished and an estimate of working time based on eight minutes per report. The same rate is used throughout to isolate the effect of the denominator.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to revstudR::rs_projects against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 5 records and the result has 5 rows.
+
+The input is a miniature record of review activity. Each calculation starts with a count at one level of organization and reconstructs another level by grouping, adding or reassigning rows. Check the relationship between the two quantities in the first few cases by hand. That check will reveal which totals should remain unchanged as the process advances.
+
+## Read the comparison
+
+The largest project is eighty percent complete and still has thirty reports pending. The smallest is only halfway through yet has six remaining. At the assumed pace those counts imply four hours and 48 minutes respectively. Sorting by fraction unfinished gives a different order from sorting by expected time.
+
+Pending ranges from 6 to 30. Hours ranges from 0.8 to 4. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+A project directory establishes which projects are visible to the analyst. Workload estimates require a consistent state for each one and a common definition of completion. Distinguish an unavailable count from a verified zero before combining projects.
+
+## Try a change
+
+Replace the fixed time per report with a separate rate for each project. Find a combination that reverses the order of the two largest pending counts. Compare a typical reading time with an average that includes a few unusually long reviews.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/revstudr-rs-projects/comparison.png" alt="Pending, Share, Hours by Project. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pending, Share, Hours by Project"><thead><tr><th scope="col">Project</th><th scope="col">Pending</th><th scope="col">Share</th><th scope="col">Hours</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>6</td><td>0.5</td><td>0.8</td></tr>
+<tr><th scope="row">2</th><td>18</td><td>0.6</td><td>2.4</td></tr>
+<tr><th scope="row">3</th><td>20</td><td>0.4</td><td>2.666667</td></tr>
+<tr><th scope="row">4</th><td>24</td><td>0.3</td><td>3.2</td></tr>
+<tr><th scope="row">5</th><td>30</td><td>0.2</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/revstudr-rs-projects/example.R" download="revstudr-rs-projects-example.R" class="no-external-icon">R script</a><a href="../../examples/revstudr-rs-projects/observations.csv" download="revstudr-rs-projects-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/revstudr-rs-projects/comparison.csv" download="revstudr-rs-projects-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/revstudr-rs-projects/comparison.png" download="revstudr-rs-projects-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4611)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- revstudR::rs_projects
+planned <- quote(revstudR::rs_projects(client))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Project = 1:5, Total = c(12,30,50,80,150), Finished = c(6,12,30,56,120))
+tab <- dplyr::transmute(dat, Project, Pending = Total - Finished,
+                        Share = Pending / Total, Hours = Pending * 8 / 60)
+stopifnot(all(tab$Share >= 0 & tab$Share <= 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconstruct the backlog from successive project states (simulation)](revstudr-rs-project-state.qmd)
+- [Undo a mistaken merge without losing source records (simulation)](revstudr-rs-split-record.qmd)
+- [revstudR example and implementation](https://github.com/CTTIR/revstudR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

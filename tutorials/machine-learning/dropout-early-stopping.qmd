@@ -1,6 +1,7 @@
 ---
 title: Dropout and Early Stopping
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Two of the most effective neural-network regularisation techniques
 categories:
   - Machine Learning
@@ -53,6 +54,8 @@ x_tr <- torch_randn(n, 10); y_tr <- torch_randn(n, 1)
 x_va <- torch_randn(200, 10); y_va <- torch_randn(200, 1)
 
 best_val <- Inf; patience <- 5; counter <- 0
+history <- numeric()
+checkpoint <- tempfile(fileext = ".pt")
 for (epoch in 1:60) {
   model$train()
   opt$zero_grad()
@@ -60,20 +63,121 @@ for (epoch in 1:60) {
   loss$backward(); opt$step()
 
   model$eval()
-  val <- nnf_mse_loss(model(x_va), y_va)$item()
-  if (val < best_val - 1e-4) { best_val <- val; counter <- 0 }
-  else { counter <- counter + 1; if (counter >= patience) break }
+  val <- with_no_grad(nnf_mse_loss(model(x_va), y_va)$item())
+  history[epoch] <- val
+  if (val < best_val - 1e-4) {
+    best_val <- val
+    best_epoch <- epoch
+    counter <- 0
+    torch_save(model$state_dict(), checkpoint)
+  } else {
+    counter <- counter + 1
+    if (counter >= patience) break
+  }
 }
-cat("Stopped at epoch", epoch, "  best_val=", round(best_val, 3), "\n")
+model$load_state_dict(torch_load(checkpoint))
+unlink(checkpoint)
+model$eval()
+restored <- with_no_grad(nnf_mse_loss(model(x_va), y_va)$item())
+stopifnot(abs(restored - best_val) < 1e-5)
+print(c(selected = best_epoch, last = epoch, validation = restored))
+plot(seq_along(history), history, type = "b", xlab = "Epoch",
+     ylab = "Validation mean squared error")
+points(best_epoch, restored, pch = 19, col = "#007771", cex = 1.5)
 ```
 
 ## Output & Results
 
-Training halts when validation loss has stopped improving for 5 epochs; dropout noise in the forward pass further regularises the model.
+In a seeded CPU run the selected weights came from epoch 7 and the loop stopped at epoch 12. The restored validation mean squared error was approximately 0.953. The assertion checks that loading the checkpoint recovers the selected value. Small differences in numerical libraries can change the stopping epoch.
 
 ## Interpretation
 
-"Combining 30 % dropout with early stopping (patience 5) halted training at epoch 23 with best validation MSE 0.98, preventing the over-fitting observed beyond epoch 30 without regularisation."
+Here the responses are generated independently of the predictors. A constant prediction of zero has expected squared error one. A selected validation error just below one can arise from random variation across epochs. Use a fresh test set to compare the restored model with the constant predictor, and repeat the experiment across seeds before attributing a difference to dropout.
+
+Plot the validation loss against epoch and mark the checkpoint actually restored. With a patience of five epochs the final epoch can be several steps beyond the best one. Evaluate the restored model with dropout disabled. A fresh test set is still needed because the validation curve influenced the choice of checkpoint.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Assess fitted curves on an independent sample">
+<h3>Assess fitted curves on an independent sample</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/dropout-early-stopping/comparison.png" alt="Training, Test by Degree. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Training, Test by Degree"><thead><tr><th scope="col">Degree</th><th scope="col">Training</th><th scope="col">Test</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1.418109</td><td>1.707848</td></tr>
+<tr><th scope="row">2</th><td>0.9627396</td><td>0.9943834</td></tr>
+<tr><th scope="row">3</th><td>0.9534309</td><td>1.03022</td></tr>
+<tr><th scope="row">4</th><td>0.941644</td><td>1.041233</td></tr>
+<tr><th scope="row">5</th><td>0.9389455</td><td>1.063802</td></tr>
+<tr><th scope="row">6</th><td>0.9369318</td><td>1.050627</td></tr>
+<tr><th scope="row">7</th><td>0.9307946</td><td>1.129436</td></tr>
+<tr><th scope="row">8</th><td>0.9306872</td><td>1.148885</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/dropout-early-stopping/example.R" download="dropout-early-stopping-example.R" class="no-external-icon">R script</a><a href="../../examples/dropout-early-stopping/observations.csv" download="dropout-early-stopping-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/dropout-early-stopping/comparison.csv" download="dropout-early-stopping-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/dropout-early-stopping/comparison.png" download="dropout-early-stopping-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(2306759)
+x <- runif(140, -2, 2)
+dat <- data.frame(x, y = 2 + x - x^2 + rnorm(140), train = rep(c(TRUE,FALSE), each = 70))
+fit_curve <- function(k) {
+  model <- lm(y ~ poly(x, k), data = dat[dat$train, ])
+  err <- (predict(model, dat) - dat$y)^2
+  c(Training = sqrt(mean(err[dat$train])), Test = sqrt(mean(err[!dat$train])))
+}
+tab <- data.frame(Degree = 1:8, t(sapply(1:8, fit_curve)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

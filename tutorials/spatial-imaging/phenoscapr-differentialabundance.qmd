@@ -1,0 +1,123 @@
+---
+title: "Comparing class abundance across independent samples · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many units enter a test on 160 labelled points?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## How many units enter a test on 160 labelled points?
+
+Ten simulated samples contribute sixteen observations each. The two arms contain five samples apiece. The abundance comparison uses class representation within samples. Treating every point as an independent replicate would change the uncertainty and the scientific question. Keep sample membership visible when preparing the long table.
+
+## Inspect the comparison
+
+Use `phenoscapR::DifferentialAbundance()` to follow the example. The first minimum of Raw is 0.6668418 at Class C. The maximum is 0.8337012 at Class A. Adjusted stays at 0.8337012 to the displayed precision across all 3 rows.
+
+Use **Show changes** to subtract the values for Class C from every row. At A the change in Raw is 0.1668595, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The three class fractions sum to one within a sample. An increase in one class forces a compensating change elsewhere. The table shows both individual probabilities and a Benjamini–Hochberg adjustment across the class family. Calculate a sample by class table with explicit zero counts as a check. Reassign an entire sample, rather than a single point, in a randomisation exercise.
+
+## Choose the unit before resampling
+
+A sensitivity calculation can be organised around whole units. Remove a complete independent unit, rebuild the statistic and keep its identifier next to the result. Inspect the distribution of changes rather than retaining only the most dramatic one. If units contribute unequal numbers of records, compare a calculation with equal unit weights to a record-weighted calculation. That comparison distinguishes influence due to size from influence due to unusual values.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`, `first`, `second`, `arm`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore DifferentialAbundance() with phenoscapR">
+<h3>Explore DifferentialAbundance() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-differentialabundance/comparison.png" alt="Statistic, Raw, Adjusted by Class. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Statistic, Raw, Adjusted by Class"><thead><tr><th scope="col">Class</th><th scope="col">Statistic</th><th scope="col">Raw</th><th scope="col">Adjusted</th></tr></thead><tbody>
+<tr><th scope="row">C</th><td>0.4472136</td><td>0.6668418</td><td>0.8337012</td></tr>
+<tr><th scope="row">B</th><td>-0.3086067</td><td>0.7659408</td><td>0.8337012</td></tr>
+<tr><th scope="row">A</th><td>-0.2182179</td><td>0.8337012</td><td>0.8337012</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-differentialabundance/example.R" download="phenoscapr-differentialabundance-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-differentialabundance/observations.csv" download="phenoscapr-differentialabundance-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-differentialabundance/comparison.csv" download="phenoscapr-differentialabundance-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-differentialabundance/comparison.png" download="phenoscapr-differentialabundance-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+dat$first <- rnorm(160) + dat$x / 30
+dat$second <- rnorm(160) + dat$y / 35
+meta <- data.frame(cell_id = 1:160, sample_id = rep(1:10, each = 16), phenotype = dat$class)
+obj <- CreateSpatialObject(as.matrix(dat[c("first","second")]), dat[c("x","y")], meta)
+dat$arm <- rep(c("left","right"),each = 80)
+obj@meta_data$arm <- dat$arm
+a <- DifferentialAbundance(obj, condition = "arm", test = "t")
+tab <- dplyr::transmute(a, Class = phenotype, Statistic = statistic,
+  Raw = p_value, Adjusted = p.adjust(p_value, method = "BH"))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recalculate the joint adjustment independently using the raw probabilities. Compare the entire vector in its original class order.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(p.adjust(x$Raw, "BH")-x$Adjusted))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [How a territory cap changes polygon complexity](../spatial-imaging/phenoscapr-territorytiles.qmd)
+- [Leaving out one pair in an exact signed test](../spatial-imaging/phenoscapr-exactpairedtests.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

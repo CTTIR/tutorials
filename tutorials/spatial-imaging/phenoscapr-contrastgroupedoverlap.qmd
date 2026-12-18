@@ -1,0 +1,128 @@
+---
+title: "Contrast Explicit Groups Within Finite-Metric Overlap Strata · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we check the summary / n overlap strata field when using phenoscapR for spatial patterns?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - dplyr
+---
+
+## The question
+
+How can we check the summary / n overlap strata field when using phenoscapR for spatial patterns?
+
+In this example we use `phenoscapR` and inspect `ContrastGroupedOverlap()`. The package reference describes the operation as follows. “Compares positive and control observations only within strata containing both labels with finite metric values. The caller supplies the policy-selected population, independent group keys, stratum assignments and binary labels.”
+
+## Set up the comparison
+
+Follow `d`, `registry` in the script. Inspect the dimensions and units at each assignment before interpreting the extracted numbers. The example explicitly sets sample, block, cell, positive, score. Change one setting at a time and keep the original output for comparison. The expression `result$summary$n_overlap_strata` supplies the values for the figure. The downloadable input table contains the numeric extract used for the calculation. To reproduce earlier transformations, start with the setup at the top of the script.
+
+Read zero and one as the two states in the extracted vector. The script uses dplyr to retain finite entries and counts each state on this common denominator. When an entry cannot be assigned a state, keep its original position for review. A change in the fraction of unavailable entries can move the reported share even with an unchanged rule.
+
+## What the numbers measure
+
+One way to compute the positive share is to divide the count of ones by the total number of recorded states. A second way is to take the arithmetic mean of the zero-one indicator. The script requires these calculations to agree. If the indicator comes from an image, neighbouring entries can be highly dependent. A binomial interval treating each pixel as an independent replicate would need additional justification.
+
+On a bounded image, a point near the edge has fewer observable neighbours than a point in the interior. Plot the coordinates and mark a margin as wide as the neighbourhood radius. Repeat the comparison with the margin excluded from the query points while retaining those points as possible neighbours. Matching the coordinate units across images is essential.
+
+## Read the table
+
+The extract has 2 usable entries. State zero appears 1 times and state one appears 1 times. The share assigned to one is 0.5. Switching the coding exchanges the two shares. Track the state definition in the script before comparing the result with another classification.
+
+As a sensitivity exercise, duplicate one row from the less frequent state and recalculate both shares. The shift in a small table can be considerable. In a larger example, group by the independent recording key and compare the pooled fraction with the average of the recording-specific fractions.
+
+## An alternative analysis
+
+Compare nearest-neighbour distances with local compositions. Condition the reference distribution on region size and label counts.
+
+The R setup follows the public phenoscapR examples and uses a fixed seed where the calculation involves random draws. Run the computation in a fresh session with the package version recorded alongside the results. The table supplies the values plotted in the ggplot2 panels. With plotly installed, running the final block interactively adds point inspection and zoom. The on-page control also works without R.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore ContrastGroupedOverlap() with phenoscapR">
+<h3>Explore ContrastGroupedOverlap() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-contrastgroupedoverlap/comparison.png" alt="Count, Share by State. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Share by State"><thead><tr><th scope="col">State</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>0.5</td></tr>
+<tr><th scope="row">1</th><td>1</td><td>0.5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-contrastgroupedoverlap/example.R" download="phenoscapr-contrastgroupedoverlap-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-contrastgroupedoverlap/observations.csv" download="phenoscapr-contrastgroupedoverlap-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/phenoscapr-contrastgroupedoverlap/comparison.csv" download="phenoscapr-contrastgroupedoverlap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-contrastgroupedoverlap/comparison.png" download="phenoscapr-contrastgroupedoverlap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+d <- data.frame(sample = "one", block = c("a", "a", "a", "b"), cell = letters[1:4],
+    positive = c(TRUE, FALSE, FALSE, TRUE), score = c(4, 1, 3, NA))
+registry <- data.frame(sample = c("one", "empty"))
+result <- ContrastGroupedOverlap(d, registry, groups = "sample", strata = "block", id = "cell",
+    positive = "positive", value = "score")
+
+# Keep a numeric extract of the result for the comparison.
+field <- result$summary$n_overlap_strata
+v <- as.numeric(field)
+dat <- data.frame(Index = seq_along(v), Value = v)
+dat <- dplyr::filter(dat, is.finite(Value))
+tab <- data.frame(State = 0:1, Count = as.vector(table(factor(dat$Value, levels = 0:1))))
+tab$Share <- tab$Count / sum(tab$Count)
+stopifnot(abs(tab$Share[2] - mean(dat$Value)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Permutation Tests](../inference/permutation-tests.qmd)
+- [phenoscapR package source and reference examples](https://github.com/CTTIR/phenoscapR)

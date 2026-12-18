@@ -1,0 +1,135 @@
+---
+title: "Jonckheere-Terpstra trend test"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "The groups low, middle and high have an order defined by the design."
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - rank
+  - kruskal-wallis
+---
+
+## The question
+
+The groups low, middle and high have an order defined by the design. Compare every observation in a lower group with every observation in a higher group. Award a point for an increase and half for a tie. The resulting total gives more weight to consistent ordering than to a rise followed by a fall.
+
+## Design and assumptions
+
+Repeated values need an explicit rule. Displaying rounded quantities can create ties that did not occur on the original scale. Use the original measurement precision when available and repeat after rounding to see whether the conclusion depends on distinctions the instrument cannot reliably make.
+
+The example passes data, group order, order prespecified, independent units, seed, B to infercalcR. The procedure is chosen before the synthetic observations are evaluated. Read the values in the input list alongside the rows shown below. The first column identifies group and the other columns describe quantities calculated from those inputs.
+
+## Reconstruct the comparison
+
+Use the declared order even when a summary table sorts the labels alphabetically. The permutation reference shuffles group labels while preserving group sizes. An unordered Kruskal–Wallis comparison spends sensitivity on other patterns as well. Choose between these questions before examining the group medians.
+
+For an independent check, consult `DescTools::JonckheereTerpstraTest`. Verify that the inputs, tail convention and quantity being estimated coincide before comparing numerical output.
+
+## Reading the results
+
+The first result row gives a statistic of 24.5, a p-value of 0.015. At a prespecified five percent level the observed discrepancy crosses the rejection boundary. Estimate the size of the difference separately before deciding whether the result matters.
+
+N stays at 3 throughout the table. Mean ranges from 2 for low to 5 for high. SD stays at 1 throughout the table.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/jonckheere-terpstra/comparison.png" alt="N, Mean, SD by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="N, Mean, SD by Group"><thead><tr><th scope="col">Group</th><th scope="col">N</th><th scope="col">Mean</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">high</th><td>3</td><td>5</td><td>1</td></tr>
+<tr><th scope="row">low</th><td>3</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">middle</th><td>3</td><td>3</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/jonckheere-terpstra/example.R" download="jonckheere-terpstra-example.R" class="no-external-icon">R script</a><a href="../../examples/jonckheere-terpstra/observations.csv" download="jonckheere-terpstra-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/jonckheere-terpstra/comparison.csv" download="jonckheere-terpstra-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/jonckheere-terpstra/comparison.png" download="jonckheere-terpstra-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "jonckheere_terpstra"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(data = structure(list(id = c("unit1", "unit2", "unit3", "unit4", "unit5",
+"unit6", "unit7", "unit8", "unit9"), group = c("low", "low", "low", "middle",
+"middle", "middle", "high", "high", "high"), y = c(1, 3, 2, 2, 4, 3, 5, 4,
+6)), class = "data.frame", row.names = c(NA, -9L)), group_order = c("low",
+"middle", "high"), order_prespecified = TRUE, independent_units = TRUE, seed = 104729L,
+    B = 1999L)
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+groups <- dat$group
+parts <- split(dat$y, groups)
+tab <- data.frame(Group = names(parts), N = lengths(parts),
+                  Mean = sapply(parts, mean), SD = sapply(parts, sd))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+set.seed(inputs$seed)
+print(clinfun::jonckheere.test(dat$y, as.integer(factor(dat$group, levels = inputs$group_order)),
+                              nperm = inputs$B))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Planning another study
+
+For a prospective calculation, the planning catalogue provides no reviewed direct conversion for this procedure. Define the desired precision or operating behaviour separately. Use simulated repetitions at candidate sizes and record how often the analysis fails as well as how often it meets the target.
+
+## Further reading
+
+- [Kruskal-Wallis Test](kruskal-wallis.qmd)
+- [Observed methods and supported inputs](https://github.com/CTTIR/infercalcR/blob/main/inst/methods/implemented.csv)

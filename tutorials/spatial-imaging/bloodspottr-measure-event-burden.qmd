@@ -1,0 +1,124 @@
+---
+title: "Compare event counts at equal occupied area · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can two images with identical coverage contain different numbers of events?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - dplyr
+---
+
+## Can two images with identical coverage contain different numbers of events?
+
+Allocate 240 marked pixels among different numbers of hypothetical objects. Every scenario has six thousand eligible pixels with a width of twenty and a height of ten micrometres. Increasing the number of objects reduces the average footprint per object while preserving the number of marked pixels.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with dplyr. Start with the supplied R script in an empty working directory. Find the call to measure_event_burden and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 8 rows, identified by the Events column.
+
+For this exercise a coloured mark is simply a set of grid cells. The package uses fixed column names for the marked area and the area eligible for counting. Work through the physical unit conversion before reading those names into your own application. Store counts and eligible areas separately so a later analysis can regroup tiles using the appropriate denominator.
+
+## Read the comparison
+
+The first row describes one large event. The last row describes 24 events averaging ten pixels each. Both occupy four percent of the available area. The density rises from about 0.83 to twenty events per square millimetre. A change in the rules used to separate adjacent marks could create just such a pattern.
+
+Density ranges from 0.83333 to 20. Rebuilt remains at 4. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Divide marked pixels by the number of events to obtain the arithmetic mean size. Multiplying back by the count and dividing by all eligible pixels recovers coverage. This identity assumes each marked pixel belongs to exactly one event. Overlapping assignments need an explicit rule for the shared pixels.
+
+## Try a change
+
+Replace the equal footprint assumption with a vector of unequal positive integer sizes that still sums to 240. Compare the mean and median size. Only one of these summaries, multiplied by the number of objects, is guaranteed to reproduce the marked area.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-measure-event-burden/comparison.png" alt="Density, Coverage, MeanPixels, Rebuilt by Events. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Density, Coverage, MeanPixels, Rebuilt by Events"><thead><tr><th scope="col">Events</th><th scope="col">Density</th><th scope="col">Coverage</th><th scope="col">MeanPixels</th><th scope="col">Rebuilt</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.8333333</td><td>4</td><td>240</td><td>4</td></tr>
+<tr><th scope="row">2</th><td>1.666667</td><td>4</td><td>120</td><td>4</td></tr>
+<tr><th scope="row">3</th><td>2.5</td><td>4</td><td>80</td><td>4</td></tr>
+<tr><th scope="row">4</th><td>3.333333</td><td>4</td><td>60</td><td>4</td></tr>
+<tr><th scope="row">6</th><td>5</td><td>4</td><td>40</td><td>4</td></tr>
+<tr><th scope="row">8</th><td>6.666667</td><td>4</td><td>30</td><td>4</td></tr>
+<tr><th scope="row">12</th><td>10</td><td>4</td><td>20</td><td>4</td></tr>
+<tr><th scope="row">24</th><td>20</td><td>4</td><td>10</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-measure-event-burden/example.R" download="bloodspottr-measure-event-burden-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-measure-event-burden/observations.csv" download="bloodspottr-measure-event-burden-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-measure-event-burden/comparison.csv" download="bloodspottr-measure-event-burden-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-measure-event-burden/comparison.png" download="bloodspottr-measure-event-burden-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4069)
+dat <- data.frame(Events = c(1, 2, 3, 4, 6, 8, 12, 24), Marked = 240L,
+                  Pixels = 6000L, Width = 20, Height = 10)
+y <- with(dat, bloodspottR::measure_event_burden(Events, Marked, Pixels, Width, Height))
+tab <- dplyr::transmute(dat, Events, Density = y$events_per_mm2,
+                        Coverage = y$relative_positive_area_percent,
+                        MeanPixels = Marked / Events,
+                        Rebuilt = 100 * MeanPixels * Events / Pixels)
+stopifnot(max(abs(tab$Coverage - tab$Rebuilt)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Pool spot densities over unequal image tiles](bloodspottr-aggregate-burden.qmd)
+- [Count distinct events across disjoint fields](bloodspottr-aggregate-event-burden.qmd)
+- [Calibrate the area beneath a spot count](bloodspottr-measure-burden.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,123 @@
+---
+title: "Counting sessions and modalities for each image series · scimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a record contain more modality observations than visits?"
+categories:
+  - "DICOM Imaging"
+  - scimagR
+  - purrr
+---
+
+## Why can a record contain more modality observations than visits?
+
+Validate the synthetic longitudinal registry and reshape it by session. For each row count occupied sessions once. Split combined modality strings at the literal plus sign and count all entries separately. A third summary counts visits containing the MR code, including combined visits.
+
+## Inspect the comparison
+
+Use `scimagR::coverage_matrix()` to follow the example. Modalities stays at 3 to the displayed precision across all 3 rows. Look for Series 2 and 1 in the table. These give the low and high values of MatchedMR, respectively 2 and 3.
+
+Follow Modalities and MatchedMR together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Series before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The second series has a combined visit and an empty visit. A total of three modality observations can therefore coexist with only two recorded sessions. For a paired analysis, identify two visits carrying the same required modality before calculating change. A count alone loses the order of visits and cannot establish that a specific pair is available.
+
+## Count the intended unit
+
+One registry row may describe a series, several series can belong to a visit, and a participant can appear at several visits. Draw a small cross-tabulation by subject and visit before counting coverage. Inspect duplicate keys and decide which differences represent genuinely distinct acquisitions. Coverage is a property of the resulting registry. Image readability, field of view and alignment need their own checks before a matched measurement can be calculated.
+
+## Reproduce the result in R
+
+The accompanying extract contains 3 rows with the following fields in file order — `ses-01`, `ses-02`, `ses-03`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore coverage_matrix() with scimagR">
+<h3>Explore coverage_matrix() with scimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimagr-coverage-matrix/comparison.png" alt="Sessions, Modalities, MatchedMR by Series. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Sessions, Modalities, MatchedMR by Series"><thead><tr><th scope="col">Series</th><th scope="col">Sessions</th><th scope="col">Modalities</th><th scope="col">MatchedMR</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>3</td><td>3</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>3</td><td>2</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>3</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimagr-coverage-matrix/example.R" download="scimagr-coverage-matrix-example.R" class="no-external-icon">R script</a><a href="../../examples/scimagr-coverage-matrix/observations.csv" download="scimagr-coverage-matrix-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimagr-coverage-matrix/comparison.csv" download="scimagr-coverage-matrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimagr-coverage-matrix/comparison.png" download="scimagr-coverage-matrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimagR)
+set.seed(2026)
+reg <- validate_registry(
+  system.file("extdata", "example_registry.csv", package = "scimagR")
+)
+
+wide <- coverage_matrix(reg)
+dat <- as.data.frame(wide[-1])
+tab <- purrr::map_dfr(seq_len(nrow(dat)), function(k) {
+  visits <- unlist(dat[k, ], use.names = FALSE)
+  data.frame(Series = k, Sessions = sum(!is.na(visits)),
+             Modalities = sum(lengths(strsplit(stats::na.omit(visits), "+", fixed = TRUE))),
+             MatchedMR = sum(grepl("MRT", visits)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count modality entries beyond a single entry per occupied visit. Each combined cell contributes its additional modalities.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Modalities-x$Sessions)
+```
+
+The result from the supplied file is **1**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Auditing image coverage by scheduled visit](../dicom-imaging/tbimagr-coverage-matrix.qmd)
+- [scimagR in the package guide](../../methods.qmd#scimagr) · [source for the example version](https://github.com/CTTIR/scimagR/tree/7e0d6caf390e23b668ae7d282dd80c1cf636f1d6) · [R package versions](../../examples/packages.csv)

@@ -1,0 +1,129 @@
+---
+title: "Show interval width and individual observations together · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does an interval plot add to the individual observations?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - dplyr
+---
+
+## What does an interval plot add to the individual observations?
+
+Four synthetic groups have unequal sample sizes. The small dots show individual measurements and the horizontal segments describe intervals for the means. Construct the endpoints explicitly using a separate sample standard deviation and a Student quantile for each group. This leaves both the calculation and the graphical choices open to inspection.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to PlotIntervalForest and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 74 records. The results table has 4 rows, identified by the Group column.
+
+Choose one mark in the figure and identify the observations behind it. A mark might represent an individual reading, a paired difference, a summary across observations or a count after a selection step. State the denominator and the unit of analysis in the caption. The data extract allows you to check that interpretation with arithmetic before changing any of the plotting options.
+
+## Read the comparison
+
+![](../../examples/phenoscapr-plotintervalforest/detail.png){fig-alt="The bottom interval is shorter than the top interval, with 32 observations in the bottom group and eight in the top group." width="100%"}
+
+The bottom interval is shorter than the top interval, with 32 observations in the bottom group and eight in the top group. Each segment summarises uncertainty about a group mean. Individual measurements can fall well outside the segment. Differences in both sample size and dispersion affect how wide each interval becomes.
+
+Estimate ranges from -0.3743 to 0.80614. Width ranges from 0.76006 to 1.4994. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Subtract the lower endpoint from the upper and compare the result with twice the calculated half width. For the small groups check the degrees of freedom explicitly. These intervals use independent observations and a simple model for each group. A comparison between groups requires its own contrast and uncertainty calculation.
+
+## Try a change
+
+Multiply the deviations around one group mean by two without changing the mean itself. Rebuild the table and compare widths. The segment for that group should double in length while its centre stays fixed. Plot the new observations as well to show the change responsible for the wider interval.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotintervalforest/comparison.png" alt="Estimate, Low, High, Width by Group. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Estimate, Low, High, Width by Group"><thead><tr><th scope="col">Group</th><th scope="col">Estimate</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Width</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>-0.3742962</td><td>-1.123979</td><td>0.3753865</td><td>1.499365</td></tr>
+<tr><th scope="row">B</th><td>0.1269173</td><td>-0.4959473</td><td>0.7497819</td><td>1.245729</td></tr>
+<tr><th scope="row">C</th><td>0.5336154</td><td>-0.04164787</td><td>1.108879</td><td>1.150526</td></tr>
+<tr><th scope="row">D</th><td>0.8061393</td><td>0.426111</td><td>1.186168</td><td>0.7600567</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotintervalforest/example.R" download="phenoscapr-plotintervalforest-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotintervalforest/observations.csv" download="phenoscapr-plotintervalforest-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-plotintervalforest/comparison.csv" download="phenoscapr-plotintervalforest-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotintervalforest/comparison.png" download="phenoscapr-plotintervalforest-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4509)
+dat <- data.frame(row = rep(LETTERS[1:4], c(8, 14, 20, 32)),
+                  value = rnorm(74, rep(c(-.4, .1, .6, 1), c(8, 14, 20, 32))))
+z <- dplyr::summarise(dplyr::group_by(dat, row), n = dplyr::n(), estimate = mean(value),
+                      se = sd(value) / sqrt(n), half = qt(.975, n - 1) * se,
+                      lower = estimate - half, upper = estimate + half)
+g <- phenoscapR::PlotIntervalForest(z, dat, label = "n = {n|d}", label_size = 11, label_x = .87,
+                                    tick_size_x = 12, tick_size_y = 12, point_size = 12,
+                                    interval_linewidth = 4, estimate_size = 32,
+                                    colours = c(A = "#995537", B = "#695AA5", C = "#047D75", D = "#156088")) +
+  ggplot2::theme(plot.margin = ggplot2::margin(12, 48, 16, 18))
+tab <- dplyr::transmute(z, Group = row, Estimate = estimate, Low = lower, High = upper,
+                        Width = upper - lower)
+stopifnot(max(abs(tab$Width - 2 * z$half)) < 1e-9)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Read cumulative and stepwise removal in a quality table](cellreportr-cr-table-qc.qmd)
+- [Read bias and limits separately in a paired comparison](../time-series/gaitr-plot-gait-agreement.qmd)
+- [Separate individual trajectories from the mean at each visit](../dicom-imaging/scimagr-plot-spaghetti.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

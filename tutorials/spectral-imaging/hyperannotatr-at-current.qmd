@@ -1,0 +1,129 @@
+---
+title: "Check the current image when moving through a review queue · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which image is active after a sequence of navigation steps?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - dplyr
+---
+
+## Which image is active after a sequence of navigation steps?
+
+A review queue contains three supplied teaching images with different channel structures. Start at the first, move forward twice and then return one position. At each step retrieve the current project and read the dimensions of its image. This separates the requested navigation action from the object that will actually receive a subsequent annotation.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with dplyr. Start with the supplied R script in an empty working directory. Find the call to at_current and inspect the object passed to it before running the remaining lines. The input file contains 3 records. The results table has 4 rows, identified by the Event column.
+
+The annotation package supplies teaching images that can be opened locally. The script constructs the review order or the individual shapes and records the relevant input values in a small table. Each comparison starts with a known object, so it is possible to predict the result before inspecting the package output. Recreate that starting object before repeating a proposed change.
+
+## Read the comparison
+
+The first image has forty channels on a 128 by 128 grid. The next two share a 512 by 512 grid but have three and four channels respectively. Moving back retrieves the three-channel entry again. Checking image size alone would fail to distinguish the two larger examples.
+
+Position ranges from 1 to 3. Channels ranges from 3 to 40. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the sequence of cursor positions against one, two, three and two. Then compare the channel count before and after the return. The small input file describes the order of the examples. The R script retrieves the actual image files from the installed package.
+
+## Try a change
+
+Create a new queue containing two entries that use the same source image. Compare the entry identifiers in the manifest with the numerical image summaries. When the images are identical, dimensions and channel counts cannot tell you which queue entry is active. Retain the queue position in any review record.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-current/comparison.png" alt="Position, Width, Height, Channels by Event. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Position, Width, Height, Channels by Event"><thead><tr><th scope="col">Event</th><th scope="col">Position</th><th scope="col">Width</th><th scope="col">Height</th><th scope="col">Channels</th></tr></thead><tbody>
+<tr><th scope="row">Start</th><td>1</td><td>128</td><td>128</td><td>40</td></tr>
+<tr><th scope="row">Next</th><td>2</td><td>512</td><td>512</td><td>3</td></tr>
+<tr><th scope="row">End</th><td>3</td><td>512</td><td>512</td><td>4</td></tr>
+<tr><th scope="row">Back</th><td>2</td><td>512</td><td>512</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-current/example.R" download="hyperannotatr-at-current-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-current/observations.csv" download="hyperannotatr-at-current-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-current/comparison.csv" download="hyperannotatr-at-current-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-current/comparison.png" download="hyperannotatr-at-current-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4226)
+items <- c("cube", "tissue", "multiplex")
+paths <- vapply(items, hyperannotatR::at_example_path, character(1))
+s <- hyperannotatR::at_session(paths, labels = "box")
+dat <- data.frame(Position = 1:3, Example = items)
+read_current <- function(session, event) {
+  obj <- hyperannotatR::at_current(session)
+  m <- hyperannotatR::at_hsi_meta(obj$image)
+  data.frame(Event = event, Position = session$cursor, Width = m$width,
+             Height = m$height, Channels = m$n_bands)
+}
+first <- hyperannotatR::at_next(s)
+last <- hyperannotatR::at_next(first)
+back <- hyperannotatR::at_prev(last)
+tab <- dplyr::bind_rows(read_current(s, "Start"), read_current(first, "Next"),
+                        read_current(last, "End"), read_current(back, "Back"))
+stopifnot(all(tab$Position == c(1, 2, 3, 2)), tab$Channels[2] == tab$Channels[4])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish a wavelength axis from a list of channels](hyperannotatr-at-is-spectral.qmd)
+- [Reconcile a layer inventory with its individual regions](hyperannotatr-at-layers.qmd)
+- [Measure what a layer removal would leave behind](hyperannotatr-at-remove-layer.qmd)
+- [Check region membership after excluding one annotation](hyperannotatr-at-remove-roi.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

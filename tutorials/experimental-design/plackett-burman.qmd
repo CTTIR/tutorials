@@ -1,6 +1,7 @@
 ---
 title: Plackett-Burman Designs
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Highly efficient two-level screening designs for many factors
 categories:
   - Experimental Design
@@ -32,9 +33,10 @@ Two-factor and higher-order interactions are negligible compared with main effec
 ```r
 library(FrF2)
 
-pb <- pb(nruns = 12, nfactors = 8, randomize = TRUE, seed = 2026)
+pb <- pb(nruns = 12, nfactors = 8, factor.names = paste0("A", 1:8), randomize = TRUE, seed = 2026)
 pb
 
+pb <- as.data.frame(pb)
 for (v in paste0("A", 1:8)) {
   pb[[v]] <- as.numeric(as.character(pb[[v]]))
 }
@@ -52,6 +54,96 @@ summary(fit)
 ## Interpretation
 
 A reporting sentence: "The 12-run Plackett–Burman design screened eight two-level factors, identifying A1 (effect 2.5, $p < 0.001$) and A2 (effect 1.8, $p < 0.001$) as the principal drivers of the response. The remaining six factors had effect estimates within Lenth's pseudo-standard-error envelope and were dropped from follow-up. A subsequent $2^2$ full factorial with replicated centre points characterised curvature and the A1 × A2 interaction in the active subset." Always describe both active and inactive factors and the screening criterion used.
+
+## Checking a main effect by hand
+
+In a balanced twelve-run design a factor is high in six runs and low in six. Add the six responses at each level, subtract the low total from the high total and divide by six. This gives the estimated change from low to high. With levels coded as minus one and plus one, the corresponding regression slope is half that difference.
+
+Now consider an interaction between two other factors. Multiply their coded columns to obtain its pattern across the twelve runs. Take the average product of that pattern with the first factor column. If the result is nonzero, a response caused entirely by the interaction can contribute to the apparent effect of the first factor. The main columns can remain perfectly orthogonal to one another throughout this exercise.
+
+Rank the effects by absolute size and keep their signs in an accompanying table. Use the table to choose comparisons for follow-up, including combinations that might distinguish a large main effect from a plausible interaction. If every available column is used, the fitted model can leave no residual degrees of freedom for estimating noise. Independent repetition or additional design points provide information the original ranking cannot supply.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Block effects and balanced within-block comparisons">
+<h3>Block effects and balanced within-block comparisons</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/plackett-burman/comparison.png" alt="First, Second, Difference by Block. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Difference by Block"><thead><tr><th scope="col">Block</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.5729172</td><td>0.4770541</td><td>1.049971</td></tr>
+<tr><th scope="row">2</th><td>-0.5452094</td><td>0.399202</td><td>0.9444115</td></tr>
+<tr><th scope="row">3</th><td>-0.1411137</td><td>0.1181368</td><td>0.2592504</td></tr>
+<tr><th scope="row">4</th><td>0.1461231</td><td>1.161777</td><td>1.015654</td></tr>
+<tr><th scope="row">5</th><td>-0.0128781</td><td>0.3664834</td><td>0.3793615</td></tr>
+<tr><th scope="row">6</th><td>0.6125499</td><td>1.549996</td><td>0.9374462</td></tr>
+<tr><th scope="row">7</th><td>1.240643</td><td>2.056076</td><td>0.8154329</td></tr>
+<tr><th scope="row">8</th><td>-0.003146778</td><td>0.4689049</td><td>0.4720516</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/plackett-burman/example.R" download="plackett-burman-example.R" class="no-external-icon">R script</a><a href="../../examples/plackett-burman/observations.csv" download="plackett-burman-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/plackett-burman/comparison.csv" download="plackett-burman-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/plackett-burman/comparison.png" download="plackett-burman-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(7632505)
+block <- rep(1:8, each = 10)
+setting <- unlist(replicate(8, sample(rep(0:1, each = 5)), simplify = FALSE))
+response <- rnorm(8)[block] + .6*setting + rnorm(80, sd = .7)
+dat <- data.frame(block, setting, response)
+m <- with(dat, tapply(response, list(block, setting), mean))
+tab <- data.frame(Block = 1:8, First = m[,1], Second = m[,2],
+                  Difference = m[,2] - m[,1])
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

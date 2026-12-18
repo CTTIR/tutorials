@@ -1,0 +1,116 @@
+---
+title: "Selecting a Boschloo tail convention"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which test variants should stay unchanged when the two samples are exchanged?"
+categories:
+  - Inferential Statistics
+  - infercalcR
+  - purrr
+---
+
+## The question
+
+Which test variants should stay unchanged when the two samples are exchanged?
+
+The available variants include two one-sided choices and two constructions for a two-sided calculation. The central rule combines directional information by doubling the smaller one-sided probability, bounded by one. The minimum-likelihood ordering uses the probability of tables within each fixed-margin comparison to determine extremeness.
+
+## Setting up the calculation
+
+The infercalcR function `boschloo_variants()` supplies the starting point. The table passes one success in five and five in seven through all four choices. The two-sided results are roughly 0.165 and 0.107. Both remain unchanged when the two samples exchange positions. For directional choices the values exchange roles instead. This symmetry gives a useful test of data reshaping and of the group labels in a report.
+
+The calculation assumes fixed group sizes and independent trials within and between groups. Each group has one common event probability. Conditioning additionally on the combined event count removes the common probability under equality and changes the reference set. Paired observations would require a model for the discordant outcomes. Two separate event totals cannot determine how many observations changed state within a pair.
+
+## What the table shows
+
+Across the 4 displayed settings, Forward ranges from 0.053545 to 0.95677. Inspect the row for Variant greater in the results table. Its values are Forward 0.95677, Reverse 0.053545. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+Choose the tail and ordering when planning the analysis. Selecting whichever row gives the smaller value after seeing the counts changes the procedure. Use exactly the same variant for power calculations. A sample size obtained from one two-sided definition need not deliver the target power for the other.
+
+## A check to try
+
+For equal counts with equal denominators, exchanging samples cannot reveal a reversed direction because the data themselves are unchanged. This is why the example deliberately uses different sample sizes and unequal fractions. In a software check, include both a symmetric case and an asymmetric one.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore boschloo_variants with infercalcR">
+<h3>Explore boschloo_variants with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-boschloo-variants/comparison.png" alt="Forward, Reverse by Variant. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Forward, Reverse by Variant"><thead><tr><th scope="col">Variant</th><th scope="col">Forward</th><th scope="col">Reverse</th></tr></thead><tbody>
+<tr><th scope="row">minlike</th><td>0.1649043</td><td>0.1649043</td></tr>
+<tr><th scope="row">central</th><td>0.1070896</td><td>0.1070896</td></tr>
+<tr><th scope="row">less</th><td>0.05354478</td><td>0.9567736</td></tr>
+<tr><th scope="row">greater</th><td>0.9567736</td><td>0.05354478</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-boschloo-variants/example.R" download="infercalcr-boschloo-variants-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-boschloo-variants/observations.csv" download="infercalcr-boschloo-variants-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-boschloo-variants/comparison.csv" download="infercalcr-boschloo-variants-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-boschloo-variants/comparison.png" download="infercalcr-boschloo-variants-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- boschloo_variants()[, c("variant","alternative")]
+tab <- purrr::map_dfr(dat$variant, function(v) {
+  a <- boschloo_test(1,5,5,7,variant = v)
+  b <- boschloo_test(5,7,1,5,variant = v)
+  data.frame(Variant = v, Forward = a$p_value, Reverse = b$p_value)
+})
+stopifnot(abs(tab$Forward[tab$Variant=="less"] - tab$Reverse[tab$Variant=="greater"]) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Comparing Boschloo and Fisher rejection probabilities](infercalcr-boschloo-compare-fisher.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

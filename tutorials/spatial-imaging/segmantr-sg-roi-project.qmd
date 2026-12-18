@@ -1,0 +1,123 @@
+---
+title: "Check layers against a shared image frame · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why does an unchanged rectangle occupy a smaller share of a larger frame?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - purrr
+---
+
+## Why does an unchanged rectangle occupy a smaller share of a larger frame?
+
+A shape can be identical in two images and account for different fractions of their fields of view. A six by six rectangle is placed at the same origin in five square frames. Its corners stay inside even the smallest frame. This isolates the denominator in an area fraction from changes in annotation or clipping.
+
+## Set up the calculation
+
+The calculation uses segmantR with purrr. Start with the supplied R script in an empty working directory. Find the call to sg_roi_project and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 5 rows, identified by the Width column.
+
+The script constructs the grid in memory. The downloadable table records the sizes used to draw the shapes. All measurements use a single pixel grid with equal horizontal and vertical units. There is no physical calibration. Before applying the same calculation to another drawing, decide whether the quantity of interest is a geometric area, a count of labelled pixels or a proportion relative to a specified field.
+
+## Read the comparison
+
+In a frame ten pixels wide the marked area occupies 36 percent. A frame twice as wide has four times the area, reducing the fraction to nine percent. The largest frame gives four percent. Pair the horizontal width with Share in the interactive view. The decline gets progressively smaller because the denominator is quadratic.
+
+Occupied remains at 36. Share ranges from 0.04 to 0.36. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Recompute the original area by multiplying the fraction by the frame area. The result should equal 36 at every size. A physical comparison additionally needs pixel spacing on both axes. If the images contain padding, specify whether those pixels belong to the area available for measurement.
+
+## Try a change
+
+Try rectangular frames with one dimension fixed. The denominator will now be proportional to the varying side. Then double both the resolution and the coordinates of the annotation. Under consistent scaling the numerator and denominator should grow together, preserving their ratio.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-project/comparison.png" alt="Occupied, FrameArea, Share by Width. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Occupied, FrameArea, Share by Width"><thead><tr><th scope="col">Width</th><th scope="col">Occupied</th><th scope="col">FrameArea</th><th scope="col">Share</th></tr></thead><tbody>
+<tr><th scope="row">10</th><td>36</td><td>100</td><td>0.36</td></tr>
+<tr><th scope="row">15</th><td>36</td><td>225</td><td>0.16</td></tr>
+<tr><th scope="row">20</th><td>36</td><td>400</td><td>0.09</td></tr>
+<tr><th scope="row">25</th><td>36</td><td>625</td><td>0.0576</td></tr>
+<tr><th scope="row">30</th><td>36</td><td>900</td><td>0.04</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-project/example.R" download="segmantr-sg-roi-project-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-project/observations.csv" download="segmantr-sg-roi-project-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-project/comparison.csv" download="segmantr-sg-roi-project-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-project/comparison.png" download="segmantr-sg-roi-project-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4700)
+dat <- data.frame(Frame = c(10, 15, 20, 25, 30))
+tab <- purrr::map_dfr(dat$Frame, function(n) {
+  box <- segmantR::sg_roi_rect(2, 2, 8, 8, label = "A")
+  layer <- segmantR::sg_roi_layer_add(segmantR::sg_roi_layer("boxes"), box)
+  frame <- segmantR::sg_roi_frame(c(n, n))
+  proj <- segmantR::sg_roi_project(frame, layer)
+  z <- segmantR::sg_roi_rois(proj)
+  data.frame(Width = n, Occupied = z$area_px, FrameArea = n^2,
+             Share = z$area_px / n^2)
+})
+stopifnot(all(tab$Occupied == 36), all(diff(tab$Share) < 0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare pooled and typical region sizes](segmantr-sg-roi-rois.qmd)
+- [Detect conflicting revisions of a label mask](segmantr-sg-mask-revision.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

@@ -1,0 +1,130 @@
+---
+title: "Measure what each dictionary entry adds to a match · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many additional records does each dictionary entry match?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - purrr
+---
+
+## How many additional records does each dictionary entry match?
+
+A dictionary of institution names often contains several ways of spelling the same place. Counting every match independently can count one row several times. Here each iteration uses the first k entries of a teaching dictionary, repeats the match and records a logical flag for every authorship. The downloadable matrix uses row positions and contains no names.
+
+## Set up the calculation
+
+The calculation uses scimapR with purrr. Start with the supplied R script in an empty working directory. Find the call to sm_affiliation_match and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 792 records. The results table has 8 rows, identified by the Rules column.
+
+Begin with a small inventory that can be inspected line by line. Keep one stable row number for each original entry and make the result of a rule an additional column. This makes it possible to revisit a decision without having to reconstruct the earlier input from aggregated output. The downloaded data contain the teaching labels, sizes or logical indicators used in the comparison. The script loads any required package examples.
+
+## Read the comparison
+
+The first entry covers 83 rows. The second adds two more. At the end 427 out of 792 rows have a match. The contribution of a later entry is conditional on the earlier entries. A small contribution is compatible with a common expression that overlaps with an existing one. The total refers to authorships, so an individual appearing on several works may contribute repeatedly.
+
+Matched ranges from 83 to 427. Remaining ranges from 365 to 709. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the ordering of work and author identifiers after each match before combining flags. Review the additional matches for one rule and a sample of unmatched rows. The increase in coverage alone cannot estimate how many matches are correct.
+
+## Try a change
+
+Reverse the dictionary, recreate the logical matrix and compare the last column with the original final column. Investigate individual differences even if both totals agree. To compare assigned institutions as well, keep a separate vector of assignment codes at each step.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-affiliation-match/comparison.png" alt="Matched, Added, Remaining by Rules. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Matched, Added, Remaining by Rules"><thead><tr><th scope="col">Rules</th><th scope="col">Matched</th><th scope="col">Added</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>83</td><td>83</td><td>709</td></tr>
+<tr><th scope="row">2</th><td>85</td><td>2</td><td>707</td></tr>
+<tr><th scope="row">3</th><td>194</td><td>109</td><td>598</td></tr>
+<tr><th scope="row">4</th><td>195</td><td>1</td><td>597</td></tr>
+<tr><th scope="row">5</th><td>368</td><td>173</td><td>424</td></tr>
+<tr><th scope="row">6</th><td>370</td><td>2</td><td>422</td></tr>
+<tr><th scope="row">7</th><td>371</td><td>1</td><td>421</td></tr>
+<tr><th scope="row">8</th><td>427</td><td>56</td><td>365</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-affiliation-match/example.R" download="scimapr-sm-affiliation-match-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-affiliation-match/observations.csv" download="scimapr-sm-affiliation-match-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-affiliation-match/comparison.csv" download="scimapr-sm-affiliation-match-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-affiliation-match/comparison.png" download="scimapr-sm-affiliation-match-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4624)
+corpus <- readRDS(scimapR::sm_example_files("example_realuse_corpus.rds"))
+dict <- readr::read_csv(scimapR::sm_example_files("example_realuse_affiliation_dict.csv"),
+                       col_types = "ccc")
+match_rows <- function(k) {
+  m <- scimapR::sm_affiliation_match(corpus, dict[seq_len(k), ])
+  stopifnot(identical(m$authorships$work_id, corpus$authorships$work_id),
+            identical(m$authorships$author_id, corpus$authorships$author_id))
+  !is.na(m$authorships$institution_match) & nzchar(m$authorships$institution_match)
+}
+flags <- purrr::map(seq_len(nrow(dict)), match_rows)
+dat <- as.data.frame(do.call(cbind, flags))
+total <- colSums(dat)
+tab <- data.frame(Rules = seq_along(total), Matched = total,
+                  Added = diff(c(0, total)), Remaining = nrow(dat) - total)
+stopifnot(sum(tab$Added) == tail(tab$Matched, 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Find accidental matches in sample labels](../spatial-imaging/cellreportr-cr-marker-rules.qmd)
+- [Reconcile file sizes before importing an archive](harbour-hb-read-dtable.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

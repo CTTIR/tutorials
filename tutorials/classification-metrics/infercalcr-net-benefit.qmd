@@ -1,0 +1,127 @@
+---
+title: "Net benefit from a probability rule"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "When does selecting observations by score improve on selecting everyone?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - purrr
+---
+
+## The question
+
+When does selecting observations by score improve on selecting everyone?
+
+The threshold expresses a trade-off. At probability 0.2 a false selection carries a weight of one quarter relative to a true selection. At probability 0.5 the two have equal magnitude. The score is on a probability scale, so each threshold also defines which observations enter the positive set.
+
+## Setting up the calculation
+
+The infercalcR function `net_benefit()` supplies the starting point. For each setting subtract the weighted number of false positives from the true positives and divide by all 160 observations. This independent calculation checks the units returned by the function. Selecting everyone has the same denominator and incurs every false positive. Selecting nobody has a benefit of zero under this convention.
+
+Keep rank information separate from a probability interpretation. Applying the same strictly increasing transformation to all scores preserves their order. A fixed numerical threshold may select a different group after that transformation. If a score is used as a probability, inspect calibration as well as ranking and document the population on which the scale was fitted. For comparisons on the same observations preserve their pairing throughout.
+
+## What the table shows
+
+Across the 12 displayed settings, Rule ranges from 0.13125 to 0.48026. Inspect the row for Threshold 0.05 in the results table. Its values are Rule 0.48026, All 0.48026, None 0. This maximum refers to the displayed settings only. Other inputs can lead to different limits.
+
+At the smallest displayed threshold the rule and the all-selected reference coincide. The model becomes useful only where its curve exceeds both alternatives over a range that makes sense for the intended decision. A small isolated advantage in one simulated sample provides little evidence about performance in a new population.
+
+## A check to try
+
+A rule can recover additional events yet lose net benefit if it selects too many non-events at an unfavourable exchange rate. To express an improvement of 0.01 on a more familiar scale, multiply it by one hundred. The result is one additional true-positive equivalent per hundred observations under the stated weighting.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore net_benefit with infercalcR">
+<h3>Explore net_benefit with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-net-benefit/comparison.png" alt="Rule, All, None by Threshold. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Rule, All, None by Threshold"><thead><tr><th scope="col">Threshold</th><th scope="col">Rule</th><th scope="col">All</th><th scope="col">None</th></tr></thead><tbody>
+<tr><th scope="row">0.05</th><td>0.4802632</td><td>0.4802632</td><td>0</td></tr>
+<tr><th scope="row">0.1</th><td>0.4527778</td><td>0.4513889</td><td>0</td></tr>
+<tr><th scope="row">0.15</th><td>0.4183824</td><td>0.4191176</td><td>0</td></tr>
+<tr><th scope="row">0.2</th><td>0.3859375</td><td>0.3828125</td><td>0</td></tr>
+<tr><th scope="row">0.25</th><td>0.3625</td><td>0.3416667</td><td>0</td></tr>
+<tr><th scope="row">0.3</th><td>0.3375</td><td>0.2946429</td><td>0</td></tr>
+<tr><th scope="row">0.35</th><td>0.2927885</td><td>0.2403846</td><td>0</td></tr>
+<tr><th scope="row">0.4</th><td>0.28125</td><td>0.1770833</td><td>0</td></tr>
+<tr><th scope="row">0.45</th><td>0.2329545</td><td>0.1022727</td><td>0</td></tr>
+<tr><th scope="row">0.5</th><td>0.19375</td><td>0.0125</td><td>0</td></tr>
+<tr><th scope="row">0.55</th><td>0.1826389</td><td>-0.09722222</td><td>0</td></tr>
+<tr><th scope="row">0.6</th><td>0.13125</td><td>-0.234375</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-net-benefit/example.R" download="infercalcr-net-benefit-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-net-benefit/observations.csv" download="infercalcr-net-benefit-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-net-benefit/comparison.csv" download="infercalcr-net-benefit-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-net-benefit/comparison.png" download="infercalcr-net-benefit-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+x <- rnorm(160)
+dat <- data.frame(y = rbinom(160,1,plogis(x)), a = plogis(x), b = plogis(x+rnorm(160)))
+s <- classification_spec(dat, truth = "y", positive_label = 1, scores = "a",
+                         cutoff = .5, score_scale = "probability")
+tab <- purrr::map_dfr(seq(.05,.6,.05),function(t) {
+  z <- net_benefit(s, threshold_probability=t)
+  check <- (z$tp - z$fp*t/(1-t)) / nrow(dat)
+  stopifnot(abs(z$net_benefit-check)<1e-9)
+  data.frame(Threshold=t,Rule=z$net_benefit,All=z$net_benefit_alert_all,None=z$net_benefit_alert_none)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Decision curves and net benefit](../machine-learning/decision-curves.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

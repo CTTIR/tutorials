@@ -1,0 +1,127 @@
+---
+title: "Reopen a project without resetting its contents · bloodspottR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Does reopening a project preserve previously recorded values?"
+categories:
+  - Spatial Image Analysis
+  - bloodspottR
+  - purrr
+---
+
+## Does reopening a project preserve previously recorded values?
+
+Imagine five series of measurements collected at different times. Before adding the next table, an analyst needs to know which series is open and whether earlier values remain available. This exercise creates five independent directories in temporary storage. The package supplies the project manifest while base R writes a separate table of squared integers.
+
+## Set up the calculation
+
+The calculation uses bloodspottR with purrr. Start with the supplied R script in an empty working directory. Find the call to bs_project and inspect the object passed to it before running the remaining lines. The input file contains 5 records. The results table has 5 rows, identified by the Series column.
+
+Start in an empty working directory. All demonstration projects are created in temporary locations and receive artificial names. The exercise inspects what has been written to disk and reads the relevant pieces back. The project directories are disposable. The small comparison table and figure produced in the working directory are the results to keep.
+
+## Read the comparison
+
+The first table has two entries and a sum of five. The last has ten entries and a sum of 385. Reopening preserves the name and leaves the table readable. The attempt to create another project in the occupied location is refused. This last result is deliberately recorded separately from the numerical check on the file.
+
+SameName remains at 1. Refused remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the series label in the manifest with the expected name and check the number of records independently. A correct project identifier cannot tell you whether an analyst has edited the values. For an exact comparison read the entire table back and compare the value vector with the one used to write it.
+
+## Try a change
+
+Add a third column containing the square root of each measurement. Check that the sum of that column equals n times n plus one divided by two. Reopen each project in the opposite order and use the identifier, rather than the loop position, to find its expected size.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/bloodspottr-bs-project/comparison.png" alt="SameName, Rows, Total, Refused by Series. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="SameName, Rows, Total, Refused by Series"><thead><tr><th scope="col">Series</th><th scope="col">SameName</th><th scope="col">Rows</th><th scope="col">Total</th><th scope="col">Refused</th></tr></thead><tbody>
+<tr><th scope="row">panel1</th><td>1</td><td>2</td><td>5</td><td>1</td></tr>
+<tr><th scope="row">panel2</th><td>1</td><td>4</td><td>30</td><td>1</td></tr>
+<tr><th scope="row">panel3</th><td>1</td><td>6</td><td>91</td><td>1</td></tr>
+<tr><th scope="row">panel4</th><td>1</td><td>8</td><td>204</td><td>1</td></tr>
+<tr><th scope="row">panel5</th><td>1</td><td>10</td><td>385</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bloodspottr-bs-project/example.R" download="bloodspottr-bs-project-example.R" class="no-external-icon">R script</a><a href="../../examples/bloodspottr-bs-project/observations.csv" download="bloodspottr-bs-project-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bloodspottr-bs-project/comparison.csv" download="bloodspottr-bs-project-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bloodspottr-bs-project/comparison.png" download="bloodspottr-bs-project-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4066)
+root <- tempfile()
+dir.create(root)
+dat <- data.frame(Series = paste0("panel", 1:5), Rows = c(2, 4, 6, 8, 10))
+tab <- purrr::map2_dfr(dat$Series, dat$Rows, function(id, n) {
+  path <- file.path(root, id)
+  fresh <- bloodspottR::bs_project(path, create = TRUE)
+  values <- seq_len(n)^2
+  write.csv(data.frame(Value = values), file.path(path, "measures.csv"), row.names = FALSE)
+  loaded <- bloodspottR::bs_project(path)
+  original <- identical(loaded$manifest$project_id, id)
+  retry <- try(bloodspottR::bs_project(path, create = TRUE), silent = TRUE)
+  check <- read.csv(file.path(path, "measures.csv"))
+  data.frame(Series = id, SameName = as.integer(original), Rows = nrow(check),
+             Total = sum(check$Value), Refused = as.integer(inherits(retry, "try-error")))
+})
+stopifnot(all(tab$Rows == dat$Rows), all(tab$SameName == 1), all(tab$Refused == 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare three project structures for the same analysis](../research-tools/reflowr-reflow-init.qmd)
+- [bloodspottR example and implementation](https://github.com/CTTIR/bloodspottR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

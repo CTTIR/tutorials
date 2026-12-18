@@ -1,6 +1,7 @@
 ---
 title: The Delta Method
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Asymptotic distributions of smooth functions of estimators, via a first-order Taylor expansion"
 categories:
   - Statistical Foundations
@@ -83,6 +84,89 @@ The two approaches agree: the SE of $\hat{\theta}^2$ is about 1.41, computed eit
 ## Interpretation
 
 In practice, most regression outputs report coefficients on a scale where an SE is available (log odds, log rate), and researchers need effects on the original scale. Delta method is the standard tool for this translation. A 95% CI for the odds ratio is usually constructed as $\exp(\hat{\beta} \pm 1.96 \widehat{\mathrm{SE}}(\hat{\beta}))$, which is the delta method on the log scale combined with back-transformation -- often more accurate than applying delta method directly to the OR.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare likelihood across candidate centres">
+<h3>Compare likelihood across candidate centres</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/delta-method/comparison.png" alt="LogLikelihood, Relative by Centre. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="LogLikelihood, Relative by Centre"><thead><tr><th scope="col">Centre</th><th scope="col">LogLikelihood</th><th scope="col">Relative</th></tr></thead><tbody>
+<tr><th scope="row">1.5</th><td>-63.83507</td><td>0.01152716</td></tr>
+<tr><th scope="row">1.6</th><td>-62.14246</td><td>0.06263446</td></tr>
+<tr><th scope="row">1.7</th><td>-60.84985</td><td>0.2281322</td></tr>
+<tr><th scope="row">1.8</th><td>-59.95724</td><td>0.5569834</td></tr>
+<tr><th scope="row">1.9</th><td>-59.46463</td><td>0.911549</td></tr>
+<tr><th scope="row">2</th><td>-59.37202</td><td>1</td></tr>
+<tr><th scope="row">2.1</th><td>-59.67941</td><td>0.7353637</td></tr>
+<tr><th scope="row">2.2</th><td>-60.3868</td><td>0.3624821</td></tr>
+<tr><th scope="row">2.3</th><td>-61.49419</td><td>0.1197714</td></tr>
+<tr><th scope="row">2.4</th><td>-63.00158</td><td>0.02652785</td></tr>
+<tr><th scope="row">2.5</th><td>-64.90897</td><td>0.00393852</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/delta-method/example.R" download="delta-method-example.R" class="no-external-icon">R script</a><a href="../../examples/delta-method/observations.csv" download="delta-method-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/delta-method/comparison.csv" download="delta-method-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/delta-method/comparison.png" download="delta-method-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(1298315)
+dat <- data.frame(value = rnorm(40, 2, 1))
+centres <- seq(1.5, 2.5, .1)
+ll <- sapply(centres, function(mu) sum(dnorm(dat$value, mu, 1, log = TRUE)))
+tab <- data.frame(Centre = centres, LogLikelihood = ll,
+                  Relative = exp(ll - max(ll)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

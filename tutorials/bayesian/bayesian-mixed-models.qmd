@@ -1,6 +1,7 @@
 ---
 title: Bayesian Mixed Models
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Multilevel regression with random effects, fit via Bayesian MCMC"
 categories:
   - Bayesian Statistics
@@ -32,6 +33,7 @@ Conditional independence of observations given random effects, exchangeability o
 ## R Implementation
 
 ```r
+set.seed(2026)
 library(brms)
 
 data(sleepstudy, package = "lme4")
@@ -42,20 +44,106 @@ fit <- brm(Reaction ~ Days + (Days | Subject), data = sleepstudy,
                    prior(exponential(0.1), class = "sd") +
                    prior(exponential(0.1), class = "sigma") +
                    prior(lkj(2), class = "cor"),
-           chains = 4, iter = 2000, refresh = 0)
+           chains = 4, iter = 2000, control = list(adapt_delta = .99), seed = 2026, refresh = 0)
 summary(fit)
 
-# Visualise random effects
+# Summarise subject deviations on each coefficient
 ranef(fit)
 ```
 
 ## Output & Results
 
-`summary(fit)` reports the population-level fixed effects, the standard deviations of the random intercept and slope, the correlation between them, and the residual scale, all with credible intervals, $\hat R$, and ESS. `ranef(fit)` returns a list of per-cluster posterior summaries — the analogue of `lme4::ranef()` but with full credible intervals.
+Start with the population Days coefficient. It is the average linear change in reaction time per additional day under the fitted model. The subject-specific intercept and slope are deviations from their population values. Add the corresponding population coefficient within each posterior draw to recover an individual trajectory. The residual standard deviation describes the scatter remaining around those trajectories.
 
 ## Interpretation
 
-A reporting sentence: "A Bayesian linear mixed model estimated the population-level slope at 10.5 ms per day of sleep deprivation (95 % credible interval 7.4 to 13.6); between-subject heterogeneity in slope was substantial ($\mathrm{SD} = 6.0$, 95 % CrI 4.0 to 8.8) and weakly negatively correlated with the intercept ($r = -0.13$, 95 % CrI $-0.49$ to 0.27)." Always report the variance components with their credible intervals; point estimates alone can be misleading when posteriors are skewed.
+In the example run the population slope had posterior mean 10.23 milliseconds per day, with a central 95% interval from about 6.99 to 13.44. The standard deviation of subject slopes was about 6.35 milliseconds per day. Those quantities describe a population mean and variation among individual slopes. The intercept and slope correlation had a wide interval spanning zero. Centring Days at the middle of follow-up would change the interpretation of that correlation and the intercept. Preserve the time origin when comparing several fits.
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Posterior draws under a normal reference model">
+<h3>Posterior draws under a normal reference model</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/bayesian-mixed-models/comparison.png" alt="Mean, Spread, Theory by N. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread, Theory by N"><thead><tr><th scope="col">N</th><th scope="col">Mean</th><th scope="col">Spread</th><th scope="col">Theory</th></tr></thead><tbody>
+<tr><th scope="row">5</th><td>1.675071</td><td>0.391531</td><td>0.4082483</td></tr>
+<tr><th scope="row">10</th><td>1.520209</td><td>0.3053554</td><td>0.3015113</td></tr>
+<tr><th scope="row">15</th><td>1.632501</td><td>0.2511622</td><td>0.25</td></tr>
+<tr><th scope="row">20</th><td>1.567882</td><td>0.2142385</td><td>0.2182179</td></tr>
+<tr><th scope="row">25</th><td>1.748865</td><td>0.1955165</td><td>0.1961161</td></tr>
+<tr><th scope="row">30</th><td>1.828477</td><td>0.1809845</td><td>0.1796053</td></tr>
+<tr><th scope="row">35</th><td>1.754814</td><td>0.1657526</td><td>0.1666667</td></tr>
+<tr><th scope="row">40</th><td>1.760797</td><td>0.1618703</td><td>0.1561738</td></tr>
+<tr><th scope="row">45</th><td>1.776746</td><td>0.1455375</td><td>0.147442</td></tr>
+<tr><th scope="row">50</th><td>1.758091</td><td>0.1426222</td><td>0.140028</td></tr>
+<tr><th scope="row">55</th><td>1.738103</td><td>0.1347825</td><td>0.1336306</td></tr>
+<tr><th scope="row">60</th><td>1.776868</td><td>0.1295622</td><td>0.1280369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/bayesian-mixed-models/example.R" download="bayesian-mixed-models-example.R" class="no-external-icon">R script</a><a href="../../examples/bayesian-mixed-models/observations.csv" download="bayesian-mixed-models-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/bayesian-mixed-models/comparison.csv" download="bayesian-mixed-models-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/bayesian-mixed-models/comparison.png" download="bayesian-mixed-models-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(856367)
+dat <- data.frame(observation = rnorm(60, 2, 1))
+n <- seq(5, 60, 5)
+estimate <- cumsum(dat$observation)[n] / (n+1)
+draws <- sapply(seq_along(n), function(j)
+  rnorm(1500, estimate[j], 1/sqrt(n[j]+1)))
+tab <- data.frame(N = n, Mean = colMeans(draws),
+                  Spread = apply(draws, 2, sd), Theory = 1/sqrt(n+1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

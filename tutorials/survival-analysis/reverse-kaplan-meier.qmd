@@ -1,0 +1,123 @@
+---
+title: "Follow-up time with reverse Kaplan–Meier"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How long could we have observed a unit if its event had not ended observation first?"
+categories:
+  - Survival Analysis
+  - survival
+  - broom
+---
+
+## How long could we have observed a unit if its event had not ended observation first?
+
+Imagine that two clocks start for each unit. One records the event of interest and the other marks the end of potential follow-up. We normally see the smaller time and an indicator telling us which clock stopped first. Even with generous observation windows a frequent early event can make the median observed duration quite short.
+
+## Building the comparison
+
+The simulation keeps both clocks for teaching purposes. Generate independent event and observation limits, then hide the later time when constructing the analysis columns. For the reverse Kaplan–Meier calculation, reaching the observation limit counts as an event. An earlier event of interest now censors information about that limit.
+
+At a given time the reverse curve estimates the fraction with potential follow-up beyond that time. The comparison column uses the complete simulated limits, information that would usually be unavailable. A third column counts observed durations beyond the same time. It requires both clocks to run that long and generally falls much faster.
+
+## Reading the results
+
+In this sample the median observed duration is about 5.71 time units. The median of the saved limits is about 13.00. The reversed fit gives roughly 11.8. The difference between the last two values is sampling variation combined with incomplete observation of the limits. The interval supplied by the fitted curve is important when few units remain under observation.
+
+At time twenty the complete potential windows still cover one fifth of the sample. Only four percent remain under actual observation. The reversed estimate is about 0.21, which illustrates the different target.
+
+## A further experiment
+
+Repeat the simulation after making shorter limits more likely for units with earlier events. The assumption of independent censoring for the reversed process now deserves scrutiny. State when observation starts, how administrative closure and loss to follow-up are defined, and whether the median is reached within the observed period. Never replace an unreached median by the largest recorded time.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Follow-up time with reverse Kaplan–Meier">
+<h3>Follow-up time with reverse Kaplan–Meier</h3>
+<img class="example-static" loading="lazy" src="../../examples/reverse-kaplan-meier/comparison.png" alt="Reverse, Known, Observed by Time. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Reverse, Known, Observed by Time"><thead><tr><th scope="col">Time</th><th scope="col">Reverse</th><th scope="col">Known</th><th scope="col">Observed</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>1</td><td>1</td><td>0.835</td></tr>
+<tr><th scope="row">4</th><td>0.8891856</td><td>0.89</td><td>0.62</td></tr>
+<tr><th scope="row">6</th><td>0.8045303</td><td>0.805</td><td>0.48</td></tr>
+<tr><th scope="row">8</th><td>0.7014462</td><td>0.71</td><td>0.35</td></tr>
+<tr><th scope="row">10</th><td>0.5495783</td><td>0.595</td><td>0.235</td></tr>
+<tr><th scope="row">12</th><td>0.4880161</td><td>0.525</td><td>0.19</td></tr>
+<tr><th scope="row">14</th><td>0.459155</td><td>0.48</td><td>0.13</td></tr>
+<tr><th scope="row">16</th><td>0.3660396</td><td>0.38</td><td>0.09</td></tr>
+<tr><th scope="row">18</th><td>0.2609727</td><td>0.28</td><td>0.055</td></tr>
+<tr><th scope="row">20</th><td>0.210887</td><td>0.2</td><td>0.04</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/reverse-kaplan-meier/example.R" download="reverse-kaplan-meier-example.R" class="no-external-icon">R script</a><a href="../../examples/reverse-kaplan-meier/observations.csv" download="reverse-kaplan-meier-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/reverse-kaplan-meier/comparison.csv" download="reverse-kaplan-meier-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/reverse-kaplan-meier/comparison.png" download="reverse-kaplan-meier-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(837)
+dat <- data.frame(event=rexp(200,.08),limit=runif(200,2,24))
+dat$time <- pmin(dat$event,dat$limit)
+dat$status <- as.integer(dat$event<=dat$limit)
+fit <- survival::survfit(survival::Surv(time,1-status)~1,data=dat)
+print(broom::glance(fit))
+t <- seq(2,20,2)
+tab <- data.frame(Time=t,Reverse=summary(fit,times=t,extend=TRUE)$surv,
+                  Known=sapply(t,function(u) mean(dat$limit>u)),
+                  Observed=sapply(t,function(u) mean(dat$time>u)))
+print(c(naive=median(dat$time),truth=median(dat$limit)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Kaplan-Meier Estimation](kaplan-meier.qmd)
+- [Standardised survival curves from a Cox model](standardized-survival.qmd)
+- [survival package documentation](https://cran.r-project.org/package=survival)
+- [broom package documentation](https://cran.r-project.org/package=broom)

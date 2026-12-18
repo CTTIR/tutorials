@@ -1,0 +1,274 @@
+---
+title: "Working with structured tables"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Create a synthetic master table and a detail table with stable identifiers."
+categories:
+  - Research Workflows
+  - workflow
+  - harbouR
+---
+
+## The question
+
+Create a synthetic master table and a detail table with stable identifiers. Record every field type, unit and intended missing-value code.
+
+## A worked route
+
+The concentration column from a harbouR demonstration table supplies starting values. The rest of the example creates new batch readings. One deliberately missing value lets us separate the number of records from the number of measurements. The master key must appear once per item. Each detail record has exactly one matching entry in the master.
+
+Before aggregating with dplyr, inspect the exceptions. The mean is conditional on a value being observed. Compare it with the result of filling the missing reading by zero and identify the denominator change. Empty groups may disappear from a grouped table. Keep a separate list of expected levels if a missing group must still appear in the report. The exported summary is read back and checked numerically.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Read and check a table at different levels
+set.seed(2026)
+source <- system.file("extdata", "example.dtable", package = "harbouR")
+items <- harbouR::hb_read_table(harbouR::hb_read_dtable(source), "Samples")
+values <- as.numeric(items$Concentration)
+master <- data.frame(id = seq_along(values), group = rep(LETTERS[1:4], length.out = length(values)))
+stopifnot(!anyDuplicated(master$id), all(master$group %in% LETTERS[1:4]))
+detail <- expand.grid(id = master$id, batch = 1:3)
+detail$value <- values[detail$id] + rnorm(nrow(detail), 0, .1)
+detail$value[1] <- NA
+dat <- dplyr::left_join(detail, master, by = "id", relationship = "many-to-one")
+stopifnot(nrow(dat) == 3*nrow(master))
+exceptions <- subset(dat, !is.finite(value))
+print(exceptions)
+tab <- dat |> dplyr::group_by(group) |>
+  dplyr::summarise(Records = dplyr::n(), Observed = sum(is.finite(value)),
+    Mean = mean(value, na.rm = TRUE), Missing = sum(!is.finite(value)))
+dst <- tempfile(fileext = ".csv")
+write.csv(tab, dst, row.names = FALSE)
+stopifnot(isTRUE(all.equal(as.data.frame(tab), read.csv(dst), check.attributes = FALSE)))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [Scales of Measurement](../statistical-foundations/scales-of-measurement.qmd)
+
+Choose explicit column types. Compare numeric codes with ordered labels after importing a small example.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Preserve the order of the four possible labels"}
+
+```r
+ordered_group <- factor(master$group,levels=LETTERS[1:4],ordered=TRUE)
+print(table(ordered_group))
+stopifnot(is.numeric(values), all(is.finite(values)))
+```
+
+:::
+
+### 2 · [Frequency Tables](../descriptive-statistics/frequency-tables.qmd)
+
+Check allowed categories and missing values. Use a separate exception table for unexpected labels.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Separate unexpected codes from missing fields in a disposable copy"}
+
+```r
+codes <- c(master$group,NA,"Z")
+exception <- is.na(codes) | !codes %in% LETTERS[1:4]
+print(data.frame(code=codes[exception], missing=is.na(codes[exception])))
+```
+
+:::
+
+### 3 · [Cross-Tabulations](../descriptive-statistics/cross-tabulations.qmd)
+
+Append a second batch, query it back and compare the expected and observed keys. Inspect accidental repeated joins.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Reconstruct the third batch as an append and reconcile compound keys"}
+
+```r
+again <- dplyr::bind_rows(subset(dat,batch<3),subset(dat,batch==3))
+stopifnot(!anyDuplicated(again[c("id","batch")]),nrow(again)==nrow(dat))
+print(dplyr::anti_join(detail,again,by=c("id","batch")))
+```
+
+:::
+
+### 4 · [Summary by Group](../descriptive-statistics/summary-by-group.qmd)
+
+Rebuild a filtered view in R and compare its totals with the saved table. Retain groups with no observations.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Keep defined groups with zero observations in the denominator table"}
+
+```r
+valid <- subset(again,is.finite(value))
+present <- table(factor(valid$group,levels=LETTERS[1:4]))
+print(present)
+stopifnot(sum(present)==sum(tab$Observed))
+```
+
+:::
+
+### 5 · [Missing Data in RCTs](../clinical-biostatistics/missing-data-rct.qmd)
+
+Compare complete rows with the full register by group. Distinguish an absent record from an empty field.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Compare the first missing value to a record omitted entirely"}
+
+```r
+absent <- dat[-1,]
+print(dplyr::anti_join(detail,absent,by=c("id","batch")))
+print(table(dat$group,complete.cases(dat)))
+```
+
+:::
+
+### 6 · [Bar Charts](../visualisation/bar-charts.qmd)
+
+Export the reviewed table, read it back and regenerate the category plot. Verify levels, denominators and rounding.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Restore the full category order after the CSV round trip"}
+
+```r
+restored <- read.csv(dst)
+restored$group <- factor(restored$group,levels=LETTERS[1:4])
+print(ggplot2::ggplot(restored,ggplot2::aes(group,Observed)) +
+  ggplot2::geom_col() + ggplot2::scale_x_discrete(drop=FALSE))
+```
+
+:::
+
+## Inspect the calculation
+
+Records stays at 3 throughout the table. Observed ranges from 2 for A to 3 for B. Mean ranges from -0.025783 for A to 7.9773 for B. Missing ranges from 0 for B to 1 for A.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 10">
+<h3>Run the worked example for path 10</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-structured-tables/comparison.png" alt="Records, Observed, Mean, Missing by group. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Records, Observed, Mean, Missing by group"><thead><tr><th scope="col">group</th><th scope="col">Records</th><th scope="col">Observed</th><th scope="col">Mean</th><th scope="col">Missing</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>3</td><td>2</td><td>-0.0257826</td><td>1</td></tr>
+<tr><th scope="row">B</th><td>3</td><td>3</td><td>7.977316</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-structured-tables/example.R" download="workflow-structured-tables-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-structured-tables/observations.csv" download="workflow-structured-tables-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-structured-tables/comparison.csv" download="workflow-structured-tables-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-structured-tables/comparison.png" download="workflow-structured-tables-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Read and check a table at different levels
+set.seed(2026)
+source <- system.file("extdata", "example.dtable", package = "harbouR")
+items <- harbouR::hb_read_table(harbouR::hb_read_dtable(source), "Samples")
+values <- as.numeric(items$Concentration)
+master <- data.frame(id = seq_along(values), group = rep(LETTERS[1:4], length.out = length(values)))
+stopifnot(!anyDuplicated(master$id), all(master$group %in% LETTERS[1:4]))
+detail <- expand.grid(id = master$id, batch = 1:3)
+detail$value <- values[detail$id] + rnorm(nrow(detail), 0, .1)
+detail$value[1] <- NA
+dat <- dplyr::left_join(detail, master, by = "id", relationship = "many-to-one")
+stopifnot(nrow(dat) == 3*nrow(master))
+exceptions <- subset(dat, !is.finite(value))
+print(exceptions)
+tab <- dat |> dplyr::group_by(group) |>
+  dplyr::summarise(Records = dplyr::n(), Observed = sum(is.finite(value)),
+    Mean = mean(value, na.rm = TRUE), Missing = sum(!is.finite(value)))
+dst <- tempfile(fileext = ".csv")
+write.csv(tab, dst, row.names = FALSE)
+stopifnot(isTRUE(all.equal(as.data.frame(tab), read.csv(dst), check.attributes = FALSE)))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Preserve the order of the four possible labels
+  ordered_group <- factor(master$group,levels=LETTERS[1:4],ordered=TRUE)
+  print(table(ordered_group))
+  stopifnot(is.numeric(values), all(is.finite(values)))
+
+  # 2. Separate unexpected codes from missing fields in a disposable copy
+  codes <- c(master$group,NA,"Z")
+  exception <- is.na(codes) | !codes %in% LETTERS[1:4]
+  print(data.frame(code=codes[exception], missing=is.na(codes[exception])))
+
+  # 3. Reconstruct the third batch as an append and reconcile compound keys
+  again <- dplyr::bind_rows(subset(dat,batch<3),subset(dat,batch==3))
+  stopifnot(!anyDuplicated(again[c("id","batch")]),nrow(again)==nrow(dat))
+  print(dplyr::anti_join(detail,again,by=c("id","batch")))
+
+  # 4. Keep defined groups with zero observations in the denominator table
+  valid <- subset(again,is.finite(value))
+  present <- table(factor(valid$group,levels=LETTERS[1:4]))
+  print(present)
+  stopifnot(sum(present)==sum(tab$Observed))
+
+  # 5. Compare the first missing value to a record omitted entirely
+  absent <- dat[-1,]
+  print(dplyr::anti_join(detail,absent,by=c("id","batch")))
+  print(table(dat$group,complete.cases(dat)))
+
+  # 6. Restore the full category order after the CSV round trip
+  restored <- read.csv(dst)
+  restored$group <- factor(restored$group,levels=LETTERS[1:4])
+  print(ggplot2::ggplot(restored,ggplot2::aes(group,Observed)) +
+    ggplot2::geom_col() + ggplot2::scale_x_discrete(drop=FALSE))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reading a descriptive table as one observation changes](../descriptive-statistics/infercalcr-describe-data.qmd)
+- [Cross-Tabulations](../descriptive-statistics/cross-tabulations.qmd)
+- [Workflow directory](../../workflows.qmd#path-10)

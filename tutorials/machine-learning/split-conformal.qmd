@@ -1,0 +1,127 @@
+---
+title: "Split conformal intervals for a regression forest"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can an independent calibration sample turn point predictions into intervals with a stated marginal coverage target?"
+categories:
+  - Machine Learning
+  - ranger
+  - yardstick
+---
+
+## How can an independent calibration sample turn point predictions into intervals with a stated marginal coverage target?
+
+Generate six hundred noisy observations from a curved regression function. The noise increases with distance from zero. Separate training, calibration and assessment rows before looking at model performance. Fit a regression forest on the first 250 rows and keep it fixed for the rest of the calculation.
+
+## Building the comparison
+
+The next 150 rows supply absolute prediction errors. Sort these from small to large and select a rank by multiplying the desired coverage by 151 and rounding up. The extra position accounts for the future observation joining the calibration scores. At a requested rank beyond the available scores the conservative rule requires an unbounded interval.
+
+Subtract and add the selected radius to each point prediction. The result is a band with constant width even though the fitted centre changes with the predictor. Compare its width with the fraction of the final two hundred responses falling inside. The root mean squared error reported by yardstick describes point accuracy and cannot by itself determine these interval endpoints.
+
+## Reading the results
+
+At a nominal level of 95 percent this run covers 96 percent of the held-out observations. Repeating the split would give a different observed fraction. Under exchangeability of calibration and future scores, the rank argument concerns coverage averaged over future cases and the calibration sample. It need not hold separately at each predictor value.
+
+Check the lowest nominal coverage in the table. The achieved fraction is about 0.705 for a width close to 1.04. The interval grows to more than twice that width at the highest level.
+
+## A further experiment
+
+Split the assessment rows at an absolute predictor value of one and calculate coverage in each half. Larger residuals near the edges can be hidden by high coverage near the centre. Try a scale model fitted on training data and divide calibration errors by its positive predictions. Multiply the resulting calibrated quantile back by the predicted scale for each new case. Keep all tuning away from the assessment rows.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Split conformal intervals for a regression forest">
+<h3>Split conformal intervals for a regression forest</h3>
+<img class="example-static" loading="lazy" src="../../examples/split-conformal/comparison.png" alt="Width, Coverage by Nominal. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Width, Coverage by Nominal"><thead><tr><th scope="col">Nominal</th><th scope="col">Width</th><th scope="col">Coverage</th></tr></thead><tbody>
+<tr><th scope="row">0.7</th><td>1.043747</td><td>0.705</td></tr>
+<tr><th scope="row">0.725</th><td>1.059112</td><td>0.71</td></tr>
+<tr><th scope="row">0.75</th><td>1.163384</td><td>0.785</td></tr>
+<tr><th scope="row">0.775</th><td>1.284233</td><td>0.83</td></tr>
+<tr><th scope="row">0.8</th><td>1.332981</td><td>0.83</td></tr>
+<tr><th scope="row">0.825</th><td>1.394712</td><td>0.845</td></tr>
+<tr><th scope="row">0.85</th><td>1.459229</td><td>0.855</td></tr>
+<tr><th scope="row">0.875</th><td>1.656214</td><td>0.885</td></tr>
+<tr><th scope="row">0.9</th><td>1.725496</td><td>0.9</td></tr>
+<tr><th scope="row">0.925</th><td>1.79718</td><td>0.91</td></tr>
+<tr><th scope="row">0.95</th><td>2.322122</td><td>0.96</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/split-conformal/example.R" download="split-conformal-example.R" class="no-external-icon">R script</a><a href="../../examples/split-conformal/observations.csv" download="split-conformal-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/split-conformal/comparison.csv" download="split-conformal-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/split-conformal/comparison.png" download="split-conformal-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(835)
+dat <- data.frame(x=runif(600,-2,2))
+dat$y <- sin(2*dat$x)+rnorm(600,sd=.2+.2*abs(dat$x))
+fit <- ranger::ranger(y~x,dat[1:250,],num.threads=1,seed=10)
+pred <- predict(fit,dat,num.threads=1)$predictions
+scores <- sort(abs(dat$y[251:400]-pred[251:400]))
+test <- 401:600
+print(yardstick::rmse_vec(dat$y[test],pred[test]))
+interval <- function(a) {
+  k <- ceiling(151*(1-a))
+  r <- scores[k]
+  data.frame(Nominal=1-a,Width=2*r,Coverage=mean(abs(dat$y[test]-pred[test])<=r))
+}
+tab <- do.call(rbind,lapply(seq(.3,.05,-.025),interval))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Random Forests](random-forest.qmd)
+- [Permutation importance for correlated features](permutation-importance-correlated.qmd)
+- [ranger package documentation](https://cran.r-project.org/package=ranger)
+- [yardstick package documentation](https://cran.r-project.org/package=yardstick)

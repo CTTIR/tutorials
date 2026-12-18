@@ -1,0 +1,121 @@
+---
+title: "Attach explicit summary settings to signal columns · gatekeepR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How do settings attached to signal names affect summary counts?"
+categories:
+  - Spatial Image Analysis
+  - gatekeepR
+  - dplyr
+---
+
+## How do settings attached to signal names affect summary counts?
+
+Start with three columns represented in long form. Give each signal the same sequence of fifteen values and specify different minimum settings. A separate policy table associates each name with its settings. Join the policy to the observations before computing any indicators so the code can be checked independently of column order.
+
+## Set up the calculation
+
+The calculation uses gatekeepR with dplyr. Start with the supplied R script in an empty working directory. Find the call to gk_signal_policy and inspect the object passed to it before running the remaining lines. The input file contains 45 records. The results table has 3 rows, identified by the marker column.
+
+A small declarative record can be checked independently of the larger system that consumes it. Verify the fields, the set of allowable values and the expected number of rows before drawing conclusions from a downstream count. Retain the mapping between the original field names and the extracted summary so a change in the record format can be detected.
+
+## Read the comparison
+
+Every signal has a mean of 1.75. The numbers at or above the three limits are fifteen, eleven and seven. The differences arise entirely from the chosen settings. A figure showing only the counts could suggest a difference in the measured distributions even though the input values are identical.
+
+Limit ranges from 0 to 2. Below ranges from 0 to 8. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the row count before and after the join and confirm that every observation received a limit. The calculation deliberately uses an inclusive comparison. For each signal the counts at or above the limit and below the limit must add to fifteen. Inspect the equality cases explicitly.
+
+## Try a change
+
+Reorder the policy rows and confirm that the summaries remain unchanged. Then introduce a second setting with the same signal name. The many-to-one join should fail instead of multiplying the measurement rows. Decide how to identify settings by version if several policies must coexist.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/gatekeepr-gk-signal-policy/comparison.png" alt="Limit, Average, AtLeast, Below by marker. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Limit, Average, AtLeast, Below by marker"><thead><tr><th scope="col">marker</th><th scope="col">Limit</th><th scope="col">Average</th><th scope="col">AtLeast</th><th scope="col">Below</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>0</td><td>1.75</td><td>15</td><td>0</td></tr>
+<tr><th scope="row">B</th><td>1</td><td>1.75</td><td>11</td><td>4</td></tr>
+<tr><th scope="row">C</th><td>2</td><td>1.75</td><td>7</td><td>8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gatekeepr-gk-signal-policy/example.R" download="gatekeepr-gk-signal-policy-example.R" class="no-external-icon">R script</a><a href="../../examples/gatekeepr-gk-signal-policy/observations.csv" download="gatekeepr-gk-signal-policy-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/gatekeepr-gk-signal-policy/comparison.csv" download="gatekeepr-gk-signal-policy-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gatekeepr-gk-signal-policy/comparison.png" download="gatekeepr-gk-signal-policy-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4210)
+policy <- gatekeepR::gk_signal_policy(marker = c("A", "B", "C"), statistic = "mean",
+                                      min_value = c(0, 1, 2))
+dat <- expand.grid(index = 1:15, marker = c("A", "B", "C"), stringsAsFactors = FALSE)
+dat$value <- rep(seq(0, 3.5, by = .25), 3)
+j <- dplyr::left_join(dat, as.data.frame(policy), by = "marker", relationship = "many-to-one")
+stopifnot(nrow(j) == nrow(dat), !anyNA(j$min_value))
+tab <- dplyr::summarise(dplyr::group_by(j, marker), Limit = min_value[1],
+                          Average = mean(value), AtLeast = sum(value >= min_value),
+                          Below = sum(value < min_value))
+stopifnot(all(tab$AtLeast + tab$Below == 15))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Reconcile collections in a review snapshot](../research-tools/revstudr-rs-projection.qmd)
+- [Audit a Boolean rule with a complete truth table](gatekeepr-gk-rule.qmd)
+- [Build a compatibility matrix for threshold methods](gatekeepr-gk-threshold-methods.qmd)
+- [gatekeepR example and implementation](https://github.com/CTTIR/gatekeepR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

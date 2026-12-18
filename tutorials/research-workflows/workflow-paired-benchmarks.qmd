@@ -1,0 +1,295 @@
+---
+title: "Benchmarking competing methods"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Build a scenario table with effect, noise, sample size and repetition number."
+categories:
+  - Research Workflows
+  - workflow
+  - songR
+  - sorenR
+  - infercalcR
+---
+
+## The question
+
+Build a scenario table with effect, noise, sample size and repetition number. Give every competing method the same generated input in each repetition.
+
+## A worked route
+
+A factorial design crosses three signals, two noise levels and two sample sizes. Each setting has one hundred independent repetitions. Within a repetition, the mean and median are computed on the same simulated sample. Their error difference is paired. The scenario number follows the row order of the design table printed by the script. Keep the table alongside the numerical output.
+
+For a true zero effect, the rejection fraction estimates the false positive rate of the two-sided t test. For a nonzero effect it estimates power. One hundred repetitions at probability one half give a Monte Carlo standard error of 0.05. Repeating the simulation is therefore important when small differences appear. The pooled error comparison weights each simulated setting equally.
+
+## Checkpoints for the full workflow
+
+Run the setup once, then work through the numbered checks in order. Some steps use objects created in an earlier check. The [complete R script](#example-comparison) includes the setup, all steps and the final comparison. Links in the headings open separate lessons with their own examples.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Setup for the numbered steps"}
+
+```r
+# Paired Monte Carlo comparison
+set.seed(2026)
+design <- expand.grid(effect = c(0, .3, .7), noise = c(1, 2), n = c(12, 40))
+one <- function(i) {
+  s <- design[i, ]
+  purrr::map_dfr(1:100, function(j) {
+    x <- rnorm(s$n, s$effect, s$noise)
+    data.frame(Scenario = i, Replicate = j, effect = s$effect, noise = s$noise,
+      n = s$n, average = mean(x), centre = median(x), p = t.test(x)$p.value)
+  })
+}
+dat <- purrr::map_dfr(1:nrow(design), one)
+tab <- dat |> dplyr::group_by(Scenario) |>
+  dplyr::summarise(Bias = mean(average - effect),
+    MeanError = mean(abs(average - effect)), MedianError = mean(abs(centre - effect)),
+    Rejection = mean(p < .05))
+print(design)
+print(sqrt(tab$Rejection * (1 - tab$Rejection)/100))
+print(t.test(abs(dat$average - dat$effect), abs(dat$centre - dat$effect), paired = TRUE))
+stopifnot(all(table(dat$Scenario) == 100))
+set.seed(2026)
+```
+
+:::
+
+### 1 · [2^k Factorial Designs](../experimental-design/factorial-2k.qmd)
+
+Cross signal and noise levels and retain a zero-effect condition. Identify combinations outside the design.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 1 · Verify one hundred runs for every crossed combination"}
+
+```r
+cells <- xtabs(~ effect + noise + n, dat)
+stopifnot(all(cells == 100), any(dat$effect == 0))
+print(cells)
+```
+
+:::
+
+### 2 · [Bias and Variance of Estimators](../statistical-foundations/bias-and-variance.qmd)
+
+Separate bias, sampling variation and failed fits. Compare paired replicate differences before taking means.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 2 · Report unsuccessful computations beside each error summary"}
+
+```r
+diagnostic <- dat |> dplyr::group_by(Scenario) |>
+  dplyr::summarise(failed = sum(!is.finite(average)), spread = sd(average),
+    paired = mean(abs(average-effect)-abs(centre-effect)))
+print(diagnostic)
+```
+
+:::
+
+### 3 · [Calibration intercepts and slopes on a fresh sample](../machine-learning/calibration-intercept-slope.qmd)
+
+Check agreement between reported probabilities and observed frequencies. Inspect the most extreme predictions separately.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 3 · Check known-variance interval coverage against the generating mean"}
+
+```r
+covered <- abs(dat$average - dat$effect) <= qnorm(.975)*dat$noise/sqrt(dat$n)
+print(tapply(covered, dat$Scenario, mean))
+print(sqrt(.95*.05/100))
+```
+
+:::
+
+### 4 · [Benjamini-Hochberg FDR](../inference/benjamini-hochberg-fdr.qmd)
+
+Track false discoveries and power against known truth. Report the repetition count and Monte Carlo uncertainty.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 4 · Treat one replicate across all scenarios as a prespecified family"}
+
+```r
+family <- dat |> dplyr::group_by(Replicate) |>
+  dplyr::summarise(discoveries = sum(p.adjust(p,"BH")<.05),
+    false = sum(p.adjust(p,"BH")<.05 & effect==0),
+    power = mean(p.adjust(p,"BH")[effect!=0]<.05))
+print(c(FDR = mean(family$false/pmax(1,family$discoveries)), power = mean(family$power)))
+```
+
+:::
+
+### 5 · [Comparing ROC curves on the same observations](../machine-learning/paired-roc-comparison.qmd)
+
+Match estimates by replicate before comparing rankings. Check the order of the difference and the resampling unit.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 5 · Score the same scenario rows with both location estimates"}
+
+```r
+stopifnot(!anyDuplicated(dat[c("Scenario","Replicate")]))
+truth <- factor(dat$effect > 0, levels = c(TRUE,FALSE))
+paired_auc <- function(x) yardstick::roc_auc_vec(truth,pnorm(x))
+print(c(mean = paired_auc(dat$average), median = paired_auc(dat$centre)))
+```
+
+:::
+
+### 6 · [Interval-Censored Data](../survival-analysis/interval-censored-data.qmd)
+
+Document time limits separately from completed runs. Distinguish an interval of possible times from a lower bound before reporting timing summaries.
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Step 6 · Keep timeout lower bounds distinct from complete and rounded times"}
+
+```r
+timing <- data.frame(lower = c(.2,.3,.5,1), upper = c(.2,.4,.5,Inf))
+status <- with(timing,ifelse(!is.finite(upper),"lower bound",
+  ifelse(lower==upper,"complete","interval")))
+print(data.frame(timing,status))
+print(survival::Surv(timing$lower,timing$upper,type="interval2"))
+```
+
+:::
+
+## Inspect the calculation
+
+Bias ranges from -0.049769 for 3 to 0.060574 for 6. MeanError ranges from 0.11728 for 8 to 0.50064 for 5. MedianError ranges from 0.15168 for 7 to 0.56109 for 5. Rejection ranges from 0.02 for 7 to 0.99 for 9.
+
+Run the complete script in a fresh R session to create the table and the static image. The visible controls select a row and show changes relative to the first row. The optional plotly layer uses the same table as the ggplot2 panels. Check the original units before comparing the size of changes across panels.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Run the worked example for path 7">
+<h3>Run the worked example for path 7</h3>
+<img class="example-static" loading="lazy" src="../../examples/workflow-paired-benchmarks/comparison.png" alt="Bias, MeanError, MedianError, Rejection by Scenario. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Bias, MeanError, MedianError, Rejection by Scenario"><thead><tr><th scope="col">Scenario</th><th scope="col">Bias</th><th scope="col">MeanError</th><th scope="col">MedianError</th><th scope="col">Rejection</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.02079554</td><td>0.2289115</td><td>0.2819094</td><td>0.07</td></tr>
+<tr><th scope="row">2</th><td>-0.0284365</td><td>0.2324388</td><td>0.2886721</td><td>0.14</td></tr>
+<tr><th scope="row">3</th><td>-0.04976941</td><td>0.2168777</td><td>0.2705645</td><td>0.48</td></tr>
+<tr><th scope="row">4</th><td>0.05695774</td><td>0.470861</td><td>0.5420709</td><td>0.04</td></tr>
+<tr><th scope="row">5</th><td>0.02764498</td><td>0.5006359</td><td>0.5610905</td><td>0.1</td></tr>
+<tr><th scope="row">6</th><td>0.06057357</td><td>0.4808215</td><td>0.4965211</td><td>0.24</td></tr>
+<tr><th scope="row">7</th><td>0.01009153</td><td>0.1259479</td><td>0.1516798</td><td>0.02</td></tr>
+<tr><th scope="row">8</th><td>0.005081713</td><td>0.1172835</td><td>0.1528555</td><td>0.45</td></tr>
+<tr><th scope="row">9</th><td>0.03594992</td><td>0.1208675</td><td>0.1600406</td><td>0.99</td></tr>
+<tr><th scope="row">10</th><td>0.0131428</td><td>0.2852474</td><td>0.3495112</td><td>0.08</td></tr>
+<tr><th scope="row">11</th><td>0.01579441</td><td>0.2510688</td><td>0.3440194</td><td>0.17</td></tr>
+<tr><th scope="row">12</th><td>0.007501186</td><td>0.2392686</td><td>0.3149952</td><td>0.61</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/workflow-paired-benchmarks/example.R" download="workflow-paired-benchmarks-example.R" class="no-external-icon">R script</a><a href="../../examples/workflow-paired-benchmarks/observations.csv" download="workflow-paired-benchmarks-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/workflow-paired-benchmarks/comparison.csv" download="workflow-paired-benchmarks-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/workflow-paired-benchmarks/comparison.png" download="workflow-paired-benchmarks-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+# Paired Monte Carlo comparison
+set.seed(2026)
+design <- expand.grid(effect = c(0, .3, .7), noise = c(1, 2), n = c(12, 40))
+one <- function(i) {
+  s <- design[i, ]
+  purrr::map_dfr(1:100, function(j) {
+    x <- rnorm(s$n, s$effect, s$noise)
+    data.frame(Scenario = i, Replicate = j, effect = s$effect, noise = s$noise,
+      n = s$n, average = mean(x), centre = median(x), p = t.test(x)$p.value)
+  })
+}
+dat <- purrr::map_dfr(1:nrow(design), one)
+tab <- dat |> dplyr::group_by(Scenario) |>
+  dplyr::summarise(Bias = mean(average - effect),
+    MeanError = mean(abs(average - effect)), MedianError = mean(abs(centre - effect)),
+    Rejection = mean(p < .05))
+print(design)
+print(sqrt(tab$Rejection * (1 - tab$Rejection)/100))
+print(t.test(abs(dat$average - dat$effect), abs(dat$centre - dat$effect), paired = TRUE))
+stopifnot(all(table(dat$Scenario) == 100))
+
+# Additional exercises by stage
+local({
+  set.seed(2026)
+
+  # 1. Verify one hundred runs for every crossed combination
+  cells <- xtabs(~ effect + noise + n, dat)
+  stopifnot(all(cells == 100), any(dat$effect == 0))
+  print(cells)
+
+  # 2. Report unsuccessful computations beside each error summary
+  diagnostic <- dat |> dplyr::group_by(Scenario) |>
+    dplyr::summarise(failed = sum(!is.finite(average)), spread = sd(average),
+      paired = mean(abs(average-effect)-abs(centre-effect)))
+  print(diagnostic)
+
+  # 3. Check known-variance interval coverage against the generating mean
+  covered <- abs(dat$average - dat$effect) <= qnorm(.975)*dat$noise/sqrt(dat$n)
+  print(tapply(covered, dat$Scenario, mean))
+  print(sqrt(.95*.05/100))
+
+  # 4. Treat one replicate across all scenarios as a prespecified family
+  family <- dat |> dplyr::group_by(Replicate) |>
+    dplyr::summarise(discoveries = sum(p.adjust(p,"BH")<.05),
+      false = sum(p.adjust(p,"BH")<.05 & effect==0),
+      power = mean(p.adjust(p,"BH")[effect!=0]<.05))
+  print(c(FDR = mean(family$false/pmax(1,family$discoveries)), power = mean(family$power)))
+
+  # 5. Score the same scenario rows with both location estimates
+  stopifnot(!anyDuplicated(dat[c("Scenario","Replicate")]))
+  truth <- factor(dat$effect > 0, levels = c(TRUE,FALSE))
+  paired_auc <- function(x) yardstick::roc_auc_vec(truth,pnorm(x))
+  print(c(mean = paired_auc(dat$average), median = paired_auc(dat$centre)))
+
+  # 6. Keep timeout lower bounds distinct from complete and rounded times
+  timing <- data.frame(lower = c(.2,.3,.5,1), upper = c(.2,.4,.5,Inf))
+  status <- with(timing,ifelse(!is.finite(upper),"lower bound",
+    ifelse(lower==upper,"complete","interval")))
+  print(data.frame(timing,status))
+  print(survival::Surv(timing$lower,timing$upper,type="interval2"))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Comparing ROC curves on the same observations](../machine-learning/paired-roc-comparison.qmd)
+- [Controlling a family of eight comparisons](../inference/infercalcr-adjust-inference.qmd)
+- [Bias and Variance of Estimators](../statistical-foundations/bias-and-variance.qmd)
+- [Workflow directory](../../workflows.qmd#path-7)

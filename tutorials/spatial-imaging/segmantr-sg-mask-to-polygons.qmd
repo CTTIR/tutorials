@@ -1,0 +1,130 @@
+---
+title: "A polygon area check for pixel labels · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why can a polygon cover less area than its source mask?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - sf
+---
+
+## Why can a polygon cover less area than its source mask?
+
+Draw a filled square of three by three labelled pixels. The centres of the outer pixels are two units apart along either side. A polygon passing through those centres has area four, even though the nine pixel footprints occupy nine square units. These constructions describe different boundaries.
+
+## Set up the calculation
+
+The calculation uses segmantR with sf. Start with the supplied R script in an empty working directory. Find the call to sg_mask_to_polygons and inspect the object passed to it before running the remaining lines. The example uses plain Cartesian coordinates. Keep the coordinate columns in their original order when importing the CSV. The input file contains 484 records. The results table has 13 rows, identified by the Side column.
+
+A simple way to inspect the geometry is to draw the integer grid twice. In the first drawing mark a point at each selected pixel centre. In the second outline the complete unit square around each selected point. Keep both drawings at the same scale. The perimeter, enclosed area and number of selected points are related quantities with different units. Recording the convention at the outset prevents a later comparison from quietly switching between them.
+
+## Read the comparison
+
+The measured ratio approaches one as the square grows. For a side length of fifteen, 196 square units are enclosed by the centre outline and 225 by the footprint. A discrepancy that is modest in a large object can be the dominant effect in a tiny one. Disabling simplification isolates the coordinate convention.
+
+Pixels ranges from 9 to 225. Ratio ranges from 0.44444 to 0.87111. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent geometry measurement sums areas in the polygon collection. If the optional geometry support is unavailable the converter may return coordinate records instead. The example requires the geometry representation so that area has a defined meaning. Verify the class of the result before attempting to compare a different software installation.
+
+## Try a change
+
+Construct a reference square with half a pixel of padding around the outer centres. Compare area and perimeter with the converted polygon. For a nonconvex object, inspect the corners and any holes as well. A single scale adjustment cannot repair a change in topology.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-mask-to-polygons/comparison.png" alt="Pixels, Polygon, Ratio by Side. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pixels, Polygon, Ratio by Side"><thead><tr><th scope="col">Side</th><th scope="col">Pixels</th><th scope="col">Polygon</th><th scope="col">Ratio</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>9</td><td>4</td><td>0.4444444</td></tr>
+<tr><th scope="row">4</th><td>16</td><td>9</td><td>0.5625</td></tr>
+<tr><th scope="row">5</th><td>25</td><td>16</td><td>0.64</td></tr>
+<tr><th scope="row">6</th><td>36</td><td>25</td><td>0.6944444</td></tr>
+<tr><th scope="row">7</th><td>49</td><td>36</td><td>0.7346939</td></tr>
+<tr><th scope="row">8</th><td>64</td><td>49</td><td>0.765625</td></tr>
+<tr><th scope="row">9</th><td>81</td><td>64</td><td>0.7901235</td></tr>
+<tr><th scope="row">10</th><td>100</td><td>81</td><td>0.81</td></tr>
+<tr><th scope="row">11</th><td>121</td><td>100</td><td>0.8264463</td></tr>
+<tr><th scope="row">12</th><td>144</td><td>121</td><td>0.8402778</td></tr>
+<tr><th scope="row">13</th><td>169</td><td>144</td><td>0.852071</td></tr>
+<tr><th scope="row">14</th><td>196</td><td>169</td><td>0.8622449</td></tr>
+<tr><th scope="row">15</th><td>225</td><td>196</td><td>0.8711111</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-mask-to-polygons/example.R" download="segmantr-sg-mask-to-polygons-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-mask-to-polygons/observations.csv" download="segmantr-sg-mask-to-polygons-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-mask-to-polygons/comparison.csv" download="segmantr-sg-mask-to-polygons-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-mask-to-polygons/comparison.png" download="segmantr-sg-mask-to-polygons-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4678)
+dat <- expand.grid(x=1:22,y=1:22)
+tab <- purrr::map_dfr(3:15,function(n) {
+  selected <- with(dat,x>2 & x<=2+n & y>2 & y<=2+n)
+  labels <- matrix(as.integer(selected),22)
+  mask <- segmantR::new_sg_mask(labels)
+  p <- segmantR::sg_mask_to_polygons(mask,simplify=FALSE)
+  measured <- sum(as.numeric(sf::st_area(p)))
+  data.frame(Side=n,Pixels=sum(selected),Polygon=measured,Ratio=measured/sum(selected))
+})
+stopifnot(all(tab$Polygon>0))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A boundary band is a set of pixels](../spectral-imaging/hyperannotatr-at-mask-boundary.qmd)
+- [Subpixel motion and rasterisation of rectangles](segmantr-sg-roi-mask.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [sf documentation and references](https://cran.r-project.org/package=sf)

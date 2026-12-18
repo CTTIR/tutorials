@@ -1,6 +1,7 @@
 ---
 title: Two-Sample t-Test
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Comparing means between two independent groups with Student's and Welch's t-tests, including assumption checks and effect sizes"
 categories:
   - Inferential Statistics
@@ -92,6 +93,102 @@ Cohen's $d$ is approximately $-0.59$ with 95% CI $(-1.09, -0.09)$ -- a moderate 
 ## Interpretation
 
 The conventional report is: "group B had a mean score of 110.6 (SD 18.2), which was significantly higher than group A's mean of 100.5 (SD 14.5); Welch's $t(61.8) = -2.34$, $p = 0.022$, mean difference $= 10.2$ (95% CI 1.5 to 18.9), Cohen's $d = -0.59$." The effect-size reporting is essential: a p-value alone does not tell the reader how large the difference is.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/two-sample-t-test/comparison.png" alt="X, Y by Quantile. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y by Quantile"><thead><tr><th scope="col">Quantile</th><th scope="col">X</th><th scope="col">Y</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>4.7</td><td>3.8</td></tr>
+<tr><th scope="row">0.1</th><td>4.84</td><td>3.88</td></tr>
+<tr><th scope="row">0.2</th><td>5.02</td><td>4.08</td></tr>
+<tr><th scope="row">0.3</th><td>5.26</td><td>4.44</td></tr>
+<tr><th scope="row">0.4</th><td>5.68</td><td>4.86</td></tr>
+<tr><th scope="row">0.5</th><td>5.95</td><td>5.1</td></tr>
+<tr><th scope="row">0.6</th><td>6.18</td><td>5.26</td></tr>
+<tr><th scope="row">0.7</th><td>6.46</td><td>5.66</td></tr>
+<tr><th scope="row">0.8</th><td>6.86</td><td>5.94</td></tr>
+<tr><th scope="row">0.9</th><td>7.16</td><td>6.14</td></tr>
+<tr><th scope="row">1</th><td>7.3</td><td>6.7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/two-sample-t-test/example.R" download="two-sample-t-test-example.R" class="no-external-icon">R script</a><a href="../../examples/two-sample-t-test/observations.csv" download="two-sample-t-test-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/two-sample-t-test/comparison.csv" download="two-sample-t-test-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/two-sample-t-test/comparison.png" download="two-sample-t-test-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "t_means_two_independent_student"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+inputs <- list(x = c(5.2, 6.1, 4.9, 7.3, 5.8, 6.5, 7.1, 4.7), y = c(3.8, 5.9, 4.2,
+5.1, 6.7, 4.8, 3.9, 5.3, 6))
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- stack(inputs[c("x", "y")])
+probs <- seq(0, 1, .1)
+tab <- data.frame(Quantile = probs, X = quantile(inputs$x, probs),
+                  Y = quantile(inputs$y, probs))
+
+# Compare the same test and check its probability.
+second <- broom::tidy(t.test(inputs$x, inputs$y, var.equal = TRUE))
+print(second)
+stopifnot(abs(second$p.value - result$p.value[1]) < 1e-6)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

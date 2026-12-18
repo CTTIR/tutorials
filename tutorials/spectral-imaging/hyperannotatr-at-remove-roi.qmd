@@ -1,0 +1,128 @@
+---
+title: "Check region membership after excluding one annotation · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much area is lost when a single named region is excluded?"
+categories:
+  - Spectral Imaging
+  - hyperannotatR
+  - purrr
+---
+
+## How much area is lost when a single named region is excluded?
+
+Six nonoverlapping rectangles have a common height and increasing widths. Give each a distinct identifier even though all have the same category label. Remove one identifier from a copy of the project and calculate the nominal area of the remaining shapes from the input dimensions. Repeat from the original project for every identifier.
+
+## Set up the calculation
+
+The calculation uses hyperannotatR with purrr. Start with the supplied R script in an empty working directory. Find the call to at_remove_roi and inspect the object passed to it before running the remaining lines. The input file contains 6 records. The results table has 6 rows, identified by the Omitted column.
+
+The annotation package supplies teaching images that can be opened locally. The script constructs the review order or the individual shapes and records the relevant input values in a small table. Each comparison starts with a known object, so it is possible to predict the result before inspecting the package output. Recreate that starting object before repeating a proposed change.
+
+## Read the comparison
+
+Every trial retains five regions. Excluding the narrowest removes twelve square units while excluding the widest removes forty two. The count alone cannot show this difference. The area calculation uses the known rectangular geometry and assumes no overlap. It would double count shared space if the shapes were moved together.
+
+Count remains at 5. LostArea ranges from 12 to 42. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the retained identifiers with the original set minus the chosen key. Check that retained and lost area add to the initial area on every row. The first check detects an edit applied to the wrong object even if the unwanted and intended objects happened to have identical sizes.
+
+## Try a change
+
+Make two rectangles overlap and compare the sum of individual areas with the area of their union on the grid. Then move a rectangle to the boundary of the image. Report separately the part inside the image and the full area requested by its coordinates.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-remove-roi/comparison.png" alt="Count, KeptArea, LostArea by Omitted. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, KeptArea, LostArea by Omitted"><thead><tr><th scope="col">Omitted</th><th scope="col">Count</th><th scope="col">KeptArea</th><th scope="col">LostArea</th></tr></thead><tbody>
+<tr><th scope="row">R1</th><td>5</td><td>150</td><td>12</td></tr>
+<tr><th scope="row">R2</th><td>5</td><td>144</td><td>18</td></tr>
+<tr><th scope="row">R3</th><td>5</td><td>138</td><td>24</td></tr>
+<tr><th scope="row">R4</th><td>5</td><td>132</td><td>30</td></tr>
+<tr><th scope="row">R5</th><td>5</td><td>126</td><td>36</td></tr>
+<tr><th scope="row">R6</th><td>5</td><td>120</td><td>42</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-remove-roi/example.R" download="hyperannotatr-at-remove-roi-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-remove-roi/observations.csv" download="hyperannotatr-at-remove-roi-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hyperannotatr-at-remove-roi/comparison.csv" download="hyperannotatr-at-remove-roi-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-remove-roi/comparison.png" download="hyperannotatr-at-remove-roi-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4247)
+dat <- data.frame(Key = paste0("R", 1:6), Width = 2:7, Height = 6)
+x <- hyperannotatR::at_layer("boxes")
+for (i in 1:6) x <- hyperannotatR::at_layer_add(x, hyperannotatR::at_roi_rect(
+  10 * i, 10, 10 * i + dat$Width[i], 16, label = "box", id = dat$Key[i]))
+p <- hyperannotatR::at_project(hyperannotatR::at_example_image("cube"), x)
+tab <- purrr::map_dfr(dat$Key, function(id) {
+  copy <- hyperannotatR::at_remove_roi(p, id)
+  retained <- hyperannotatR::at_rois(copy)$roi_id
+  stopifnot(setequal(retained, setdiff(dat$Key, id)))
+  area <- with(dat, Width * Height)
+  data.frame(Omitted = id, Count = length(retained), KeptArea = sum(area[dat$Key %in% retained]),
+             LostArea = sum(area[dat$Key == id]))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the current image when moving through a review queue](hyperannotatr-at-current.qmd)
+- [Distinguish a wavelength axis from a list of channels](hyperannotatr-at-is-spectral.qmd)
+- [Reconcile a layer inventory with its individual regions](hyperannotatr-at-layers.qmd)
+- [Measure what a layer removal would leave behind](hyperannotatr-at-remove-layer.qmd)
+- [hyperannotatR example and implementation](https://github.com/CTTIR/hyperannotatR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

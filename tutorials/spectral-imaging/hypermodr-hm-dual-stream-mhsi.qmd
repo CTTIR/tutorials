@@ -1,0 +1,134 @@
+---
+title: "A two-stream model specification and an ablation exercise (simulation) · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can we test whether a second feature stream adds predictive information?"
+categories:
+  - "Spectral Imaging"
+  - hypermodR
+  - purrr
+---
+
+## How can we test whether a second feature stream adds predictive information?
+
+Start by declaring the image classification task and the dual-stream specification. The numerical experiment then uses a transparent surrogate. Two independent synthetic features jointly determine event probabilities. Three logistic regressions see the first feature, the second feature or both on exactly the same six splits.
+
+## Inspect the comparison
+
+Use `hypermodR::hm_dual_stream_mhsi()` to follow the example. Look for Fold 1 and 6 in the table. These give the low and high values of First, respectively 0.1874961 and 0.2472178. Second ranges from 0.1661427 to 0.2367767. The first rows attaining those limits have Fold values 4 and 2, respectively. Select Fold 3 to see how the values line up in a single case. Its readings are First 0.2155572, Second 0.1951882, Both 0.1695114.
+
+Follow First and Second together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Fold before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+For each fold, compute the mean squared error of the predicted probabilities, also called the Brier score. Compare models within fold because they faced identical outcomes. Replace the second feature by independent noise after generating the outcome and repeat. The ablation illustrates a comparison design. No image network is trained here and the measured scores apply only to the logistic models.
+
+## Separate development and assessment
+
+In a larger experiment, assign complete subjects to partitions before deriving features or tuning a model. Repeated acquisitions from the same source can make a random row split appear easier than a split by subject. Save the original partition identifiers and compare competing procedures on the same held-out observations. When a procedure uses feedback to change its next training sample, reserve a separate evaluation set throughout that process.
+
+## Reproduce the result in R
+
+The accompanying extract contains 180 rows with the following fields in file order — `a`, `b`, `y`, `fold`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hm_dual_stream_mhsi() with hypermodR">
+<h3>Explore hm_dual_stream_mhsi() with hypermodR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-dual-stream-mhsi/comparison.png" alt="First, Second, Both by Fold. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Both by Fold"><thead><tr><th scope="col">Fold</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Both</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.1874961</td><td>0.2181791</td><td>0.1442113</td></tr>
+<tr><th scope="row">2</th><td>0.227001</td><td>0.2367767</td><td>0.1921378</td></tr>
+<tr><th scope="row">3</th><td>0.2155572</td><td>0.1951882</td><td>0.1695114</td></tr>
+<tr><th scope="row">4</th><td>0.2409553</td><td>0.1661427</td><td>0.1657393</td></tr>
+<tr><th scope="row">5</th><td>0.2469881</td><td>0.2228955</td><td>0.2330902</td></tr>
+<tr><th scope="row">6</th><td>0.2472178</td><td>0.1959293</td><td>0.1389583</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-dual-stream-mhsi/example.R" download="hypermodr-hm-dual-stream-mhsi-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-dual-stream-mhsi/observations.csv" download="hypermodr-hm-dual-stream-mhsi-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hypermodr-hm-dual-stream-mhsi/comparison.csv" download="hypermodr-hm-dual-stream-mhsi-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-dual-stream-mhsi/comparison.png" download="hypermodr-hm-dual-stream-mhsi-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hypermodR)
+set.seed(2026)
+task <- hm_task("y", "classification", "image", "subject_id")
+spec <- hm_dual_stream_mhsi(task)
+spec$model_id
+
+# A small surrogate problem for comparing two sets of predictors.
+# The declared architecture is not trained in this example.
+dat <- data.frame(a = rnorm(180), b = rnorm(180))
+dat$y <- rbinom(180, 1, plogis(dat$a + dat$b))
+dat$fold <- rep(1:6, 30)
+tab <- purrr::map_dfr(1:6, function(k) {
+  train <- subset(dat, fold != k)
+  test <- subset(dat, fold == k)
+  brier <- function(f) {
+    fit <- glm(f, data = train, family = binomial())
+    mean((predict(fit,test,type = "response") - test$y)^2)
+  }
+  data.frame(Fold = k, First = brier(y ~ a), Second = brier(y ~ b),
+             Both = brier(y ~ a + b))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count the folds in which combining both predictors improves on each single-predictor score. A smaller score is preferable.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Both < pmin(x$First,x$Second))
+```
+
+The result from the supplied file is **5**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Checking a physical inverse against a fitted calibration](../spectral-imaging/hypermodr-hm-physics-kernel.qmd)
+- [Building a label queue without using the held-out case](../spectral-imaging/hypermodr-hm-active-learning.qmd)
+- [hypermodR in the package guide](../../methods.qmd#hypermodr) · [source for the example version](https://github.com/CTTIR/hypermodR/tree/91d399fcb703705f1f2fef68dd4a3c263c4b81cf) · [R package versions](../../examples/packages.csv)

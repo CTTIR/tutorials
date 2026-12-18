@@ -1,0 +1,121 @@
+---
+title: "Selecting features through a measurement dictionary · cellspecR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many columns actually represent the mean intensity of a requested marker?"
+categories:
+  - "Spatial Image Analysis"
+  - cellspecR
+  - purrr
+---
+
+## How many columns actually represent the mean intensity of a requested marker?
+
+A dictionary describes a measurement along several axes. A marker alone can return several summaries, sometimes in different compartments. Compare the unrestricted selection with a second query that also fixes the kind of signal and the summary statistic. Count the remaining entries explicitly.
+
+## Inspect the comparison
+
+Use `cellspecR::cs_features()` to follow the example. Other stays at 2 to the displayed precision across all 4 rows.
+
+Open **Explore relationships** and select Total vertically. Switch the horizontal choice between row number and Other. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Inspect the identifiers for a marker returning several matches. An automated choice of the first column can change after reordering the file. Require exactly one result for a single-feature calculation, or preserve compartment as a separate grouping key. An empty selection means the requested measurement was unavailable. Replacing it by a column of zeroes would introduce an observation that was never made.
+
+## A key is part of the measurement
+
+Build a compact manifest containing the feature identifier, the measurement name and its unit. Sort it by identifier before comparing two exports. Also retain the original column order if downstream code uses positions. A join that duplicates one key can increase the apparent number of observations even when every individual value is correct. Test key uniqueness on both sides and count unmatched identifiers before interpreting a numeric comparison.
+
+## Reproduce the result in R
+
+The extract has 19 rows and 8 columns. Use the complete matrix in the R script when comparing positions. Reading only the first columns would silently change the available data. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cs_features() with cellspecR">
+<h3>Explore cs_features() with cellspecR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellspecr-cs-features/comparison.png" alt="Total, MeanSignal, Other by Marker. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Total, MeanSignal, Other by Marker"><thead><tr><th scope="col">Marker</th><th scope="col">Total</th><th scope="col">MeanSignal</th><th scope="col">Other</th></tr></thead><tbody>
+<tr><th scope="row">DAPI</th><td>4</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">CD3e</th><td>4</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">Pan-Cytokeratin</th><td>4</td><td>2</td><td>2</td></tr>
+<tr><th scope="row">FOXP3</th><td>4</td><td>2</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellspecr-cs-features/example.R" download="cellspecr-cs-features-example.R" class="no-external-icon">R script</a><a href="../../examples/cellspecr-cs-features/observations.csv" download="cellspecr-cs-features-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellspecr-cs-features/comparison.csv" download="cellspecr-cs-features-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellspecr-cs-features/comparison.png" download="cellspecr-cs-features-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellspecR)
+set.seed(2026)
+x <- cs_example()
+dat <- cs_dictionary(x)
+tab <- purrr::map_dfr(cs_markers(x), function(label) {
+  all <- cs_features(x, marker = label)
+  selected <- cs_features(x, kind = "intensity", marker = label, statistic = "mean")
+  data.frame(Marker = label, Total = length(all), MeanSignal = length(selected),
+             Other = length(setdiff(all, selected)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count markers returning more than one mean intensity feature. Each such marker requires another selection key for a unique result.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$MeanSignal > 1)
+```
+
+The result from the supplied file is **4**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Testing a round trip through a spatial container](../spatial-imaging/cellspecr-cs-from-spe.qmd)
+- [Moving a signal matrix into SpatialExperiment](../spatial-imaging/cellspecr-cs-as-spe.qmd)
+- [cellspecR in the package guide](../../methods.qmd#cellspecr) · [source for the example version](https://github.com/CTTIR/cellspecR/tree/2991f607fbbec508792bd0e3681647b703c1ce13) · [R package versions](../../examples/packages.csv)

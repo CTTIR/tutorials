@@ -1,0 +1,124 @@
+---
+title: "Compare contributor links and unique works at each site · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How many different works do repeated affiliation links represent?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## How many different works do repeated affiliation links represent?
+
+An institution can appear several times on one article because several contributors list it. Count the author-to-work memberships for each matched site and compare them with the number of distinct work identifiers. The demonstration uses a two-entry dictionary and retains unmatched records in the downloadable input.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_affiliation_summary and inspect the object passed to it before running the remaining lines. The package generates the artificial experiment in memory. The input file keeps the values used for the numerical comparison. The input file contains 159 records. The results table has 2 rows, identified by the Site column.
+
+These exercises deliberately use a small offline dictionary and fictional names. Keep the matched text separate from the key assigned to the entity. Count rows at the authorship level and again at the work level before computing any shares. An institution mentioned twice on one work can generate several matching records while representing only one distinct work.
+
+## Read the comparison
+
+The North label occurs on 79 memberships covering 38 works. South occurs on forty memberships covering 32 works. The distinct-work total across sites exceeds the forty works in the collection because the same article can contain collaborators from both sites. The site totals are therefore overlapping sets.
+
+Memberships ranges from 40 to 79. Unique ranges from 32 to 38. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Group matched rows by institution and count unique work identifiers directly. Join the result back by the institution name. In a collection using several evidence signals, a site can occur in several summary rows. Recompute the distinct count across signals to avoid duplicating a work.
+
+## Try a change
+
+For every work, count how many distinct matched sites occur. Give each site the reciprocal of that count and sum the resulting fractional credits. Compare with full counting. Decide how to treat works whose affiliations all remain unmatched before defining the denominator.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-affiliation-summary/comparison.png" alt="Memberships, Works, Unique by Site. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Memberships, Works, Unique by Site"><thead><tr><th scope="col">Site</th><th scope="col">Memberships</th><th scope="col">Works</th><th scope="col">Unique</th></tr></thead><tbody>
+<tr><th scope="row">North</th><td>79</td><td>38</td><td>38</td></tr>
+<tr><th scope="row">South</th><td>40</td><td>32</td><td>32</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-affiliation-summary/example.R" download="scimapr-sm-affiliation-summary-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-affiliation-summary/observations.csv" download="scimapr-sm-affiliation-summary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-affiliation-summary/comparison.csv" download="scimapr-sm-affiliation-summary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-affiliation-summary/comparison.png" download="scimapr-sm-affiliation-summary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4627)
+s <- scimapR::sm_example_corpus(n_works = 40L, n_authors = 16L,
+                                n_clusters = 3L, seed = 27L)
+patterns <- list("North" = "North library", "South" = "South library")
+values <- c("North library", "South library", "Unlisted", "North library")
+s$authorships$raw_affiliation <- rep(values, length.out = nrow(s$authorships))
+m <- scimapR::sm_affiliation_match(s, patterns = patterns, email_domain_fallback = FALSE)
+dat <- m$authorships[c("work_id", "author_id", "raw_affiliation", "institution_match",
+                       "match_signal")]
+z <- scimapR::sm_affiliation_summary(m)
+kept <- dplyr::filter(dat, !is.na(institution_match))
+by_site <- dplyr::summarise(dplyr::group_by(kept, institution_match),
+                              Links = dplyr::n(), Distinct = dplyr::n_distinct(work_id))
+tab <- data.frame(Site = z$institution, Memberships = z$n_authorships, Works = z$n_works,
+                  Unique = by_site$Distinct[match(z$institution, by_site$institution_match)])
+stopifnot(all(tab$Works == tab$Unique))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count observed and unused evidence categories](scimapr-sm-affiliation-signals.qmd)
+- [Map text matches to a local institution vocabulary](scimapr-sm-attribute-institution.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

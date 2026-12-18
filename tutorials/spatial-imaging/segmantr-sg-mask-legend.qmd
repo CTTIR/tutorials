@@ -1,0 +1,130 @@
+---
+title: "Reconcile object labels with measured pixel counts · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can every object in a label legend be accounted for on the grid?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - ggplot2
+---
+
+## Can every object in a label legend be accounted for on the grid?
+
+Build five disjoint rectangles in a small integer matrix. Each positive integer identifies one object and zero represents the background. The legend supplies the identifiers to count. The rectangles have a common width and systematically increasing heights, which provides a geometric reference independent of the counting function.
+
+## Set up the calculation
+
+The calculation uses segmantR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to sg_mask_legend and inspect the object passed to it before running the remaining lines. The input file contains 2,400 records. The results table has 5 rows, identified by the Label column.
+
+Check the coordinate convention before comparing an annotation and its raster representation. Store which dimension is horizontal, where the origin lies and whether a rectangle includes its far boundary. The R script constructs the original objects and saves the values used in the comparison. A reduced preview is useful for navigation, but counts of the original labels belong with the full grid.
+
+## Read the comparison
+
+![](../../examples/segmantr-sg-mask-legend/detail.png){fig-alt="Five coloured regions increase in height from left to right." width="100%"}
+
+Five coloured regions increase in height from left to right. Their counts start at 32 and increase by 24 pixels each time. The final rectangle contains 128 pixels. The gaps between rectangles belong to the background and contribute nothing to the positive-label totals. The apparent colour of a rectangle carries no area information.
+
+Count ranges from 32 to 128. Expected ranges from 32 to 128. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Each column range includes both endpoints and therefore contains eight columns. The row range for label i has three times i plus one rows. Multiply these dimensions and compare with the tabulation. The combined count should also equal the number of positive entries in the input matrix.
+
+## Try a change
+
+Exchange the first and final labels without moving any pixels. The areas should follow the identifiers to their new positions in the table. Then give two separated rectangles the same integer. Counting by label now combines their areas even though they remain disconnected in the image.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-mask-legend/comparison.png" alt="Count, Expected by Label. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Expected by Label"><thead><tr><th scope="col">Label</th><th scope="col">Count</th><th scope="col">Expected</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>32</td><td>32</td></tr>
+<tr><th scope="row">2</th><td>56</td><td>56</td></tr>
+<tr><th scope="row">3</th><td>80</td><td>80</td></tr>
+<tr><th scope="row">4</th><td>104</td><td>104</td></tr>
+<tr><th scope="row">5</th><td>128</td><td>128</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-mask-legend/example.R" download="segmantr-sg-mask-legend-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-mask-legend/observations.csv" download="segmantr-sg-mask-legend-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-mask-legend/comparison.csv" download="segmantr-sg-mask-legend-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-mask-legend/comparison.png" download="segmantr-sg-mask-legend-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4676)
+m <- matrix(0L, 40, 60)
+for (i in 1:5) m[(2 * i):(5 * i), (10 * i - 5):(10 * i + 2)] <- i
+mask <- segmantR::new_sg_mask(m, image_id = "grid")
+key <- segmantR::sg_mask_legend(mask)
+dat <- data.frame(expand.grid(Y = 1:nrow(m), X = 1:ncol(m)), Label = as.vector(m))
+tab <- data.frame(Label = key$label, Count = tabulate(dat$Label, 5)[key$label],
+                  Expected = 8 * (3 * key$label + 1))
+stopifnot(all(tab$Count == tab$Expected), sum(tab$Count) == sum(m > 0))
+g <- ggplot2::ggplot(dat, ggplot2::aes(X, Y, fill = factor(Label))) +
+  ggplot2::geom_raster() + ggplot2::scale_y_reverse() + ggplot2::coord_equal() +
+  ggplot2::scale_fill_manual(values = c("#E9EEF0", "#1C4666", "#048675", "#CF572B", "#AB8326", "#6F458C")) +
+  ggplot2::labs(fill = "Label") + ggplot2::theme_minimal(base_size = 14)
+ggplot2::ggsave("detail.png", g, width = 8, height = 4.8, dpi = 140, bg = "white")
+
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Link a zoom request to a region of interest](../spectral-imaging/hyperannotatr-at-canvas-fit.qmd)
+- [Check the area fraction of a downsampled annotation](../spectral-imaging/hyperannotatr-at-mask-preview.qmd)
+- [Match region names to the pixels in an exported mask](segmantr-sg-roi-mask-legend.qmd)
+- [Find small objects that vanish in a mask preview](segmantr-sg-roi-mask-preview.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

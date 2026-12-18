@@ -1,0 +1,124 @@
+---
+title: "Putting an omnibus comparison above raw observations · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What hypothesis belongs above three groups of points?"
+categories:
+  - "Data Visualisation"
+  - infereportR
+  - ggplot2
+---
+
+## What hypothesis belongs above three groups of points?
+
+PlantGrowth provides ten weights per group. The display puts a one-way analysis of variance above the observations. Read the global null as equality of all three population means under independent errors with a common variance. The sample quartiles in the table describe spread within groups and help locate points that drive the means.
+
+![Putting an omnibus comparison above raw observations](../../examples/infereportr-stat-omnibus/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `infereportR::stat_omnibus()` to follow the example. Look for group trt1 and trt2 in the table. These give the low and high values of Lower, respectively 4.2075 and 5.2675. Select group trt2 to see how the values line up in a single case. Its readings are Lower 5.2675, Middle 5.435, Upper 5.735, Average 5.526.
+
+Choose **Explore relationships** and put Lower on the horizontal axis and Middle on the vertical axis. Follow the row slider from ctrl to trt2. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Fit the same model with aov and inspect the degrees of freedom. Three group means use two independent contrasts and leave 27 residual degrees of freedom. A small global probability leaves open which differences matter. Pick a scientifically motivated contrast and its interval separately. If residual scales vary considerably, compare a Welch analysis before annotating the figure and label the procedure actually used.
+
+## What the plot leaves visible
+
+Use the original group factor for the marks and for the independent numerical summary. If you drop a measurement while editing a layer, the plot and calculation can silently refer to different groups. Add a missing weight in a copy of the dataset and inspect the row counts passed to each calculation. A complete-case comparison should name the omitted group and give both the starting and retained counts.
+
+## Reproduce the result in R
+
+The accompanying extract contains 30 rows with the following fields in file order — `weight`, `group`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore stat_omnibus() with infereportR">
+<h3>Explore stat_omnibus() with infereportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-stat-omnibus/comparison.png" alt="Lower, Middle, Upper, Average by group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Lower, Middle, Upper, Average by group"><thead><tr><th scope="col">group</th><th scope="col">Lower</th><th scope="col">Middle</th><th scope="col">Upper</th><th scope="col">Average</th></tr></thead><tbody>
+<tr><th scope="row">ctrl</th><td>4.55</td><td>5.155</td><td>5.2925</td><td>5.032</td></tr>
+<tr><th scope="row">trt1</th><td>4.2075</td><td>4.55</td><td>4.87</td><td>4.661</td></tr>
+<tr><th scope="row">trt2</th><td>5.2675</td><td>5.435</td><td>5.735</td><td>5.526</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-stat-omnibus/example.R" download="infereportr-stat-omnibus-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-stat-omnibus/observations.csv" download="infereportr-stat-omnibus-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infereportr-stat-omnibus/comparison.csv" download="infereportr-stat-omnibus-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-stat-omnibus/comparison.png" download="infereportr-stat-omnibus-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infereportR)
+set.seed(2026)
+library(ggplot2)
+dat <- datasets::PlantGrowth
+tab <- as.data.frame(dplyr::summarise(dplyr::group_by(dat, group),
+  Lower = quantile(weight, .25), Middle = median(weight),
+  Upper = quantile(weight, .75), Average = mean(weight)))
+view <- ggplot(dat, aes(group, weight)) +
+  geom_point(shape = 1, position = position_jitter(width = .07, height = 0, seed = 12)) +
+  stat_omnibus(method = "anova_one_way") + theme_minimal()
+print(summary(aov(weight ~ group, data = dat)))
+ggplot2::ggsave("detail.png", view, width = 8, height = 5, dpi = 145, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the grand mean by averaging the three means. Equal group sizes are the reason each group has the same weight here.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+mean(x$Average)
+```
+
+The result from the supplied file is **5.073**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Quartile marks for small groups](../visualisation/infereportr-stat-quartiles.qmd)
+- [Making denominators visible in stacked proportions](../visualisation/infereportr-stat-stacklabel.qmd)
+- [infereportR in the package guide](../../methods.qmd#infereportr) · [source for the example version](https://github.com/CTTIR/infereportR/tree/1cbd0ceed08541f2e06252801841442dc4762ed7) · [R package versions](../../examples/packages.csv)

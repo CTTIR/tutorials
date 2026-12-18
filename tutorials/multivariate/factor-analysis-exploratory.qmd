@@ -1,6 +1,7 @@
 ---
 title: Exploratory Factor Analysis
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: "Identifying latent factors from correlated manifest variables, with extraction, rotation, and number-of-factors decisions"
 categories:
   - Multivariate Statistics
@@ -64,6 +65,99 @@ print(efa, cut = 0.3)
 ## Interpretation
 
 A reporting sentence: "EFA on 25 personality items (n = 2,800; KMO = 0.85, Bartlett's $\chi^2 = 18{,}245$, $p < 0.001$) supported a five-factor solution by parallel analysis; oblimin-rotated loadings aligned with the Big Five structure (extraversion, neuroticism, conscientiousness, agreeableness, openness), explaining 45 % of common variance, and factor correlations ranged from 0.15 to 0.42." Always report KMO, Bartlett, the number-of-factors method, the extraction method, and the rotation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Study the inputs and results with infercalcR">
+<h3>Study the inputs and results with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/factor-analysis-exploratory/comparison.png" alt="Mean, SD by Column. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, SD by Column"><thead><tr><th scope="col">Column</th><th scope="col">Mean</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">v1</th><td>0.1248058</td><td>0.7796309</td></tr>
+<tr><th scope="row">v2</th><td>0.1247307</td><td>0.7792859</td></tr>
+<tr><th scope="row">v3</th><td>0.1229969</td><td>0.779236</td></tr>
+<tr><th scope="row">v4</th><td>0.06788413</td><td>0.7911331</td></tr>
+<tr><th scope="row">v5</th><td>0.06448806</td><td>0.7872459</td></tr>
+<tr><th scope="row">v6</th><td>0.06128789</td><td>0.7834395</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/factor-analysis-exploratory/example.R" download="factor-analysis-exploratory-example.R" class="no-external-icon">R script</a><a href="../../examples/factor-analysis-exploratory/observations.csv" download="factor-analysis-exploratory-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/factor-analysis-exploratory/comparison.csv" download="factor-analysis-exploratory-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/factor-analysis-exploratory/comparison.png" download="factor-analysis-exploratory-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+method <- "efa_common_factor_ml"
+spec <- method_spec(method, alternative = "two.sided", conf.level = 0.95)
+# The installed package includes these synthetic data.
+file <- system.file("methods", "synthetic-baseline.rds",
+                    package = "infercalcR", mustWork = TRUE)
+inputs <- readRDS(file)[[method]]$arguments
+inputs[c("alternative", "conf.level")] <- NULL
+fit <- do.call(run_inference, c(list(spec = spec), inputs))
+result <- result_data(fit)
+stopifnot(result_metadata(fit)$method_id == method,
+          any(result$status == "ok"))
+print(result[, c("estimand", "estimate", "p.value", "status")])
+
+dat <- inputs$data
+values <- dat[setdiff(names(dat), "id")]
+tab <- data.frame(Column = names(values), Mean = sapply(values, mean),
+                  SD = sapply(values, sd))
+
+# Inspect a companion calculation. Check the estimand and conventions before comparing.
+alt <- factanal(dat[inputs$variables], factors = inputs$factors, rotation = "promax")
+print(broom::tidy(alt))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 

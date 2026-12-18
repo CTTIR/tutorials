@@ -1,0 +1,122 @@
+---
+title: "Reconcile pending imaging steps against a requested subset · scimagR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can several partial schedules be reconciled with a full project plan?"
+categories:
+  - DICOM Imaging
+  - scimagR
+  - dplyr
+---
+
+## How can several partial schedules be reconciled with a full project plan?
+
+Build an empty project and request the status of eight stages. Divide the same sequence into three consecutive blocks and ask for each block separately. This models a team checking the portion of a project assigned to each person. A common list of stage identifiers makes it possible to reconcile the partial schedules with the full one.
+
+## Set up the calculation
+
+The calculation uses scimagR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sci_run_pipeline and inspect the object passed to it before running the remaining lines. The input file contains 8 records. The results table has 4 rows, identified by the Group column.
+
+A catalogue row, a requested operation and a saved result represent different stages of a project. Decide which one the summary table counts and preserve its identifier. Compare the returned status with the expected inventory before making statements about completed work. The examples create temporary objects or read a supplied file list without requiring a personal image collection.
+
+## Read the comparison
+
+The first block includes two pending stages and one skipped stage. The following two blocks contain two and three pending stages. Taken together the three partial schedules account for seven pending stages and one skipped stage. The last row is the full schedule for comparison. Adding it to the partial rows would count every stage twice.
+
+Requested ranges from 2 to 8. Skipped ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the returned identifiers with the requested set for each block. Then reconcile the two status counts with the requested total. The package function here describes work remaining in a new project. It does not execute an image analysis or establish that a planned stage has produced a usable result.
+
+## Try a change
+
+Allow two blocks to share a boundary stage. Sum their counts and compare that result with the number of unique stage identifiers in their union. An apparent increase in the workload can arise simply because two people inspected the same stage. Record responsibility separately from stage identity.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimagr-sci-run-pipeline/comparison.png" alt="Requested, Pending, Skipped by Group. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Requested, Pending, Skipped by Group"><thead><tr><th scope="col">Group</th><th scope="col">Requested</th><th scope="col">Pending</th><th scope="col">Skipped</th></tr></thead><tbody>
+<tr><th scope="row">1-3</th><td>3</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">4-5</th><td>2</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">6-8</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th scope="row">1-8</th><td>8</td><td>7</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimagr-sci-run-pipeline/example.R" download="scimagr-sci-run-pipeline-example.R" class="no-external-icon">R script</a><a href="../../examples/scimagr-sci-run-pipeline/observations.csv" download="scimagr-sci-run-pipeline-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimagr-sci-run-pipeline/comparison.csv" download="scimagr-sci-run-pipeline-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimagr-sci-run-pipeline/comparison.png" download="scimagr-sci-run-pipeline-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4621)
+p <- tempfile("demo-")
+scimagR::sci_create_project(p, title = "Synthetic example", open = FALSE)
+dat <- dplyr::select(scimagR::sci_run_pipeline(p, verbose = FALSE), step, status)
+tab <- dplyr::bind_rows(lapply(list(1:3, 4:5, 6:8, 1:8), function(ids) {
+  z <- scimagR::sci_run_pipeline(p, steps = ids, verbose = FALSE)
+  stopifnot(setequal(z$step, ids))
+  data.frame(Group = paste(range(ids), collapse = "-"), Requested = length(ids),
+             Pending = sum(z$status == "pending"), Skipped = sum(z$status == "skipped"))
+}))
+stopifnot(all(tab$Pending + tab$Skipped == tab$Requested))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check which image results a repeated batch reuses](../spatial-imaging/mssrscopr-mssr-batch.qmd)
+- [Test the sensitivity of a project schedule to an optional stage](tbimagr-tbi-run-pipeline.qmd)
+- [Estimate collection sizes from a file inventory](sonographr-ultrasound-downloads.qmd)
+- [scimagR example and implementation](https://github.com/CTTIR/scimagR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,129 @@
+---
+title: "Decode the leading features behind a group label · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which feature determines the short label attached to a group?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - matrixStats
+---
+
+## Which feature determines the short label attached to a group?
+
+Create three equal groups with five anonymous features. Give each group a different elevated feature and standardise the columns. For each group, subtract the global feature means from its own feature means. The largest positive deviation determines the short label when a single leading feature is requested.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to AnnotateClusters and inspect the object passed to it before running the remaining lines. The input file contains 60 records. The results table has 3 rows, identified by the Group column.
+
+The example object keeps measurement columns, display coordinates and group labels in separate places. Preserve the identifier that connects these pieces. A short descriptive label is useful for describing a partition, while the feature values and the original group codes make it possible to recompute the comparison. A projected map supplies another view of the same observations.
+
+## Read the comparison
+
+Each of the three planted features is recovered. Elevation gives the winning difference from the global mean. Separation gives the gap between the largest and second-largest deviations. A small gap would make the selected label sensitive to modest sampling changes even if the group assignment itself stayed fixed.
+
+Leading ranges from 1 to 3. Separation ranges from 0.53272 to 1.1404. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent calculation obtains each mean from the standardised matrix and uses an explicit maximum. Compare the selected column name with the package label before converting it to a numeric index. The plus sign records a positive deviation from the global mean. It carries no test of significance.
+
+## Try a change
+
+Reduce the planted shift from two units to one half and run the complete simulation again at the same seed. Compare the winning feature and the separation for each group. Request two features per label and explain what happens when the runner-up has a negative deviation.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-annotateclusters/comparison.png" alt="Leading, Elevation, Separation by Group. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Leading, Elevation, Separation by Group"><thead><tr><th scope="col">Group</th><th scope="col">Leading</th><th scope="col">Elevation</th><th scope="col">Separation</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>0.6249154</td><td>0.5327192</td></tr>
+<tr><th scope="row">2</th><td>2</td><td>1.042101</td><td>0.8864543</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>1.028729</td><td>1.140359</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-annotateclusters/example.R" download="phenoscapr-annotateclusters-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-annotateclusters/observations.csv" download="phenoscapr-annotateclusters-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-annotateclusters/comparison.csv" download="phenoscapr-annotateclusters-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-annotateclusters/comparison.png" download="phenoscapr-annotateclusters-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4467)
+dat <- data.frame(id = seq_len(60), group = rep(1:3, each = 20),
+                  x = runif(60), y = runif(60), matrix(rnorm(300), ncol = 5))
+counts <- as.matrix(dat[5:9])
+colnames(counts) <- paste0("M", 1:5)
+counts[cbind(dat$id, dat$group)] <- counts[cbind(dat$id, dat$group)] + 2
+dat[5:9] <- counts
+meta <- data.frame(cell_id = dat$id, sample_id = "S", expr_cluster = dat$group)
+obj <- phenoscapR::CreateSpatialObject(counts, dat[c("x", "y")], meta)
+obj <- phenoscapR::NormaliseData(obj, "zscore")
+labels <- phenoscapR::AnnotateClusters(obj, n_markers = 1L, add_column = FALSE)
+print(labels)
+tab <- do.call(rbind, lapply(1:3, function(k) {
+  z <- obj@data
+  excess <- matrixStats::colMeans2(z, rows = which(dat$group == k)) - colMeans(z)
+  j <- which.max(excess)
+  stopifnot(labels[as.character(k)] == paste0(colnames(z)[j], "+"))
+  data.frame(Group = k, Leading = j, Elevation = excess[j],
+             Separation = diff(sort(excess, decreasing = FALSE)[4:5]))
+}))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Verify the proportions in a stacked composition chart](phenoscapr-compositionplot.qmd)
+- [Measure neighbourhood retention in a two-dimensional view](phenoscapr-runsong.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

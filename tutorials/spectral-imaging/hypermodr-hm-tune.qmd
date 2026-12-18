@@ -1,0 +1,127 @@
+---
+title: "Tune a neighbour count without crossing subject boundaries · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a neighbour count be chosen without mixing observations from the same subject?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - dplyr
+---
+
+## How can a neighbour count be chosen without mixing observations from the same subject?
+
+Start with a synthetic spectral regression problem. A subject contributes several spectra, so assigning individual spectra to folds independently can leak information about the same subject across the split. Construct three grouped outer folds and reserve the first outer assessment set. Within its training portion compare three candidate neighbour counts using two grouped inner folds.
+
+## Set up the calculation
+
+The calculation uses hypermodR with dplyr. Start with the supplied R script in an empty working directory. Find the call to hm_tune and inspect the object passed to it before running the remaining lines. The input file contains 96 records. The results table has 3 rows, identified by the K column.
+
+Start with an explicit target, observation unit and grouping key. Check how often each source contributes to the table before choosing folds or a loss function. A model specification records a proposed method. A fitted candidate requires a separate training procedure. These examples separate the design checks from the grouped tuning experiment so that the effect of the sampling scheme can be inspected.
+
+## Read the comparison
+
+The smallest mean inner root mean squared error is about 0.0965 for three neighbours. Seven and nine give larger values in both inner folds. The result selects a candidate for this training partition. Its inner error is affected by the selection itself. A separate assessment on the untouched outer data is needed to estimate performance.
+
+Average ranges from 0.096466 to 0.23789. Folds remains at 2. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Inspect each record in the tuning log. The script checks that training and validation subject identifiers are disjoint and that no outer test rows enter inner validation. It also recomputes the candidate averages from the individual fold scores. The input file contains the observation table. The package supplies the full artificial spectra.
+
+## Try a change
+
+Repeat with the second outer fold. Compare the selected count and record the inner errors before examining outer predictions. If the selected count varies, consider reporting selection frequencies over repeated grouped splits. The example uses the Linux worker with one CPU, one thread and a four gigabyte memory limit. It needs processx and the command line tools taskset, prlimit and timeout.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-tune/comparison.png" alt="Average, Best, Worst, Folds by K. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Average, Best, Worst, Folds by K"><thead><tr><th scope="col">K</th><th scope="col">Average</th><th scope="col">Best</th><th scope="col">Worst</th><th scope="col">Folds</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>0.09646618</td><td>0.09578499</td><td>0.09714737</td><td>2</td></tr>
+<tr><th scope="row">7</th><td>0.2247193</td><td>0.2198309</td><td>0.2296078</td><td>2</td></tr>
+<tr><th scope="row">9</th><td>0.2378872</td><td>0.2357945</td><td>0.2399799</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-tune/example.R" download="hypermodr-hm-tune-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-tune/observations.csv" download="hypermodr-hm-tune-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-tune/comparison.csv" download="hypermodr-hm-tune-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-tune/comparison.png" download="hypermodr-hm-tune-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4297)
+data <- hypermodR::hm_example()
+dat <- data@observations
+task <- hypermodR::hm_task("response", "regression", "spectrum", "subject_id")
+split <- hypermodR::hm_split(data, task, folds = 3L, inner_folds = 2L, seed = 7L)
+fold <- split$folds[[1]]
+workflow <- hypermodR::hm_workflow(task, hypermodR::hm_recipe(), hypermodR::hm_model_spec("knn", task))
+candidates <- list(list(k = 3), list(k = 7), list(k = 9))
+budget <- hypermodR::hm_resources(cpus = 1, threads = 1, memory_mb = 4096)
+fit <- hypermodR::hm_tune(workflow, data, fold, candidates, control = list(seed = 1, resources = budget))
+log <- dplyr::bind_rows(lapply(fit$tuning$ledger, function(x) {
+  stopifnot(!length(intersect(dat$subject_id[x$train], dat$subject_id[x$validation])),
+            !length(intersect(fold$test, x$validation)))
+  data.frame(K = x$parameters$k, Fold = x$fold, Error = x$score)
+}))
+tab <- dplyr::summarise(dplyr::group_by(log, K), Average = mean(Error), Best = min(Error),
+                        Worst = max(Error), Folds = dplyr::n())
+stopifnot(which.min(tab$Average) == fit$tuning$selected, all(tab$Folds == 2))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Define independent image groups before choosing a spectral model](hypermodr-hm-spectralearth.qmd)
+- [Check label balance in a proposed spectral image task](hypermodr-hm-spectralgpt.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

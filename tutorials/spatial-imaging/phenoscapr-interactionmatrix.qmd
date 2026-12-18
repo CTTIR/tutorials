@@ -1,0 +1,128 @@
+---
+title: "Reading observed and expected neighbour pairs · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does a large interaction score say about the number of nearby pairs?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## What does a large interaction score say about the number of nearby pairs?
+
+Fix a radius of twelve on one synthetic coordinate field. An interaction matrix compares observed pairs with the number expected under its reference rule. Common classes have many opportunities to contribute pairs even when their labels carry little spatial information. Inspect the expectation before ranking the scores.
+
+## Inspect the comparison
+
+Use `phenoscapR::InteractionMatrix()` to follow the example. The first minimum of Expected is 81.49906 at Pair C-C. The maximum is 162.7285 at Pair B-B.
+
+Choose **Explore relationships** and put Expected on the horizontal axis and Score on the vertical axis. Follow the row slider from A-A to C-C. A point shared by several rows occupies a single position. Use the row label to distinguish coincident observations.
+
+## Interpretation and a second experiment
+
+Compare A to A with A to B. The larger raw count can be closer to its expectation on a relative scale. Verify whether reversing the pair labels yields a second entry before summing the matrix. For a conditional reference, shuffle the labels within the same field while preserving locations and class totals. Recompute the whole matrix for each shuffle to study its variation.
+
+## A neighbourhood needs a frame
+
+Specify the spatial unit, the observed boundary and whether a query can find itself. Two points from separate fields can share coordinates without ever having been neighbours. Carry a frame key through the search and compare the largest requested radius with the width of that frame. Near a boundary the available part of a neighbourhood is smaller. A count per full disc can therefore vary with position even under constant density.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`, `first`, `second`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore InteractionMatrix() with phenoscapR">
+<h3>Explore InteractionMatrix() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-interactionmatrix/comparison.png" alt="Observed, Expected, Score by Pair. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, Expected, Score by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Observed</th><th scope="col">Expected</th><th scope="col">Score</th></tr></thead><tbody>
+<tr><th scope="row">A-A</th><td>100</td><td>92.47602</td><td>0.1128489</td></tr>
+<tr><th scope="row">A-B</th><td>124</td><td>122.6723</td><td>0.01553101</td></tr>
+<tr><th scope="row">A-C</th><td>79</td><td>86.81422</td><td>-0.1360787</td></tr>
+<tr><th scope="row">B-A</th><td>124</td><td>122.6723</td><td>0.01553101</td></tr>
+<tr><th scope="row">B-B</th><td>180</td><td>162.7285</td><td>0.1455298</td></tr>
+<tr><th scope="row">B-C</th><td>109</td><td>115.1617</td><td>-0.07933309</td></tr>
+<tr><th scope="row">C-A</th><td>79</td><td>86.81422</td><td>-0.1360787</td></tr>
+<tr><th scope="row">C-B</th><td>109</td><td>115.1617</td><td>-0.07933309</td></tr>
+<tr><th scope="row">C-C</th><td>82</td><td>81.49906</td><td>0.008840446</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-interactionmatrix/example.R" download="phenoscapr-interactionmatrix-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-interactionmatrix/observations.csv" download="phenoscapr-interactionmatrix-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-interactionmatrix/comparison.csv" download="phenoscapr-interactionmatrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-interactionmatrix/comparison.png" download="phenoscapr-interactionmatrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+dat$first <- rnorm(160) + dat$x / 30
+dat$second <- rnorm(160) + dat$y / 35
+meta <- data.frame(cell_id = 1:160, sample_id = "one", phenotype = dat$class)
+obj <- CreateSpatialObject(as.matrix(dat[c("first","second")]), dat[c("x","y")], meta)
+a <- InteractionMatrix(obj, radius = 12)
+tab <- dplyr::transmute(a, Pair = paste(from, to, sep = "-"),
+                        Observed = observed, Expected = expected,
+                        Score = interaction_score)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the greatest absolute discrepancy in pair counts. Compare its row with the most extreme relative score to see how standardisation changes the ranking.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Observed-x$Expected))
+```
+
+The result from the supplied file is **17.27148**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Fixing the direction of a paired contrast](../spatial-imaging/phenoscapr-paireddifferences.qmd)
+- [Annotating values beyond a heatmap colour limit](../spatial-imaging/phenoscapr-plotannotatedheatmap.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

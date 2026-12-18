@@ -1,0 +1,130 @@
+---
+title: "Reconstructing a Poisson lower tail in log space · infercalcR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much probability is missed by keeping only the largest term of a rare tail?"
+categories:
+  - "Statistical Computing"
+  - infercalcR
+  - purrr
+---
+
+## How much probability is missed by keeping only the largest term of a rare tail?
+
+With a Poisson mean of 600, the counts from zero through eighty lie on the rising side of the mass function. Each displayed cutoff includes its endpoint. The largest term there is the last one. Working in logs permits a direct comparison between an explicit sum and the cumulative probability routine in R.
+
+## Inspect the comparison
+
+Use `infercalcR::log_probability_sum()` to follow the example. LogIncrement ranges from 0 to 0.1428063. The first rows attaining those limits have Through values 0 and 80, respectively. The first minimum of LogTail is -600 at Through 0. The maximum is -361.7759 at Through 80.
+
+Use **Show changes** to subtract the values for Through 0 from every row. At 80 the change in LogIncrement is 0.1428063, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+LogIncrement is the logarithm of the ratio of the complete tail to its largest term. Exponentiating it and subtracting one gives the extra mass relative to that term. At zero this correction must vanish. Increase the cutoff toward the mode, keeping the support complete, and check where a single term ceases to be a useful approximation. A survival probability with the same integer endpoint would exclude that endpoint.
+
+## A numerical reference with a different failure mode
+
+Keep the sign, the tail and the scale beside each number while debugging. A printed zero can represent an impossible event, an underflow or an ordinary rounded value. First choose a moderate input where direct arithmetic is reliable. After that comparison succeeds, move toward the difficult end of the grid. On a log scale, subtracting two results measures a log ratio. An absolute tolerance there has a relative interpretation after returning to the original probability scale.
+
+## Reproduce the result in R
+
+The accompanying extract contains 81 rows with the following fields in file order — `count`, `log_mass`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore log_probability_sum() with infercalcR">
+<h3>Explore log_probability_sum() with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-log-probability-sum/comparison.png" alt="LogTail, Reference, LogIncrement by Through. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="LogTail, Reference, LogIncrement by Through"><thead><tr><th scope="col">Through</th><th scope="col">LogTail</th><th scope="col">Reference</th><th scope="col">LogIncrement</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>-600</td><td>-600</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>-559.4158</td><td>-559.4158</td><td>0.01340027</td></tr>
+<tr><th scope="row">16</th><td>-528.294</td><td>-528.294</td><td>0.02698192</td></tr>
+<tr><th scope="row">24</th><td>-501.2177</td><td>-501.2177</td><td>0.04074992</td></tr>
+<tr><th scope="row">32</th><td>-476.8015</td><td>-476.8015</td><td>0.05470942</td></tr>
+<tr><th scope="row">40</th><td>-454.3746</td><td>-454.3746</td><td>0.06886581</td></tr>
+<tr><th scope="row">48</th><td>-433.5381</td><td>-433.5381</td><td>0.08322471</td></tr>
+<tr><th scope="row">56</th><td>-414.0269</td><td>-414.0269</td><td>0.09779196</td></tr>
+<tr><th scope="row">64</th><td>-395.6521</td><td>-395.6521</td><td>0.1125737</td></tr>
+<tr><th scope="row">72</th><td>-378.2719</td><td>-378.2719</td><td>0.1275762</td></tr>
+<tr><th scope="row">80</th><td>-361.7759</td><td>-361.7759</td><td>0.1428063</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-log-probability-sum/example.R" download="infercalcr-log-probability-sum-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-log-probability-sum/observations.csv" download="infercalcr-log-probability-sum-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/infercalcr-log-probability-sum/comparison.csv" download="infercalcr-log-probability-sum-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-log-probability-sum/comparison.png" download="infercalcr-log-probability-sum-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+# Accumulate lower tails without converting tiny terms back to probabilities.
+dat <- data.frame(count = 0:80)
+dat$log_mass <- dpois(dat$count, lambda = 600, log = TRUE)
+tab <- purrr::map_dfr(seq(0, 80, 8), function(k) {
+  a <- dat$log_mass[dat$count <= k]
+  data.frame(Through = k, LogTail = log_probability_sum(a),
+             Reference = ppois(k, 600, log.p = TRUE),
+             LogIncrement = log_probability_sum(a) - max(a))
+})
+stopifnot(max(abs(tab$LogTail - tab$Reference)) < 1e-9)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Turn the largest log increment into extra probability relative to the largest individual mass. This is a relative contribution and has no units.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+expm1(max(x$LogIncrement))
+```
+
+The result from the supplied file is **0.1535064**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Adding tiny probabilities after exponentiation fails](../statistical-computing/infercalcr-log-probability-add.qmd)
+- [Recovering a quantile from a log tail](../statistical-computing/infercalcr-invert-log-cdf.qmd)
+- [infercalcR in the package guide](../../methods.qmd#infercalcr) · [source for the example version](https://github.com/CTTIR/infercalcR/tree/a899b4c3ad409f19712b6e7d9b1b9fed3cb56737) · [R package versions](../../examples/packages.csv)

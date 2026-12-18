@@ -1,0 +1,141 @@
+---
+title: "Separate calibration from the final probability check · hypermodR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which observations can be used to adjust the confidence of a classifier?"
+categories:
+  - Spectral Imaging
+  - hypermodR
+  - purrr
+---
+
+## Which observations can be used to adjust the confidence of a classifier?
+
+Two classifiers can rank observations in exactly the same order yet assign different probabilities. Temperature scaling changes how sharply the probabilities favour one class. The training groups supply a fixed neighbour model. Groups seven to nine are reserved for choosing the temperature. The final groups stay outside both operations until the rule is fixed.
+
+## Set up the calculation
+
+The calculation uses hypermodR with purrr. Start with the supplied R script in an empty working directory. Find the call to hm_calibrate and inspect the object passed to it before running the remaining lines. The input file contains 48 records. The results table has 6 rows, identified by the Temperature column.
+
+The reproducible source is a set of simulated spectra from hypermodR. The CSV keeps a compact extract of the values or group assignments needed to follow the comparison. Run the package example to reconstruct the full objects. The group label should accompany each spectrum when rows are selected or reordered. If the task is to generalise to new groups, decide which observations belong together before estimating any parameters.
+
+## Read the comparison
+
+The lowest average negative log probability for the observed class occurs at 0.5, the lower end of the grid. A temperature below one sharpens this model. The script separately prints the mean squared probability error on the untouched groups. It falls from about 0.0252 to 0.0094 in this simulated example. These two criteria use different scales and different rows.
+
+Loss ranges from 0.083145 to 0.25697. Selected ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Check the observation identifiers in the fit and calibration objects for overlap. Compare class names before selecting a probability column. Only the probability attached to the event encoded as one belongs in the binary squared error. The size of an improvement in this small example has no general performance interpretation.
+
+## Try a change
+
+Expand the grid below 0.5 using only the calibration groups. Before examining another test result, decide how a boundary minimum will be handled. Repeatedly adjusting the grid after seeing final errors would turn the final groups into another source of tuning information.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/hypermodr-hm-calibrate/comparison.png" alt="Loss, Selected by Temperature. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Loss, Selected by Temperature"><thead><tr><th scope="col">Temperature</th><th scope="col">Loss</th><th scope="col">Selected</th></tr></thead><tbody>
+<tr><th scope="row">0.5</th><td>0.08314522</td><td>1</td></tr>
+<tr><th scope="row">0.75</th><td>0.1211669</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>0.1512004</td><td>0</td></tr>
+<tr><th scope="row">1.5</th><td>0.1942524</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.2226792</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>0.2569735</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hypermodr-hm-calibrate/example.R" download="hypermodr-hm-calibrate-example.R" class="no-external-icon">R script</a><a href="../../examples/hypermodr-hm-calibrate/observations.csv" download="hypermodr-hm-calibrate-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/hypermodr-hm-calibrate/comparison.csv" download="hypermodr-hm-calibrate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hypermodr-hm-calibrate/comparison.png" download="hypermodr-hm-calibrate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4270)
+library(hypermodR)
+data <- hm_example(seed = 1L)
+obs <- data@observations
+id <- as.integer(sub("synthetic_subject_", "", obs$subject_id))
+outer <- list(train = which(id <= 9), test = which(id > 9))
+inner <- list(train = which(id <= 6), test = which(id %in% 7:9))
+task <- hm_task("class", "classification", "spectrum", "subject_id")
+wf <- hm_workflow(task, hm_recipe(), hm_model_spec("knn", task, list(k = 21)))
+fit <- hm_fit(wf, data, inner)
+take <- function(index) hm_spectra(data, list(observation_id = obs$observation_id[index]))
+cal <- take(inner$test)
+test <- take(outer$test)
+scores <- hm_predict(fit, cal)
+final <- hm_predict(fit, test)
+temps <- c(.5, .75, 1, 1.5, 2, 3)
+model <- hypermodR::hm_calibrate(scores, cal$observations, split = inner,
+             data = data, temperature_grid = temps, fit = fit, outer_split = outer)
+dat <- data.frame(Part = rep(c("cal", "test"), c(length(inner$test), length(outer$test))),
+                  Observed = c(cal$observations$class == "high", test$observations$class == "high"),
+                  Probability = c(scores$probabilities[, "high"], final$probabilities[, "high"]))
+tab <- data.frame(Temperature = temps, Loss = model$scores,
+                  Selected = as.integer(model$temperature == temps))
+stopifnot(tab$Loss[tab$Selected == 1] == min(tab$Loss))
+adjusted <- hm_apply_calibration(model, final)$probabilities[, "high"]
+reference <- as.integer(test$observations$class == "high")
+print(purrr::map_dbl(list(before = final$probabilities[, "high"], after = adjusted),
+                     function(x) mean((x - reference)^2)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Freeze the training scale before transforming new spectra](hypermodr-hm-prep.qmd)
+- [Distinguish spectra from independent sampling units](hypermodr-hm-task.qmd)
+- [Compare neighbour settings on a fixed group split](hypermodr-hm-workflow.qmd)
+- [hypermodR example and implementation](https://github.com/CTTIR/hypermodR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

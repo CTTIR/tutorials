@@ -1,0 +1,123 @@
+---
+title: "How many segments does an ellipse need? · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What accuracy do we gain by doubling the number of boundary segments?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - purrr
+---
+
+## What accuracy do we gain by doubling the number of boundary segments?
+
+Use radii eight and four to define an ellipse of area thirty-two times pi. A polygon joining sampled points on the ellipse cuts across the curved boundary. Subtract the measured polygon area from the continuous reference at several segment counts and retain the error in square units.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_roi_ellipse()` to follow the example. The first minimum of Error is 0.04036789 at Segments 128. The maximum is 4.530965 at Segments 12. Area ranges from 96 to 100.4906. The first rows attaining those limits have Segments values 12 and 128, respectively.
+
+Use **Show changes** to subtract the values for Segments 12 from every row. At 128 the change in Error is -4.490597, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+For equally spaced angles an inscribed polygon has area equal to half the product of the radii, the number of segments and the sine of the angular step. This predicts a roughly fourfold reduction in error each time resolution doubles at high resolution. Compare twelve with twenty-four and then sixty-four with one hundred and twenty-eight. Set an area tolerance before increasing boundary complexity.
+
+## A geometric check independent of drawing
+
+Keep coordinates as floating point numbers until the operation that requires a discrete image. Use a simple shape with a known answer as a control, then try the irregular outline that motivated the analysis. Record whether lengths are measured in image units or physical units. If horizontal and vertical spacing differ, the conversion for an area is their product. A physical distance buffer may require transforming coordinates before buffering.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `input`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_roi_ellipse() with hyperannotatR">
+<h3>Explore at_roi_ellipse() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-roi-ellipse/comparison.png" alt="Area, Error by Segments. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Error by Segments"><thead><tr><th scope="col">Segments</th><th scope="col">Area</th><th scope="col">Error</th></tr></thead><tbody>
+<tr><th scope="row">12</th><td>96</td><td>4.530965</td></tr>
+<tr><th scope="row">16</th><td>97.96696</td><td>2.564006</td></tr>
+<tr><th scope="row">24</th><td>99.38651</td><td>1.144452</td></tr>
+<tr><th scope="row">32</th><td>99.88624</td><td>0.64472</td></tr>
+<tr><th scope="row">48</th><td>100.2441</td><td>0.2868493</td></tr>
+<tr><th scope="row">64</th><td>100.3696</td><td>0.1614132</td></tr>
+<tr><th scope="row">96</th><td>100.4592</td><td>0.07175842</td></tr>
+<tr><th scope="row">128</th><td>100.4906</td><td>0.04036789</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-roi-ellipse/example.R" download="hyperannotatr-at-roi-ellipse-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-roi-ellipse/observations.csv" download="hyperannotatr-at-roi-ellipse-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-roi-ellipse/comparison.csv" download="hyperannotatr-at-roi-ellipse-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-roi-ellipse/comparison.png" download="hyperannotatr-at-roi-ellipse-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(input = c(12,16,24,32,48,64,96,128))
+tab <- purrr::map_dfr(dat$input, function(k) {
+  roi <- at_roi_ellipse(20,20,8,4, label = "shape", n_seg = k)
+  a <- at_roi_area(roi)
+  data.frame(Segments = k, Area = a, Error = abs(a - pi*8*4))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Estimate the improvement factor on doubling from twelve to twenty-four segments. A value near four agrees with the expected second-order approximation.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Error[x$Segments == 12]/x$Error[x$Segments == 24]
+```
+
+The result from the supplied file is **3.959071**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Translation as a test of a region centroid](../spectral-imaging/hyperannotatr-at-roi-centroid.qmd)
+- [Checking polygon area with a slanted triangle](../spectral-imaging/hyperannotatr-at-roi-polygon.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)

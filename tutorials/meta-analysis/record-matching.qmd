@@ -1,0 +1,134 @@
+---
+title: "Deduplicating bibliographic records with approximate matching"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "A library imports six records from short catalogues."
+categories:
+  - Meta-Analysis
+  - linkage
+  - matching
+  - precision
+---
+
+## Introduction
+
+A library imports six records from short catalogues. Capitalisation changes, a missing letter and two almost identical titles make exact matching unreliable. The librarian wants one record per edition. That last word matters because two editions can have nearly identical titles and still deserve separate entries.
+
+## Prerequisites
+
+Use the adist function supplied with R. Keep the original titles and assign known edition identifiers for evaluation. The identifiers are hidden from the matching rule. They describe the answer in this constructed example and would ordinarily require review against information such as the publisher and year.
+
+## Theory
+
+For these English titles, lowercase the letters and drop punctuation and spaces. Calculate the minimum number of insertions, deletions and substitutions needed to transform one key into another. Removing every character outside the English alphabet would be a poor rule for a multilingual catalogue. Choose normalisation with the collection in mind.
+
+## Assumptions and design
+
+Read only the upper triangle of the distance matrix. The diagonal would count every book as a perfect match to itself. Reading both triangles would count the same comparison twice. Six rows give fifteen unique pairs. Four pairs genuinely refer to the same edition because one edition has three records and another has two.
+
+## Output and results
+
+Exact keys identify two genuine pairs and make no false merges. Pairwise precision is one and recall is one half. Allowing one edit recovers all four genuine pairs along with two false ones. Precision falls to two thirds while recall reaches one. The final printed indices identify the troublesome records.
+
+## Interpretation
+
+Garden path and Garden paths differ by one letter. Both spellings occur in legitimate records for different editions. Automatically joining connected pairs could propagate a mistaken link through several records. Review the whole proposed group and preserve the original identifiers so a mistaken merge can be undone.
+
+## Comparing approaches
+
+The sm_dedupe function in scimapR groups works on selected columns. That is a useful first pass when reliable identifiers exist. String distances can then propose candidates among unmatched records. For larger catalogues, restrict comparisons to plausible year ranges and measure how many genuine pairs that restriction misses.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore the worked example">
+<h3>Explore the worked example</h3>
+<img class="example-static" loading="lazy" src="../../examples/record-matching/comparison.png" alt="precision, recall by Edits. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="precision, recall by Edits"><thead><tr><th scope="col">Edits</th><th scope="col">precision</th><th scope="col">recall</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>0.5</td></tr>
+<tr><th scope="row">1</th><td>0.6666667</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0.3333333</td><td>1</td></tr>
+<tr><th scope="row">3</th><td>0.2666667</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/record-matching/example.R" download="record-matching-example.R" class="no-external-icon">R script</a><a href="../../examples/record-matching/observations.csv" download="record-matching-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/record-matching/comparison.csv" download="record-matching-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/record-matching/comparison.png" download="record-matching-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+title <- c("Garden paths", "Garden Paths!", "Garden path",
+           "Garden pots", "Garden POTS.", "Gaden pots")
+edition <- c(1, 1, 2, 3, 3, 3)
+key <- gsub("[^a-z]", "", tolower(title))
+distance <- adist(key)
+pair <- which(upper.tri(distance), arr.ind = TRUE)
+same <- edition[pair[, 1]] == edition[pair[, 2]]
+assess <- function(k) {
+  hit <- distance[pair] <= k
+  c(precision = mean(same[hit]), recall = mean(hit[same]))
+}
+stopifnot(sum(same) == 4, distance[1, 3] == 1)
+rbind(exact = assess(0), approximate = assess(1))
+pair[distance[pair] <= 1 & !same, , drop = FALSE]
+
+dat <- data.frame(title, edition, key)
+tab <- data.frame(Edits = 0:3, t(sapply(0:3, assess)))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Reporting
+
+Report the unit being deduplicated, the exact rule, the approximate threshold and the basis for adjudication. Pairwise precision in a set enriched with suspicious titles will differ from precision across the full catalogue. State how the reviewed pairs were selected.
+
+## Further reading
+
+- [Precision–recall curves and average precision](../machine-learning/average-precision.qmd)
+- [Approximate string distances in R](https://stat.ethz.ch/R-manual/R-devel/library/utils/html/adist.html)

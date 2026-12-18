@@ -1,0 +1,129 @@
+---
+title: "The boundary fraction of a small object · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Why are small objects dominated by boundary pixels?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - matrixStats
+---
+
+## Why are small objects dominated by boundary pixels?
+
+A square with side n has n squared pixels. Removing a one-pixel ring leaves a square with side n minus two. Subtracting these areas gives four times n minus four. The four corners explain why four full side lengths overestimate the count.
+
+## Set up the calculation
+
+The calculation uses segmantR with matrixStats. Start with the supplied R script in an empty working directory. Find the call to sg_roi_mask_boundary and inspect the object passed to it before running the remaining lines. The input file contains 13 records. The results table has 13 rows, identified by the Side column.
+
+There are three scales to keep separate when interpreting a mask. The source stores a label at each index, the image grid gives a shape in pixels or voxels, and the calibration assigns physical dimensions to a grid element. An outline can look identical after rescaling a display while representing a different physical region. Save both the array dimensions and the spacing vector next to the exported table so the conversion can be reconstructed without the original viewer.
+
+## Read the comparison
+
+For a three-pixel square the single interior pixel leaves eight on the boundary. With a side of fifteen, the boundary has grown to 56 pixels yet its fraction has fallen to roughly a quarter. An error confined to the edge can therefore produce a size-dependent change in any average over the whole object.
+
+Area ranges from 9 to 225. Fraction ranges from 0.24889 to 0.88889. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The check sums boundary indicators down columns and compares the total with the square-minus-interior expression. An object touching the image edge can require a decision about pixels outside the field of view. A margin surrounds every square in this example so the calculation measures the object boundary without a second image-edge rule.
+
+## Try a change
+
+Replace the square with a rectangle whose area is similar and whose short side is much smaller. Explain the effect of this change on the boundary fraction. When comparing groups of objects, retain the size distribution alongside the average error so a difference in size is visible.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-mask-boundary/comparison.png" alt="Area, Boundary, Fraction by Side. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Area, Boundary, Fraction by Side"><thead><tr><th scope="col">Side</th><th scope="col">Area</th><th scope="col">Boundary</th><th scope="col">Fraction</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>9</td><td>8</td><td>0.8888889</td></tr>
+<tr><th scope="row">4</th><td>16</td><td>12</td><td>0.75</td></tr>
+<tr><th scope="row">5</th><td>25</td><td>16</td><td>0.64</td></tr>
+<tr><th scope="row">6</th><td>36</td><td>20</td><td>0.5555556</td></tr>
+<tr><th scope="row">7</th><td>49</td><td>24</td><td>0.4897959</td></tr>
+<tr><th scope="row">8</th><td>64</td><td>28</td><td>0.4375</td></tr>
+<tr><th scope="row">9</th><td>81</td><td>32</td><td>0.3950617</td></tr>
+<tr><th scope="row">10</th><td>100</td><td>36</td><td>0.36</td></tr>
+<tr><th scope="row">11</th><td>121</td><td>40</td><td>0.3305785</td></tr>
+<tr><th scope="row">12</th><td>144</td><td>44</td><td>0.3055556</td></tr>
+<tr><th scope="row">13</th><td>169</td><td>48</td><td>0.2840237</td></tr>
+<tr><th scope="row">14</th><td>196</td><td>52</td><td>0.2653061</td></tr>
+<tr><th scope="row">15</th><td>225</td><td>56</td><td>0.2488889</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-mask-boundary/example.R" download="segmantr-sg-roi-mask-boundary-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-mask-boundary/observations.csv" download="segmantr-sg-roi-mask-boundary-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/segmantr-sg-roi-mask-boundary/comparison.csv" download="segmantr-sg-roi-mask-boundary-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-mask-boundary/comparison.png" download="segmantr-sg-roi-mask-boundary-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4693)
+dat <- data.frame(side=3:15)
+tab <- purrr::map_dfr(dat$side,function(n) {
+  box <- segmantR::sg_roi_rect(2,2,2+n,2+n,label="target")
+  mask <- segmantR::sg_roi_mask(box,dims=c(20,20))
+  edge <- segmantR::sg_roi_mask_boundary(mask,width=1L)
+  count <- sum(matrixStats::colSums2(edge*1))
+  stopifnot(count==n^2-(n-2)^2)
+  data.frame(Side=n,Area=sum(mask),Boundary=count,Fraction=count/sum(mask))
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Intensity summaries under a growing three-dimensional mask](../dicom-imaging/fracimagr-callus-hu.qmd)
+- [A labelled mask in square micrometres](segmantr-sg-roi-mask-stats.qmd)
+- [segmantR example and implementation](https://github.com/CTTIR/segmantR)
+- [matrixStats documentation and references](https://cran.r-project.org/package=matrixStats)

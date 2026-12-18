@@ -1,0 +1,123 @@
+---
+title: "Reconstruct a rank contrast from pairwise differences · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What does a signed rank contrast count when values tie?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - purrr
+---
+
+## What does a signed rank contrast count when values tie?
+
+Within each group, compare five values from arm A with five values from arm B. Every combination contributes one positive, negative or zero sign. The average sign measures the probability of a greater value in A minus the probability of a smaller one under uniform sampling from the two observed lists.
+
+## Set up the calculation
+
+The calculation uses phenoscapR with purrr. Start with the supplied R script in an empty working directory. Find the call to ContrastGroupedRanks and inspect the object passed to it before running the remaining lines. The input file contains 40 records. The results table has 4 rows, identified by the Group column.
+
+Use a stable identifier for each experimental unit and a separate identifier for each reported comparison. A contrast expresses the direction and size of a difference. A decision threshold maps a probability to a reporting category. A replication check asks whether two calculations agree. Preserving all three outputs lets the reader locate the source of a discrepancy between reports.
+
+## Read the comparison
+
+Group A contains 25 pairs and five ties. Its contrast is minus 0.4. That corresponds to ten more negative than positive differences. Group B has a zero contrast even though only one pair ties. Equal numbers of wins and losses can coexist with many unequal pairs.
+
+Pairs remains at 25. Manual ranges from -0.4 to 0.36. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The independent calculation creates the full matrix of differences. Divide the sum of signs by all pairs, including the ties. Removing tied pairs would change the denominator. The 25 comparisons share observations, so treating them as 25 independent experimental units would overstate the sample size.
+
+## Try a change
+
+Swap the arm labels and rerun the analysis. The contrast should change sign while the tie count stays fixed. Then add a constant to all values in one group, leaving the other groups alone. Determine which transformations preserve every pairwise ordering.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-contrastgroupedranks/comparison.png" alt="Pairs, Ties, Estimate, Manual by Group. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pairs, Ties, Estimate, Manual by Group"><thead><tr><th scope="col">Group</th><th scope="col">Pairs</th><th scope="col">Ties</th><th scope="col">Estimate</th><th scope="col">Manual</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>25</td><td>5</td><td>-0.4</td><td>-0.4</td></tr>
+<tr><th scope="row">B</th><td>25</td><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">C</th><td>25</td><td>4</td><td>0.36</td><td>0.36</td></tr>
+<tr><th scope="row">D</th><td>25</td><td>2</td><td>-0.04</td><td>-0.04</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-contrastgroupedranks/example.R" download="phenoscapr-contrastgroupedranks-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-contrastgroupedranks/observations.csv" download="phenoscapr-contrastgroupedranks-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/phenoscapr-contrastgroupedranks/comparison.csv" download="phenoscapr-contrastgroupedranks-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-contrastgroupedranks/comparison.png" download="phenoscapr-contrastgroupedranks-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4479)
+dat <- expand.grid(g = LETTERS[1:4], row = 1:10, stringsAsFactors = FALSE)
+dat$id <- paste(dat$g, dat$row)
+dat$arm <- ifelse(dat$row <= 5, "A", "B")
+dat$value <- sample(1:6, nrow(dat), replace = TRUE)
+z <- phenoscapR::ContrastGroupedRanks(dat, unique(dat["g"]), "g", "id", "arm", "value")
+tab <- purrr::map_dfr(split(dat, dat$g), function(d) {
+  differences <- with(d, outer(value[arm == "A"], value[arm == "B"], "-"))
+  i <- match(d$g[1], z$g)
+  data.frame(Group = d$g[1], Pairs = length(differences), Ties = sum(differences == 0),
+             Estimate = z$delta_a_vs_b[i], Manual = mean(sign(differences)))
+})
+stopifnot(max(abs(tab$Estimate - tab$Manual)) < 1e-10)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Compare nominal and adjusted discovery counts](phenoscapr-plotdatacontrastsummary.qmd)
+- [Locate disagreements between two result tables](phenoscapr-summarizecomparisons.qmd)
+- [phenoscapR example and implementation](https://github.com/CTTIR/phenoscapR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

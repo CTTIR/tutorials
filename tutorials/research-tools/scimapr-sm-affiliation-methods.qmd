@@ -1,0 +1,117 @@
+---
+title: "Audit which matching methods supplied affiliation labels · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "What can a list of assignment methods tell us about coverage?"
+categories:
+  - Research Tools in R
+  - scimapR
+  - dplyr
+---
+
+## What can a list of assignment methods tell us about coverage?
+
+An affiliation table can record how each label was assigned. The package supplies a vocabulary and descriptions for four methods. Use these entries to build a synthetic audit log with known frequencies. Group by method and report both counts and percentages. The log describes how decisions were obtained without storing any real affiliation.
+
+## Set up the calculation
+
+The calculation uses scimapR with dplyr. Start with the supplied R script in an empty working directory. Find the call to sm_affiliation_methods and inspect the object passed to it before running the remaining lines. The input file contains 24 records. The results table has 4 rows, identified by the Method column.
+
+Keep the number of works in the input separate from the number of labels or links in the result. State whether each record can have several entries and distinguish an unavailable field from an explicitly empty result. The artificial tables in this group are constructed locally. The script reconstructs the relevant package object and does not query any external bibliographic service.
+
+## Read the comparison
+
+Eight of the twenty four entries use the pattern method. Four are explicitly marked as having no assignment. Those four are documented outcomes and remain in the denominator. Dropping them would increase the apparent share of every successful method. A documented method label gives no guarantee that the assigned institution is correct.
+
+Count ranges from 4 to 8. Documented remains at 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Read the vocabulary with descriptions enabled and compare every distinct method with its level column. Sum the displayed counts and inspect percentages before rounding. Evaluating assignment accuracy would require separate reference labels and a sampling design for checking them.
+
+## Try a change
+
+Append an unfamiliar method name and check the vocabulary membership column. Then replace that name with the explicit unassigned category. Compare the number of unrecognised values and the fraction unassigned. These two measures describe different kinds of incompleteness.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-affiliation-methods/comparison.png" alt="Count, Percentage, Documented by Method. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Percentage, Documented by Method"><thead><tr><th scope="col">Method</th><th scope="col">Count</th><th scope="col">Percentage</th><th scope="col">Documented</th></tr></thead><tbody>
+<tr><th scope="row">pattern</th><td>8</td><td>33.33333</td><td>1</td></tr>
+<tr><th scope="row">email_domain</th><td>7</td><td>29.16667</td><td>1</td></tr>
+<tr><th scope="row">postcode</th><td>5</td><td>20.83333</td><td>1</td></tr>
+<tr><th scope="row">none</th><td>4</td><td>16.66667</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-affiliation-methods/example.R" download="scimapr-sm-affiliation-methods-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-affiliation-methods/observations.csv" download="scimapr-sm-affiliation-methods-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-affiliation-methods/comparison.csv" download="scimapr-sm-affiliation-methods-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-affiliation-methods/comparison.png" download="scimapr-sm-affiliation-methods-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4625)
+key <- scimapR::sm_affiliation_methods(describe = TRUE)
+dat <- data.frame(Record = seq_len(24), Method = rep(key$level, c(8, 7, 5, 4)))
+tab <- dplyr::summarise(dplyr::group_by(dat, Method), Count = dplyr::n(),
+                        Percentage = 100 * Count / nrow(dat),
+                        Documented = as.integer(all(Method %in% key$level)))
+stopifnot(all(tab$Documented == 1), !("manual_example" %in% key$level))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Distinguish unavailable funding metadata from a zero count](scimapr-sm-field-funder.qmd)
+- [Separate vocabulary records from unique works](scimapr-sm-field-pubmed-mesh.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

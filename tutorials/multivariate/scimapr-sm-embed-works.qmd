@@ -1,0 +1,134 @@
+---
+title: "Check neighbour stability before comparing text embeddings (simulation) · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Are nearest documents stable under small changes to their vectors?"
+categories:
+  - Multivariate Methods
+  - scimapR
+  - FNN
+---
+
+## Are nearest documents stable under small changes to their vectors?
+
+Forty artificial points represent documents in four dimensions. We generate a second matrix of perturbations and vary its weight while keeping the direction of each perturbation fixed. Every comparison uses the original three nearest neighbours of each point. The exercise concerns the geometry after an embedding has been obtained.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to scimapR::sm_embed_works against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with FNN on artificial data. No external model, instrument or service is run. The downloadable input has 40 records and the result has 6 rows.
+
+An analysis of document vectors starts with a list of publications, then links each available vector to its source. Preserve the document identifiers during that step. Missing entries change the set of possible neighbours, while a change in the coordinates can reorder neighbours even when the publication list stays fixed.
+
+## Read the comparison
+
+At zero noise every neighbour and its ordering are recovered. At the largest setting only fifteen percent retain the same first neighbour and the average fraction of retained neighbours is 0.2. None keeps all three. A point can lose its closest neighbour but keep the other two, so the three summaries need to be read separately.
+
+SameFirst ranges from 0.15 to 1. AllThree ranges from 0 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The external embedding call requires an appropriate text collection and a model environment. The simulated coordinates contain no titles or abstracts. Stability of nearest neighbours measures geometry only. Assessing topical relevance requires reading representative documents independently.
+
+## Try a change
+
+Scale all coordinates of every point by the same positive factor and repeat the comparison without adding noise. Now standardize each coordinate separately. Which operation preserves the distance ordering? Compare results for three and five neighbours before interpreting a change in a document map.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-embed-works/comparison.png" alt="SameFirst, Retained, AllThree by Noise. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="SameFirst, Retained, AllThree by Noise"><thead><tr><th scope="col">Noise</th><th scope="col">SameFirst</th><th scope="col">Retained</th><th scope="col">AllThree</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">0.2</th><td>0.575</td><td>0.7166667</td><td>0.325</td></tr>
+<tr><th scope="row">0.4</th><td>0.425</td><td>0.55</td><td>0.15</td></tr>
+<tr><th scope="row">0.6</th><td>0.325</td><td>0.4083333</td><td>0.1</td></tr>
+<tr><th scope="row">0.8</th><td>0.225</td><td>0.3083333</td><td>0.05</td></tr>
+<tr><th scope="row">1</th><td>0.15</td><td>0.2</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-embed-works/example.R" download="scimapr-sm-embed-works-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-embed-works/observations.csv" download="scimapr-sm-embed-works-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-embed-works/comparison.csv" download="scimapr-sm-embed-works-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-embed-works/comparison.png" download="scimapr-sm-embed-works-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4638)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- scimapR::sm_embed_works
+planned <- quote(scimapR::sm_embed_works(corpus, text = "title"))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+x <- matrix(rnorm(160), nrow = 40)
+noise <- matrix(rnorm(160), nrow = 40)
+dat <- data.frame(x, noise)
+names(dat) <- paste0(rep(c("Axis", "Noise"), each = 4), 1:4)
+nearest <- function(z) FNN::get.knn(z, k = 3)$nn.index
+original <- nearest(x)
+tab <- do.call(rbind, lapply(seq(0, 1, .2), function(v) {
+  cmp <- nearest(x + v * noise)
+  common <- vapply(1:40, function(i) length(intersect(cmp[i,], original[i,])), integer(1))
+  data.frame(Noise = v, SameFirst = mean(cmp[,1] == original[,1]),
+             Retained = mean(common / 3), AllThree = mean(common == 3))
+}))
+stopifnot(tab$Retained[1] == 1)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Audit missing vectors after joining a publication list (simulation)](scimapr-sm-enrich-specter.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [FNN documentation and references](https://cran.r-project.org/package=FNN)

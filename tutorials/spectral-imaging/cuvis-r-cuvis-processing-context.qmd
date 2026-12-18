@@ -1,0 +1,128 @@
+---
+title: "Estimate the effect of using a shared reference (simulation) · cuvis.r"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How does a reference carried over from an earlier batch change a ratio?"
+categories:
+  - Spectral Imaging
+  - cuvis.r
+  - dplyr
+---
+
+## How does a reference carried over from an earlier batch change a ratio?
+
+The teaching series holds a relative measurement fixed at forty percent. Both endpoints of its reference interval increase by two units between batches. Constructing the raw signal from each local interval gives us a known answer against which to check a shared reference from the first batch.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to cuvis.r::cuvis_processing_context against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 6 records and the result has 6 rows.
+
+Separate the availability of the numerical input from a judgement about its suitability for processing. The same file can contain records collected under different conditions. This exercise uses a short row for each configuration or observation. The simulated columns have explicit meanings, so every retained row can be traced back to the condition that made it eligible.
+
+## Read the comparison
+
+Local scaling produces 0.4 throughout. With the original endpoints the final value becomes about 0.511. The apparent increase arises entirely from translating the reference interval. Its width remains ninety in every row. The largest discrepancy can be recovered by dividing the ten-unit shift by ninety.
+
+Local remains at 0.4. Difference ranges from 0 to 0.11111. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Before using a processing context on another measurement, identify which references were loaded and the conditions they describe. The linear interpolation in this exercise is a transparent teaching calculation and makes no assumptions about an instrument-specific conversion.
+
+## Try a change
+
+Increase just the upper endpoint and reconstruct the raw values at the same relative position. Compare the pattern of differences with the original example. Repeat at a second relative position to identify which changes affect the slope and which affect the offset.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/cuvis-r-cuvis-processing-context/comparison.png" alt="Local, Shared, Difference by Batch. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Local, Shared, Difference by Batch"><thead><tr><th scope="col">Batch</th><th scope="col">Local</th><th scope="col">Shared</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.4</td><td>0.4</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>0.4</td><td>0.4222222</td><td>0.02222222</td></tr>
+<tr><th scope="row">3</th><td>0.4</td><td>0.4444444</td><td>0.04444444</td></tr>
+<tr><th scope="row">4</th><td>0.4</td><td>0.4666667</td><td>0.06666667</td></tr>
+<tr><th scope="row">5</th><td>0.4</td><td>0.4888889</td><td>0.08888889</td></tr>
+<tr><th scope="row">6</th><td>0.4</td><td>0.5111111</td><td>0.1111111</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cuvis-r-cuvis-processing-context/example.R" download="cuvis-r-cuvis-processing-context-example.R" class="no-external-icon">R script</a><a href="../../examples/cuvis-r-cuvis-processing-context/observations.csv" download="cuvis-r-cuvis-processing-context-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/cuvis-r-cuvis-processing-context/comparison.csv" download="cuvis-r-cuvis-processing-context-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cuvis-r-cuvis-processing-context/comparison.png" download="cuvis-r-cuvis-processing-context-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4132)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- cuvis.r::cuvis_processing_context
+planned <- quote(cuvis.r::cuvis_processing_context(base, load_references = TRUE))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Batch = 1:6, Lower = seq(5, 15, 2), Upper = seq(95, 105, 2))
+dat$Observed <- dat$Lower + .4 * (dat$Upper - dat$Lower)
+tab <- dplyr::transmute(dat, Batch, Local = (Observed - Lower) / (Upper - Lower),
+                        Shared = (Observed - Lower[1]) / (Upper[1] - Lower[1]),
+                        Difference = Shared - Local)
+stopifnot(max(abs(tab$Local - .4)) < 1e-10)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Audit the availability of calibration references (simulation)](cuvis-r-cuvis-calibration-audit.qmd)
+- [Compare readiness rules before processing a measurement (simulation)](cuvis-r-cuvis-can-process.qmd)
+- [cuvis.r example and implementation](https://github.com/CTTIR/cuvis.r)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

@@ -1,0 +1,127 @@
+---
+title: "Translate between zero-based and one-based plate positions · qviewparsR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Do two indexing conventions identify the same grid positions?"
+categories:
+  - Spatial Image Analysis
+  - qviewparsR
+  - purrr
+---
+
+## Do two indexing conventions identify the same grid positions?
+
+Some software starts row and column counters at zero, while a human-readable plate begins with the first row and first column. Construct an eight by twelve grid and generate a label for every position under both conventions. Use the same physical cells in each call by changing the indices and the option together.
+
+## Set up the calculation
+
+The calculation uses qviewparsR with purrr. Start with the supplied R script in an empty working directory. Find the call to well_label and inspect the object passed to it before running the remaining lines. The input file contains 96 records. The results table has 8 rows, identified by the Row column.
+
+Retain the original parent or grid identifier when selecting individual rows. Reconstruct the expected combinations in a separate table before counting the returned records. The package supplies the demonstration data or the formatting rule. The input download contains a compact representation for checking the counts independently. A row total is only one part of a complete reconciliation.
+
+## Read the comparison
+
+All twelve labels in each row agree across the two calculations. The first pair of numerical indices is one and one in one convention and zero and zero in the other. Both label the same top left position. The number of distinct names stays at 96 across the entire grid.
+
+Matched remains at 12. LastColumn remains at 12. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Compare the two label vectors in their original row order and test that the first vector contains no duplicate names. A comparison of sets alone would miss an accidental permutation. Retain the numeric coordinates for joins where two systems use different formatting for single digit labels.
+
+## Try a change
+
+Subtract one from the row index only and keep the original column index. Inspect the first and last positions where a wrong convention is often easiest to see. Then sort the label strings alphabetically and compare that ordering with sorting the numeric column field. A label ending in ten can precede one ending in two.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/qviewparsr-well-label/comparison.png" alt="Matched, Distinct, LastColumn by Row. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Matched, Distinct, LastColumn by Row"><thead><tr><th scope="col">Row</th><th scope="col">Matched</th><th scope="col">Distinct</th><th scope="col">LastColumn</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">B</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">C</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">D</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">E</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">F</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">G</th><td>12</td><td>12</td><td>12</td></tr>
+<tr><th scope="row">H</th><td>12</td><td>12</td><td>12</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/qviewparsr-well-label/example.R" download="qviewparsr-well-label-example.R" class="no-external-icon">R script</a><a href="../../examples/qviewparsr-well-label/observations.csv" download="qviewparsr-well-label-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/qviewparsr-well-label/comparison.csv" download="qviewparsr-well-label-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/qviewparsr-well-label/comparison.png" download="qviewparsr-well-label-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4598)
+dat <- expand.grid(Row = 1:8, Column = 1:12)
+one <- purrr::map2_chr(dat$Row, dat$Column, function(i, j) qviewparsR::well_label(i, j))
+zero <- purrr::map2_chr(dat$Row, dat$Column, function(i, j) qviewparsR::well_label(i - 1, j - 1,
+                                                                                    zero_based = TRUE))
+dat$Label <- one
+tab <- purrr::map_dfr(1:8, function(i) {
+  idx <- dat$Row == i
+  data.frame(Row = LETTERS[i], Matched = sum(one[idx] == zero[idx]),
+             Distinct = length(unique(one[idx])), LastColumn = max(dat$Column[idx]))
+})
+stopifnot(identical(one, zero), !anyDuplicated(one))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Count distinct contributors after a sample query](../research-tools/molpathr-mp-query-samples.qmd)
+- [Check a numerical filter against an independent row count](../research-tools/molpathr-mp-query-variants.qmd)
+- [Reconcile row counts in a plate template](qviewparsr-read-qview-template.qmd)
+- [qviewparsR example and implementation](https://github.com/CTTIR/qviewparsR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

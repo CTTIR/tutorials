@@ -1,0 +1,123 @@
+---
+title: "Budget memory for magnified image grids · mssrscopR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much extra work does a larger image grid require?"
+categories:
+  - Spatial Image Analysis
+  - mssrscopR
+  - purrr
+---
+
+## How much extra work does a larger image grid require?
+
+Consider an image with one fixed side of 192 pixels and a variable second side. Magnification acts along both axes. Doubling the scale produces four times as many output pixels before the algorithm examines any neighbourhoods. If the number of offsets also grows, computational work can increase much faster than the pixel count.
+
+## Set up the calculation
+
+The calculation uses mssrscopR with purrr. Start with the supplied R script in an empty working directory. Find the call to mssr_estimate_resources and inspect the object passed to it before running the remaining lines. The input file contains 9 records. The results table has 9 rows, identified by the Grid column.
+
+Estimate the size of the output grid before starting reconstruction. A mask computed from the finished image can limit the area summarised downstream, but the reconstruction may still have allocated space for the entire grid. Keep the input dimensions, magnification factor and mask fraction as distinct settings. Each changes a different part of the calculation.
+
+## Read the comparison
+
+For the 64-pixel input side, doubling magnification raises the output from 12,288 to 49,152 pixels. The neighbourhood grows from twelve to 28 offsets. The resulting work estimate rises by more than a factor of nine. Peak memory grows more slowly here because the model also includes costs that vary little with image size.
+
+Pixels ranges from 12288 to 4.4237e+05. MiB ranges from 130.82 to 211.3. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Recover the pixel count as the product of input dimensions and the square of magnification. Multiply by the offset count to check the work column. Divide bytes by 1,048,576 to obtain mebibytes. This model estimates allocated buffers. The observed process peak can also include retained copies and other objects.
+
+## Try a change
+
+Compare a 256-pixel input at unit scale with a 64-pixel input at double scale. They have the same number of output pixels. Explain the different work estimates using the offset counts. Then vary the width parameter for smoothing and record whether that relationship changes.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/mssrscopr-mssr-estimate-resources/comparison.png" alt="Pixels, Offsets, Work, MiB by Grid. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pixels, Offsets, Work, MiB by Grid"><thead><tr><th scope="col">Grid</th><th scope="col">Pixels</th><th scope="col">Offsets</th><th scope="col">Work</th><th scope="col">MiB</th></tr></thead><tbody>
+<tr><th scope="row">64x1</th><td>12288</td><td>12</td><td>147456</td><td>130.8181</td></tr>
+<tr><th scope="row">128x1</th><td>24576</td><td>12</td><td>294912</td><td>133.6318</td></tr>
+<tr><th scope="row">256x1</th><td>49152</td><td>12</td><td>589824</td><td>139.2593</td></tr>
+<tr><th scope="row">64x2</th><td>49152</td><td>28</td><td>1376256</td><td>137.5779</td></tr>
+<tr><th scope="row">128x2</th><td>98304</td><td>28</td><td>2752512</td><td>147.1438</td></tr>
+<tr><th scope="row">256x2</th><td>196608</td><td>28</td><td>5505024</td><td>166.2756</td></tr>
+<tr><th scope="row">64x3</th><td>110592</td><td>48</td><td>5308416</td><td>148.8418</td></tr>
+<tr><th scope="row">128x3</th><td>221184</td><td>48</td><td>1.061683e+07</td><td>169.6609</td></tr>
+<tr><th scope="row">256x3</th><td>442368</td><td>48</td><td>2.123366e+07</td><td>211.2991</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mssrscopr-mssr-estimate-resources/example.R" download="mssrscopr-mssr-estimate-resources-example.R" class="no-external-icon">R script</a><a href="../../examples/mssrscopr-mssr-estimate-resources/observations.csv" download="mssrscopr-mssr-estimate-resources-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/mssrscopr-mssr-estimate-resources/comparison.csv" download="mssrscopr-mssr-estimate-resources-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mssrscopr-mssr-estimate-resources/comparison.png" download="mssrscopr-mssr-estimate-resources-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4462)
+dat <- expand.grid(Width = c(64, 128, 256), Amp = c(1, 2, 3))
+tab <- purrr::pmap_dfr(dat, function(Width, Amp) {
+  r <- mssrscopR::mssr_estimate_resources(c(Width, 192), fwhm = 3, amp = Amp)
+  stopifnot(r$output_pixels == Width * 192 * Amp^2)
+  data.frame(Grid = paste(Width, Amp, sep = "x"), Pixels = r$output_pixels,
+             Offsets = r$n_offsets, Work = r$estimated_work,
+             MiB = r$estimated_peak_bytes / 1024^2)
+})
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check the area retained by a relative mask](mssrscopr-mssr-mask.qmd)
+- [mssrscopR example and implementation](https://github.com/CTTIR/mssrscopR)
+- [purrr documentation and references](https://cran.r-project.org/package=purrr)

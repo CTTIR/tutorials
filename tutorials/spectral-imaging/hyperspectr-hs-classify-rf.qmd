@@ -1,0 +1,144 @@
+---
+title: "A random forest for a curved spectral boundary · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a forest trained at the edges of an image recover a curved label boundary in its centre?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - ranger
+  - yardstick
+---
+
+## The question
+
+Can a forest trained at the edges of an image recover a curved label boundary in its centre?
+
+The input is a simulated cube with thirty rows and thirty columns. A sinusoidal rule supplies upper and lower labels. Only the first five and last five columns participate in fitting. The central twenty columns form a contiguous test strip. The curve is deliberate. A classifier that recovers a straight dividing line will make locally predictable errors even when most labels are correct.
+
+The hs_classify_rf call hands the training spectra to ranger. A forest of 150 trees combines many partitions of the band values. Holding the seed and the number of threads fixed makes repeated fits easier to compare. The feature matrix carries spectra, while the row and column coordinates identify which predictions should be held out. Avoid including those coordinates as additional features unless the same location rule will apply in the intended use.
+
+The class map also contains fitted positions. The script excludes them before sending the two factors to yardstick. In column six the model gets 25 of 30 positions right. Upper recall is 0.75 and lower recall is one. The combination is possible because this column contains twenty upper labels and ten lower labels. Averaging the two recalls would give balanced accuracy, a different summary from the displayed fraction correct.
+
+## Reading the comparison
+
+Use the slider to compare the middle column with a column near either edge of the test strip. The row at column fifteen shows perfect classification. A single score over all 600 held-out positions would conceal that variation. Check the lowest recall as well as mean accuracy when missed positions from one side have different consequences.
+
+For a matched comparison, run the radial support vector example on the identical cube and split. Tabulate where the two maps disagree on the same positions. A choice between models needs separate tuning data and more than one image. Within this image even the test strip shares acquisition conditions with the fitted edges. Resample whole scenes for uncertainty about transfer to future images.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hyperspectR with ranger and yardstick">
+<h3>Explore hyperspectR with ranger and yardstick</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-classify-rf/comparison.png" alt="Accuracy, UpperRecall, LowerRecall by Column. Values are listed in the following table.">
+<details><summary>Results table · 20 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Accuracy, UpperRecall, LowerRecall by Column"><thead><tr><th scope="col">Column</th><th scope="col">Accuracy</th><th scope="col">UpperRecall</th><th scope="col">LowerRecall</th></tr></thead><tbody>
+<tr><th scope="row">6</th><td>0.8333333</td><td>0.75</td><td>1</td></tr>
+<tr><th scope="row">7</th><td>0.8333333</td><td>0.75</td><td>1</td></tr>
+<tr><th scope="row">8</th><td>0.8333333</td><td>0.75</td><td>1</td></tr>
+<tr><th scope="row">9</th><td>0.8333333</td><td>0.75</td><td>1</td></tr>
+<tr><th scope="row">10</th><td>0.8666667</td><td>0.7894737</td><td>1</td></tr>
+<tr><th scope="row">11</th><td>0.8666667</td><td>0.7894737</td><td>1</td></tr>
+<tr><th scope="row">12</th><td>0.9</td><td>0.8333333</td><td>1</td></tr>
+<tr><th scope="row">13</th><td>0.9333333</td><td>0.8823529</td><td>1</td></tr>
+<tr><th scope="row">14</th><td>0.9666667</td><td>0.9375</td><td>1</td></tr>
+<tr><th scope="row">15</th><td>1</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">16</th><td>0.9666667</td><td>1</td><td>0.9375</td></tr>
+<tr><th scope="row">17</th><td>0.9333333</td><td>1</td><td>0.8823529</td></tr>
+<tr><th scope="row">18</th><td>0.9</td><td>1</td><td>0.8333333</td></tr>
+<tr><th scope="row">19</th><td>0.8666667</td><td>1</td><td>0.7894737</td></tr>
+<tr><th scope="row">20</th><td>0.8666667</td><td>1</td><td>0.7894737</td></tr>
+<tr><th scope="row">21</th><td>0.8333333</td><td>1</td><td>0.75</td></tr>
+<tr><th scope="row">22</th><td>0.8333333</td><td>1</td><td>0.75</td></tr>
+<tr><th scope="row">23</th><td>0.8333333</td><td>1</td><td>0.75</td></tr>
+<tr><th scope="row">24</th><td>0.8333333</td><td>1</td><td>0.75</td></tr>
+<tr><th scope="row">25</th><td>0.8666667</td><td>1</td><td>0.7894737</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-classify-rf/example.R" download="hyperspectr-hs-classify-rf-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-classify-rf/observations.csv" download="hyperspectr-hs-classify-rf-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/hyperspectr-hs-classify-rf/comparison.csv" download="hyperspectr-hs-classify-rf-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-classify-rf/comparison.png" download="hyperspectr-hs-classify-rf-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectR)
+set.seed(2026)
+cube <- hs_example_cube()
+# Add a smooth change of shape to the boundary between the two labels.
+d <- dim(cube$data)
+spectra <- matrix(cube$data, ncol = d[3])
+# Use only the first and last part of the frame for training.
+coords <- expand.grid(i = seq_len(d[1]), j = seq_len(d[2]))
+labels <- matrix(ifelse(coords$i <= d[1]/2 + round(5*sin(coords$j*pi/15)), "upper", "lower"), d[1])
+train <- matrix(coords$j <= 5 | coords$j > d[2] - 5, d[1])
+fit <- hs_classify_rf(cube, labels, training_mask = train,
+                       num.trees = 150L, num.threads = 1L, seed = 2026L)
+dat <- cbind(coords, truth = as.vector(labels), training = as.vector(train),
+             predicted = as.vector(fit$class_map), as.data.frame(spectra))
+dat$truth <- factor(dat$truth)
+dat$predicted <- factor(dat$predicted, levels = levels(dat$truth))
+stopifnot(!anyNA(dat$predicted))
+test <- dat[!dat$training, ]
+tab <- purrr::map_dfr(split(test, test$j), function(z) {
+  data.frame(Column = z$j[1],
+    Accuracy = yardstick::accuracy_vec(z$truth, z$predicted),
+    UpperRecall = yardstick::sens_vec(z$truth, z$predicted, event_level = "second"),
+    LowerRecall = yardstick::spec_vec(z$truth, z$predicted, event_level = "second"))
+})
+stopifnot(all(tab$Accuracy >= 0 & tab$Accuracy <= 1))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [A radial support vector classifier for spectral pixels](hyperspectr-hs-classify-svm.qmd)
+- [hyperspectR example and implementation](https://github.com/CTTIR/hyperspectR)
+- [ranger package and references](https://cran.r-project.org/package=ranger)
+- [yardstick package and references](https://cran.r-project.org/package=yardstick)

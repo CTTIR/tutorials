@@ -1,6 +1,6 @@
 # #tutorials — Statistics & Bioinformatics
 
-Comprehensive, runnable tutorials in statistics and bioinformatics, with
+Tutorials and worked examples in statistics and bioinformatics, with
 R code throughout.
 
 **Live site:** <https://cttir.github.io/tutorials/>
@@ -9,7 +9,7 @@ R code throughout.
 
 The top-level navigation is organised around four pillars:
 
-- **Tutorials** — dropdown of all 16 topic areas, plus the full A–Z
+- **Tutorials** — 23 topic areas, twelve workflows, a package directory and a full topic
   index at `tutorials.qmd`.
 - **Applications** — interactive resources: the decision tree
   (wizard + static chart) and the 16 Shiny apps.
@@ -20,43 +20,29 @@ The top-level navigation is organised around four pillars:
 - **About** and **Impressum** — author and legal notice
   (per § 5 TMG).
 
-Every tutorial page automatically shows a **Related tutorials** block
+Tutorials with enough related material show a **Related tutorials** block
 at the bottom — the three closest tutorials by tag-Jaccard similarity,
 with a link back to the network graph for further exploration.
 
-## What's here
+## What’s here
 
-- **569 method pages** across 16 topic areas — from foundational
-  probability through Bayesian inference, survival analysis,
-  bioinformatics pipelines, and clinical biostatistics.
-- **Decision-tree section** — an interactive wizard plus a static
-  Mermaid chart that guide the reader from research question to the
-  appropriate statistical test, with reporting templates for each.
-- **Shiny apps** — one interactive companion app per topic area.
-- Every tutorial follows the same nine-section template
-  (Introduction → Prerequisites → Theory → Assumptions →
-  R Implementation → Output & Results → Interpretation → Practical Tips
-  → Reporting), so the reader always knows where to find what they
-  need.
+- 1,801 method and workflow pages, 30 decision guides and 16 Shiny guides.
+- [Find a method by package](https://cttir.github.io/tutorials/methods.html) covers 43 public R packages, with worked examples and links to alternative approaches.
+- The 46 exercises labelled **(simulation)** check the R interface and analyse artificial observations locally. External applications, models and devices are outside those calculations.
+- [Twelve learning paths](https://cttir.github.io/tutorials/workflows.html) connect the methods and explain which checks belong at each stage.
+- Each article has a downloadable R script, numeric inputs, comparison table and figure. A companion exercise illustrates a related question using its own data. Some original examples require optional dependencies, external data or a longer computation.
+- Interactive charts use the same numerical tables as their static counterparts. Selected matrix and image examples also have a grid view and a median-centred display.
 
-## Topic areas
-
-Statistical Foundations · Descriptive Statistics · Probability Theory ·
-Inferential Statistics · Sample Size & Power · Data Visualisation ·
-Regression & Modelling · Multivariate Methods · Time-Series Analysis ·
-Bayesian Statistics · Survival Analysis · Bioinformatics ·
-Machine Learning · Clinical Biostatistics · Meta-Analysis ·
-Experimental Design.
+The [topic registry](_data/topics.yml) lists the topic names. See the [example package versions](examples/packages.csv) for the R environment used by the separate downloadable exercises. Scripts adapt publicly available package examples and use synthetic or demonstration data.
 
 ## Building locally
 
-The site is built with [Quarto](https://quarto.org). R 4.4.1 and
-30 packages are pinned in `renv.lock`. The render hooks also need Python 3
+The site is built with [Quarto](https://quarto.org). The legacy `renv.lock` covers part of the collection. Install additional packages as specified in the relevant article. The render hooks also need Python 3
 and Node.js. CI uses Node 24 LTS for Pagefind and Lighthouse; Node 20 has
 reached end of life.
 
 ```bash
-# Restore R environment
+# Restore the baseline R environment
 Rscript -e 'renv::restore()'
 
 # Live preview (incremental, watches source files)
@@ -72,28 +58,28 @@ quarto render
 
 # Check rendered internal pages, fragments and referenced assets
 python scripts/check_site.py docs
-python -m unittest discover -s tests -p 'test_site_links.py'
+python -m unittest discover -s tests -p 'test_*.py'
 
 # Decision-tree wizard state-machine tests
 node --test scripts/wizard-test.mjs
 
-# Rebuild the tutorial manifest used by the Overview page and the
-# auto-injected "Related tutorials" block on every tutorial.
-python scripts/build_manifest.py    # writes js/tutorials-manifest.json
+# Check visible dates, article bodies, examples and site resources
+python scripts/check_articles.py --report vgwort_audit.csv
+python scripts/check_examples.py
+python scripts/check-no-counting-pixels.py
 ```
 
-Pull requests render the site and run the same build checks as main. Broken local
-navigation blocks the build; external URLs are not requested by this gate. Only
-main builds can upload and deploy the Pages artifact.
+Pull requests render the site and run the same checks as main. The link gate covers local URLs. Deployment uses the Pages artifact built from source on main.
 
-## Repository conventions
+## Adding an article
 
-- Content lives in `tutorials/<category>/<slug>.qmd` and
-  `decision-tree/...`.
-- All R examples must be runnable against the packages in `renv.lock`,
-  use `set.seed(42)` or `set.seed(2026)`, and avoid pseudocode.
-  decision-tree coverage map, and `ORIGINALITY.md` for the originality
-  statement.
+Place a method page in `tutorials/<category>/<slug>.qmd`. For decision guides use `decision-tree/` and for application guides use `shiny/`. Set `date` to the creation date and `date-modified` to the latest revision in ISO format. Preserve the original date when revising an existing page.
+
+Write at least 1,800 characters of coherent prose, including spaces, with a collection target near 3,000 and a standard deviation near 1,000. The rendered check excludes navigation, headings, dates, code, formulae, bibliographies, figures and tables. Length is an editorial measure. It does not certify eligibility for a payment.
+
+State the method, assumptions, alternatives, units, comparison and interpretation. Use a public example or simulate data locally with a recorded seed. Include complete R code for the exercise and the four local files in its own folder under `examples/`. For a package-specific lesson, pass the same data or fitted object to a well-established package in the field. Explain what each tool contributes. Match the estimand, units, direction, missing-data policy and numerical tolerance for direct comparisons. Distinguish an independent calculation from two interfaces to the same numerical engine. A chart alone cannot verify a method. Record direct dependencies and their versions in `examples/packages.csv`. Check claims against the actual output, including warnings. Keep private data, project identifiers and local paths out of the sources and downloads.
+
+Run `python scripts/build_indexes.py` before a full render when adding or removing pages. Quarto runs the graph, related-links and search index builders. Test keyboard operation, download links, static fallbacks, and narrow and wide layouts.
 
 ## Citation
 

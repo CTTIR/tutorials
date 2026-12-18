@@ -1,0 +1,126 @@
+---
+title: "Audit missing vectors after joining a publication list (simulation) · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which publication years lose the most records in a vector join?"
+categories:
+  - Multivariate Methods
+  - scimapR
+  - dplyr
+---
+
+## Which publication years lose the most records in a vector join?
+
+An enrichment step can return a vector for only part of a publication list. Dropping every unmatched row makes it difficult to see whether gaps are concentrated in a particular year. The example creates an inventory with exactly five records per year and a smaller table of successful matches.
+
+## Set up the calculation
+
+**Simulation.** The script checks the example call to scimapR::sm_enrich_specter against the installed R interface with match.call. Project-specific names in the quoted call are placeholders. The call stays unevaluated. The table and chart come from a separate calculation with dplyr on artificial data. No external model, instrument or service is run. The downloadable input has 25 records and the result has 5 rows.
+
+An analysis of document vectors starts with a list of publications, then links each available vector to its source. Preserve the document identifiers during that step. Missing entries change the set of possible neighbours, while a change in the coordinates can reorder neighbours even when the publication list stays fixed.
+
+## Read the comparison
+
+In 2020 one of five identifiers has a vector. The matched count increases by one each year until all five are present in 2024. The overall match count is fifteen out of 25. A plot built only from the matched rows would show an increase in the number of publications despite the constant source inventory.
+
+WithVector ranges from 1 to 5. Coverage ranges from 0.2 to 1. Open Explore relationships to compare two columns. Each point refers to one table row and the edge bars summarise the displayed values. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+Preserve the complete publication inventory on the left side of the join. Keep a separate state for an unavailable result and one that has not yet been requested. The exercise creates every identifier locally and sends nothing to an external catalogue.
+
+## Try a change
+
+Reverse the missingness pattern and recalculate the overall proportion. The same total coverage now accompanies the opposite trend. Add a duplicate identifier to the lookup table and inspect why a one-to-one relationship check should stop the join.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-enrich-specter/comparison.png" alt="WithVector, Missing, Coverage by Year. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="WithVector, Missing, Coverage by Year"><thead><tr><th scope="col">Year</th><th scope="col">WithVector</th><th scope="col">Missing</th><th scope="col">Coverage</th></tr></thead><tbody>
+<tr><th scope="row">2020</th><td>1</td><td>4</td><td>0.2</td></tr>
+<tr><th scope="row">2021</th><td>2</td><td>3</td><td>0.4</td></tr>
+<tr><th scope="row">2022</th><td>3</td><td>2</td><td>0.6</td></tr>
+<tr><th scope="row">2023</th><td>4</td><td>1</td><td>0.8</td></tr>
+<tr><th scope="row">2024</th><td>5</td><td>0</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-enrich-specter/example.R" download="scimapr-sm-enrich-specter-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-enrich-specter/observations.csv" download="scimapr-sm-enrich-specter-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/scimapr-sm-enrich-specter/comparison.csv" download="scimapr-sm-enrich-specter-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-enrich-specter/comparison.png" download="scimapr-sm-enrich-specter-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4639)
+# Inspect the installed interface. The call stays unevaluated.
+# The symbols in this example stand for objects supplied by a separate project.
+target <- scimapR::sm_enrich_specter
+planned <- quote(scimapR::sm_enrich_specter(corpus, replace = FALSE))
+matched <- match.call(definition = target, call = planned)
+print(matched)
+stopifnot(is.function(target))
+
+# A self-contained numerical exercise with simulated observations.
+dat <- data.frame(Year = rep(2020:2024, each = 5), Id = sprintf("R%02d", 1:25))
+available <- data.frame(Id = dat$Id[-c(1,2,3,4,6,7,8,11,12,16)], Present = 1)
+joined <- dplyr::left_join(dat, available, by = "Id", relationship = "one-to-one")
+tab <- dplyr::summarise(dplyr::group_by(joined, Year), WithVector = sum(!is.na(Present)),
+                        Missing = sum(is.na(Present)), Coverage = WithVector / dplyr::n())
+stopifnot(sum(tab$WithVector) == nrow(available), nrow(joined) == nrow(dat))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Check neighbour stability before comparing text embeddings (simulation)](scimapr-sm-embed-works.qmd)
+- [scimapR example and implementation](https://github.com/CTTIR/scimapR)
+- [dplyr documentation and references](https://cran.r-project.org/package=dplyr)

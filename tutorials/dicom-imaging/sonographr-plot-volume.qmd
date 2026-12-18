@@ -1,0 +1,136 @@
+---
+title: "Reading three orthogonal cuts through a volume · sonographR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Can a central slice represent an entire volume?"
+categories:
+  - "DICOM Imaging"
+  - sonographR
+  - purrr
+---
+
+## Can a central slice represent an entire volume?
+
+Choose one central index in each direction and draw the three planes passing through that position. The plots use physical coordinates derived from spacing. Independently sample fifteen slice positions along the third dimension and collect both the maximum intensity and the average in each plane.
+
+![Reading three orthogonal cuts through a volume](../../examples/sonographr-plot-volume/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `sonographR::plot_volume()` to follow the example. Peak ranges from 0.12 to 0.8. The first rows attaining those limits have Slice values 1 and 6, respectively. The top value occurs 9 times.
+
+Open **Explore relationships** and select Mean vertically. Switch the horizontal choice between row number and Peak. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+A small bright region can keep the peak high while contributing little to the plane average. Identify where the two summaries begin to diverge and move the intersection there. A narrow feature may lie between sampled slices. Repeat on every slice before concluding a region is absent. On an even-sized grid two central indices are possible, so retain the chosen convention.
+
+## From volume to a view
+
+Keep the original volume as the reference object and derive each display from that same source. Pixel counts on a rendered picture depend on the viewing direction and screen resolution. For measurements, return to the array and use the recorded physical spacing in all three directions. To test orientation, select a location away from the centre, follow its coordinates through the display and identify the same location in a second view.
+
+## Reproduce the result in R
+
+The accompanying extract contains 15 rows with the following fields in file order — `slice`. Running the R script in an empty folder also writes a separate view to detail.png. Keep both pictures beside the result table so that the original display can be compared with its numeric summary.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore plot_volume() with sonographR">
+<h3>Explore plot_volume() with sonographR</h3>
+<img class="example-static" loading="lazy" src="../../examples/sonographr-plot-volume/comparison.png" alt="Peak, Mean by Slice. Values are listed in the following table.">
+<details><summary>Results table · 15 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Peak, Mean by Slice"><thead><tr><th scope="col">Slice</th><th scope="col">Peak</th><th scope="col">Mean</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.12</td><td>0.12</td></tr>
+<tr><th scope="row">3</th><td>0.12</td><td>0.12</td></tr>
+<tr><th scope="row">4</th><td>0.12</td><td>0.12</td></tr>
+<tr><th scope="row">6</th><td>0.8</td><td>0.1647037</td></tr>
+<tr><th scope="row">8</th><td>0.8</td><td>0.2377407</td></tr>
+<tr><th scope="row">9</th><td>0.8</td><td>0.2641852</td></tr>
+<tr><th scope="row">11</th><td>0.8</td><td>0.2906296</td></tr>
+<tr><th scope="row">12</th><td>0.8</td><td>0.2931481</td></tr>
+<tr><th scope="row">14</th><td>0.8</td><td>0.278037</td></tr>
+<tr><th scope="row">16</th><td>0.8</td><td>0.2377407</td></tr>
+<tr><th scope="row">17</th><td>0.8</td><td>0.2062593</td></tr>
+<tr><th scope="row">19</th><td>0.8</td><td>0.1206296</td></tr>
+<tr><th scope="row">21</th><td>0.12</td><td>0.12</td></tr>
+<tr><th scope="row">22</th><td>0.12</td><td>0.12</td></tr>
+<tr><th scope="row">24</th><td>0.12</td><td>0.12</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/sonographr-plot-volume/example.R" download="sonographr-plot-volume-example.R" class="no-external-icon">R script</a><a href="../../examples/sonographr-plot-volume/observations.csv" download="sonographr-plot-volume-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/sonographr-plot-volume/comparison.csv" download="sonographr-plot-volume-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/sonographr-plot-volume/comparison.png" download="sonographr-plot-volume-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(sonographR)
+set.seed(2026)
+v <- sono_example("volume")
+centre <- floor((dim(v$values) + 1)/2)
+png("detail.png", 1440, 560, res = 132)
+plot_volume(v, at = centre, main = "Orthogonal views at the middle voxel")
+dev.off()
+dat <- data.frame(slice = unique(round(seq(1, dim(v$values)[3], length.out = 15))))
+tab <- purrr::map_dfr(dat$slice, function(k) {
+  z <- v$values[,,k]
+  data.frame(Slice = k, Peak = max(z, na.rm = TRUE), Mean = mean(z, na.rm = TRUE))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Identify the first sampled slice with the largest mean intensity. Use this index as the third coordinate in a second orthogonal view.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Slice[which.max(x$Mean)]
+```
+
+The result from the supplied file is **12**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Measuring a colour fraction inside a fixed region](../dicom-imaging/sonographr-colour-signal.qmd)
+- [Distinguishing an object’s width from its projected width](../dicom-imaging/sonographr-plot-surface.qmd)
+- [sonographR in the package guide](../../methods.qmd#sonographr) · [source for the example version](https://github.com/CTTIR/sonographR/tree/b26a45cb12643900dbcc450e86f9ea17e0ff1a54) · [R package versions](../../examples/packages.csv)

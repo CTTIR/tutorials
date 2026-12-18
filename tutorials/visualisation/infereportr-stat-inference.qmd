@@ -1,0 +1,127 @@
+---
+title: "Keep multiple comparison labels aligned after a row shuffle · infereportR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How can a figure retain the right probability when rows are reordered?"
+categories:
+  - Data Visualisation
+  - infereportR
+  - ggplot2
+---
+
+## How can a figure retain the right probability when rows are reordered?
+
+Three planned comparisons share a common reference group. Each comparison receives a stable pair label. The example computes Welch probabilities, applies the Holm adjustment across the full family and passes the adjusted values to the plotting layer. The positions table is then deliberately shuffled.
+
+## Set up the calculation
+
+The calculation uses infereportR with ggplot2. Start with the supplied R script in an empty working directory. Find the call to stat_inference and inspect the object passed to it before running the remaining lines. The script uses the plot object in memory. The downloadable comparison figure shows the numerical checks on a separate set of axes. The input file contains 72 records. The results table has 3 rows, identified by the Pair column.
+
+There are two separate tables in this example. The inference table identifies the contrast and its numerical result. The layout table supplies coordinates in the current display. Keeping their roles separate means a change to the bracket height or the display order can be tested independently of the statistical calculation. For a figure with several panels, add the panel key to the comparison identifier and verify that the combined key is unique.
+
+## Read the comparison
+
+The first comparison has a much larger adjusted probability than the next two. The latter share an adjusted value even though the raw values differ. Matching on row position could put the distinctive label on the wrong bracket. Inspect the reference group at the left endpoint and the group identified by the right endpoint.
+
+Raw ranges from 0.01945 to 0.61559. Adjusted ranges from 0.058349 to 0.61559. Select a row in the chart to read the values together. The panels use separate vertical scales. For an exact comparison, read the results CSV before rounding the numbers for display.
+
+## Check the result
+
+The reported probability field is explicitly populated with the adjusted values. The raw values remain in the comparison table for reconstruction. The plotted brackets depend on the mapping from comparison identifiers to positions. A row-count check cannot detect a label swap, so inspect the displayed bracket endpoints alongside the source table.
+
+## Try a change
+
+Change the display order of the four groups and rebuild the coordinate table from the factor levels. Retain the original pair identifiers. Show that both the intended endpoints and their adjusted values remain linked. Add a check for duplicate identifiers before joining the results.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Compare the calculated values">
+<h3>Compare the calculated values</h3>
+<img class="example-static" loading="lazy" src="../../examples/infereportr-stat-inference/comparison.png" alt="Right, Raw, Adjusted by Pair. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Right, Raw, Adjusted by Pair"><thead><tr><th scope="col">Pair</th><th scope="col">Right</th><th scope="col">Raw</th><th scope="col">Adjusted</th></tr></thead><tbody>
+<tr><th scope="row">A-B</th><td>2</td><td>0.6155931</td><td>0.6155931</td></tr>
+<tr><th scope="row">A-C</th><td>3</td><td>0.02136945</td><td>0.05834888</td></tr>
+<tr><th scope="row">A-D</th><td>4</td><td>0.01944963</td><td>0.05834888</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infereportr-stat-inference/example.R" download="infereportr-stat-inference-example.R" class="no-external-icon">R script</a><a href="../../examples/infereportr-stat-inference/observations.csv" download="infereportr-stat-inference-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/infereportr-stat-inference/comparison.csv" download="infereportr-stat-inference-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infereportr-stat-inference/comparison.png" download="infereportr-stat-inference-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(4420)
+dat <- data.frame(group=rep(LETTERS[1:4],each=18),
+                  value=rnorm(72)+rep(c(0,.15,.6,1),each=18))
+tab <- purrr::map_dfr(2:4,function(i) {
+  v <- dat$value[dat$group=="A"]
+  u <- dat$value[dat$group==LETTERS[i]]
+  data.frame(Pair=paste0("A-",LETTERS[i]),Right=i,Raw=t.test(v,u)$p.value)
+})
+tab$Adjusted <- p.adjust(tab$Raw,"holm")
+x <- infercalcR::new_inference_result(
+  data.frame(row_id=tab$Pair,p.value=tab$Adjusted,status="ok"),
+  list(method_id="example"))
+positions <- data.frame(row_id=tab$Pair,xmin=1,xmax=tab$Right,
+                        y_position=max(dat$value)+.55*(1:3))
+fig <- ggplot2::ggplot(dat,ggplot2::aes(group,value))+ggplot2::geom_point()+
+  infereportR::stat_inference(x,positions[c(2,3,1),])
+print(fig)
+out <- ggplot2::ggplot_build(fig)$data
+stopifnot(length(out)>=2,all(tab$Adjusted>=tab$Raw))
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Connect a fitted estimate to a bracket on a figure](infereportr-annotate-inference.qmd)
+- [infereportR example and implementation](https://github.com/CTTIR/infereportR)
+- [ggplot2 documentation and references](https://cran.r-project.org/package=ggplot2)

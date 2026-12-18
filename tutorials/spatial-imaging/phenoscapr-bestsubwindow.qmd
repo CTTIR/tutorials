@@ -1,0 +1,122 @@
+---
+title: "Searching for a dense subwindow at several step sizes · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "How much does the search grid affect the best local count?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## How much does the search grid affect the best local count?
+
+Inside a fixed field, search for a window of width twenty containing many class B points. The step determines which candidate centres can be visited. A smaller step usually entails many more evaluations in two dimensions. Counts and coordinates reveal different aspects of the result.
+
+## Inspect the comparison
+
+Use `phenoscapR::BestSubWindow()` to follow the example. Look for Step 20 and 2 in the table. These give the low and high values of Hits, respectively 7 and 9. CentreX ranges from 30 to 60. The first rows attaining those limits have Step values 20 and 10, respectively. Select Step 5 to see how the values line up in a single case. Its readings are Hits 8, CentreX 55, CentreY 80.
+
+Use **Show changes** to subtract the values for Step 2 from every row. At 20 the change in Hits is -2, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Two steps may yield identical maxima at different centres. The grids need not be nested, so a change of step can remove a previously available candidate. Compare a step of ten with five before comparing five with four. A maximum chosen by scanning the field is biased upward as an estimate for a prespecified window. Evaluate a chosen centre on a fresh pattern to study generalisation.
+
+## Separate the field from its partition
+
+Plot the complete field on equal horizontal and vertical scales before inspecting the chosen subsets. Keep the viewport fixed when changing a tuning parameter. If the partition changes, record both the objects that changed assignment and the area affected. A large region can contain only a few points. A small shift in a dense area can reassign many of them. The preferred stability measure depends on whether the scientific unit is a point or a location.
+
+## Reproduce the result in R
+
+The accompanying extract contains 160 rows with the following fields in file order — `x`, `y`, `class`. The script reconstructs the full example, including any settings that cannot be represented in the flat extract. Run it in an empty directory to keep the exported files together.
+
+The downloadable R file includes the data setup, the calculation and the ggplot2 panel. Compare the saved table with the values above using the original row order. For an interactive R session with plotly installed, the final call adds a second view with point labels on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore BestSubWindow() with phenoscapR">
+<h3>Explore BestSubWindow() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-bestsubwindow/comparison.png" alt="Hits, CentreX, CentreY by Step. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Hits, CentreX, CentreY by Step"><thead><tr><th scope="col">Step</th><th scope="col">Hits</th><th scope="col">CentreX</th><th scope="col">CentreY</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>9</td><td>46</td><td>84</td></tr>
+<tr><th scope="row">4</th><td>8</td><td>46</td><td>82</td></tr>
+<tr><th scope="row">5</th><td>8</td><td>55</td><td>80</td></tr>
+<tr><th scope="row">8</th><td>8</td><td>58</td><td>82</td></tr>
+<tr><th scope="row">10</th><td>8</td><td>60</td><td>80</td></tr>
+<tr><th scope="row">20</th><td>7</td><td>30</td><td>50</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-bestsubwindow/example.R" download="phenoscapr-bestsubwindow-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-bestsubwindow/observations.csv" download="phenoscapr-bestsubwindow-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-bestsubwindow/comparison.csv" download="phenoscapr-bestsubwindow-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-bestsubwindow/comparison.png" download="phenoscapr-bestsubwindow-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(x = runif(160,0,100), y = runif(160,0,100),
+                  class = sample(c("A","B","C"), 160, TRUE))
+tab <- purrr::map_dfr(c(2,4,5,8,10,20), function(step) {
+  b <- BestSubWindow(dat, c(50,50), 100, 20,
+                     filter = list(class = "B"), step = step)
+  data.frame(Step = step, Hits = b$n, CentreX = b$x, CentreY = b$y)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Identify how many distinct window centres achieve the largest recorded count. Equal counts can mask multiple locations.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+nrow(unique(x[x$Hits == max(x$Hits), c("CentreX","CentreY")]))
+```
+
+The result from the supplied file is **1**. This calculation reads the exported result values directly, so it can also be run in a fresh R session using only the results CSV. Save it as `comparison.csv` in the working directory. Recomputing from the rounded display instead can change the last digits.
+
+## Further reading
+
+- [Checking nearest partners with a second search engine](../spatial-imaging/phenoscapr-nearestpartnerpairs.qmd)
+- [Moving the origin of a density grid](../spatial-imaging/phenoscapr-densestgridwindow.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)

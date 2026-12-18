@@ -83,7 +83,7 @@ def _ignore_topic_indexes() -> int:
     Returns the number of files actually rewritten this pass.
     """
     n = 0
-    for index in (DOCS / "tutorials").glob("*/index.html"):
+    for index in (DOCS / "tutorials").rglob("index.html"):
         text = index.read_text(encoding="utf-8", errors="replace")
         new, count = _BODY_OPEN_RE.subn(
             r'<body data-pagefind-ignore="all"\1>', text, count=1

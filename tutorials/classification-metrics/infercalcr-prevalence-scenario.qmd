@@ -1,0 +1,122 @@
+---
+title: "Projecting a confusion table into a new population"
+date: "2026-12-18"
+date-modified: "2026-12-18"
+description: "Which parts of a classification table can be carried into a prevalence scenario?"
+categories:
+  - Classification Metrics
+  - infercalcR
+  - purrr
+---
+
+## The question
+
+Which parts of a classification table can be carried into a prevalence scenario?
+
+The source table contains forty-two true positives, eight missed events, fifteen false positives and eighty-five true negatives. Dividing within the two observed outcome groups yields sensitivity 0.84 and a false positive rate of 0.15. The event fraction in the source is one third.
+
+## Setting up the calculation
+
+The infercalcR function `prevalence_scenario()` supplies the starting point. The prevalence scenario keeps those conditional rates and constructs an expected population of one thousand for each target event fraction. At a rate of 0.1 there are 84 expected true positives and 135 false positives. Dividing 84 by their sum gives a positive predictive value near 0.384. The direct calculation in the script uses fractions and therefore agrees independently of the chosen population size.
+
+A practical assessment varies the two conditional rates as well as the assumed event fraction. Begin by changing just the false positive rate and saving the original result. At low prevalence the non-event population is large, so even a small increase in its selection rate can materially alter the composition of the selected group. When the rates have been estimated from data, account for their uncertainty separately from this scenario analysis.
+
+## What the table shows
+
+There are 9 settings in the comparison. At Rate 0.5 the calculation gives PPV 0.84848, NPV 0.84158, Check 0.84848. Across the full grid the largest absolute difference between PPV and Check is below one part in a billion. The comparison uses the unrounded numbers in the script.
+
+Expected counts can be fractional. Rounding them before recomputing a predictive value introduces an avoidable discrepancy, especially for small target populations. Report the source denominator separately. Expanding expected counts to a larger target does not create information about uncertainty in the original rates.
+
+## A check to try
+
+To check invariance to population size, change the scenario total to ten thousand while keeping the same proportions. Expected counts increase tenfold. The two predictive values should remain unchanged. A change in the values would point to rounding, weighting or an inconsistent use of the original counts.
+
+<!-- lab:start -->
+
+## Reproduce the figure and table {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore prevalence_scenario with infercalcR">
+<h3>Explore prevalence_scenario with infercalcR</h3>
+<img class="example-static" loading="lazy" src="../../examples/infercalcr-prevalence-scenario/comparison.png" alt="PPV, NPV, Check by Rate. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="PPV, NPV, Check by Rate"><thead><tr><th scope="col">Rate</th><th scope="col">PPV</th><th scope="col">NPV</th><th scope="col">Check</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>0.3835616</td><td>0.9795134</td><td>0.3835616</td></tr>
+<tr><th scope="row">0.2</th><td>0.5833333</td><td>0.9550562</td><td>0.5833333</td></tr>
+<tr><th scope="row">0.3</th><td>0.7058824</td><td>0.9253499</td><td>0.7058824</td></tr>
+<tr><th scope="row">0.4</th><td>0.7887324</td><td>0.8885017</td><td>0.7887324</td></tr>
+<tr><th scope="row">0.5</th><td>0.8484848</td><td>0.8415842</td><td>0.8484848</td></tr>
+<tr><th scope="row">0.6</th><td>0.893617</td><td>0.7798165</td><td>0.893617</td></tr>
+<tr><th scope="row">0.7</th><td>0.92891</td><td>0.6948229</td><td>0.92891</td></tr>
+<tr><th scope="row">0.8</th><td>0.957265</td><td>0.5704698</td><td>0.957265</td></tr>
+<tr><th scope="row">0.9</th><td>0.9805447</td><td>0.371179</td><td>0.9805447</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/infercalcr-prevalence-scenario/example.R" download="infercalcr-prevalence-scenario-example.R" class="no-external-icon">R script</a><a href="../../examples/infercalcr-prevalence-scenario/observations.csv" download="infercalcr-prevalence-scenario-observations.csv" class="no-external-icon">Numeric extract CSV</a><a href="../../examples/infercalcr-prevalence-scenario/comparison.csv" download="infercalcr-prevalence-scenario-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/infercalcr-prevalence-scenario/comparison.png" download="infercalcr-prevalence-scenario-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(infercalcR)
+set.seed(2026)
+dat <- data.frame(rate=seq(.1,.9,.1),tp=42,fn=8,fp=15,tn=85)
+tab <- purrr::map_dfr(dat$rate,function(p) {
+  counts <- unlist(dat[1,c("tp","fn","fp","tn")])
+  z <- prevalence_scenario(counts, prevalence=p, n_total=1000)
+  get <- function(id) z$value[z$metric_id==id]
+  data.frame(Rate=p,PPV=get("ppv"),NPV=get("npv"),Check=.84*p/(.84*p+.15*(1-p)))
+})
+stopifnot(max(abs(tab$PPV - tab$Check)) < 1e-8)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## Further reading
+
+- [Finding the event rate with the largest predictive-value gain](infercalcr-ppv-gap-max-prevalence.qmd)
+- [infercalcR source and examples](https://github.com/CTTIR/infercalcR)
+- [purrr package documentation](https://cran.r-project.org/package=purrr)

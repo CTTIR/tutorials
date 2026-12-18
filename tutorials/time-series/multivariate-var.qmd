@@ -1,6 +1,7 @@
 ---
 title: Vector Autoregression (VAR)
 date: "2026-04-17"
+date-modified: "2026-12-18"
 description: Multivariate time series where each variable depends on lags of all variables
 categories:
   - Time Series Analysis
@@ -54,6 +55,96 @@ plot(fc)
 ## Interpretation
 
 A reporting sentence: "VARselect identified $p = 2$ as the AIC- and HQ-optimal lag order for the four-variate Canada series; the VAR(2) model produced eight-quarter forecasts with prediction intervals that widen from $\pm 0.5$ % at one quarter to $\pm 1.8$ % at eight, with the multivariate covariance structure preserving the empirical co-movements between employment, GDP, and inflation." Always state the lag selection criterion and the deterministic specification (constant, trend, or both).
+
+<!-- lab:start -->
+
+## Companion exercise {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore time dependence in a simulated series">
+<h3>Explore time dependence in a simulated series</h3>
+<p>This separate exercise has its own data. The downloadable script reproduces the figure and table in this section.</p>
+<img class="example-static" loading="lazy" src="../../examples/multivariate-var/comparison.png" alt="Correlation, DifferenceRMSE by Lag. Values are listed in the following table.">
+<details><summary>Results table · 12 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Correlation, DifferenceRMSE by Lag"><thead><tr><th scope="col">Lag</th><th scope="col">Correlation</th><th scope="col">DifferenceRMSE</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.6228513</td><td>0.7605305</td></tr>
+<tr><th scope="row">2</th><td>0.3829811</td><td>0.9698066</td></tr>
+<tr><th scope="row">3</th><td>-0.02597835</td><td>1.253152</td></tr>
+<tr><th scope="row">4</th><td>-0.2779831</td><td>1.399333</td></tr>
+<tr><th scope="row">5</th><td>-0.5641942</td><td>1.559257</td></tr>
+<tr><th scope="row">6</th><td>-0.653893</td><td>1.612202</td></tr>
+<tr><th scope="row">7</th><td>-0.5990776</td><td>1.586195</td></tr>
+<tr><th scope="row">8</th><td>-0.3634182</td><td>1.462139</td></tr>
+<tr><th scope="row">9</th><td>0.009721198</td><td>1.221633</td></tr>
+<tr><th scope="row">10</th><td>0.3343562</td><td>0.9712736</td></tr>
+<tr><th scope="row">11</th><td>0.5738281</td><td>0.7361142</td></tr>
+<tr><th scope="row">12</th><td>0.5921076</td><td>0.7097176</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/multivariate-var/example.R" download="multivariate-var-example.R" class="no-external-icon">R script</a><a href="../../examples/multivariate-var/observations.csv" download="multivariate-var-observations.csv" class="no-external-icon">Inputs CSV</a><a href="../../examples/multivariate-var/comparison.csv" download="multivariate-var-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/multivariate-var/comparison.png" download="multivariate-var-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(13160184)
+time <- 1:96
+signal <- sin(2*pi*time/12)
+dat <- data.frame(time, signal, value = signal + rnorm(96, sd = .45))
+ac <- acf(dat$value, lag.max = 12, plot = FALSE)
+lags <- 1:12
+err <- sapply(lags, function(h) {
+  delta <- diff(dat$value, lag = h)
+  sqrt(mean(delta^2))
+})
+tab <- data.frame(Lag = lags, Correlation = as.numeric(ac$acf)[-1],
+                  DifferenceRMSE = err)
+
+# Save inputs, a readable comparison table and a panel for each scale.
+stopifnot(nrow(dat) > 0, nrow(tab) > 1, all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 5)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+draw_panels <- function(t) {
+  cols <- c("#006F73", "#9B4431", "#494E9D", "#764170")
+  old <- par(mfrow = c(ncol(t) - 1, 1), mar = c(3, 5, 2, 1),
+             las = 1, fg = "#21434A", col.axis = "#21434A")
+  on.exit(par(old))
+  rows <- seq_len(nrow(t))
+  ticks <- unique(round(seq(1, nrow(t), length.out = min(7, nrow(t)))))
+  for (j in seq_len(ncol(t) - 1)) {
+    y <- t[[j + 1]]
+    plot(rows, y, type = "n", xlab = "", ylab = "", xaxt = "n",
+         bty = "n", ylim = range(c(0, y)))
+    abline(h = axTicks(2), col = "#DFE9E9")
+    axis(1, at = ticks, labels = t[[1]][ticks], tick = FALSE)
+    segments(rows, 0, rows, y, col = cols[j], lwd = 2)
+    points(rows, y, pch = 19, cex = 1.3, col = cols[j])
+    title(main = names(t)[j + 1], adj = 0, col.main = cols[j])
+  }
+}
+png("comparison.png", width = 1120, height = 340 * (ncol(tab) - 1),
+    res = 130, bg = "white")
+draw_panels(tab)
+dev.off()
+# Compare table columns on separate scales in ggplot2.
+series <- stack(tab[-1])
+series$row <- rep(seq_len(nrow(tab)), ncol(tab) - 1)
+view <- ggplot2::ggplot(series, ggplot2::aes(x = row, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = row, yend = 0), colour = "#80BDB5") +
+  ggplot2::geom_point(colour = "#006F73", size = 2) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y") +
+  ggplot2::labs(x = "Row in comparison table", y = NULL) +
+  ggplot2::theme_minimal()
+print(view)
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(view))
+}
+```
+
+:::
+
+<!-- lab:end -->
 
 ## Practical Tips
 
