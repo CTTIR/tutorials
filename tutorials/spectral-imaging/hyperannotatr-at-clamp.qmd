@@ -1,0 +1,138 @@
+---
+title: "How much of a moving rectangle remains visible? · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "When does the image boundary start changing an area measurement?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - sf
+---
+
+## When does the image boundary start changing an area measurement?
+
+A rectangle spanning ten units is displaced horizontally across an image of ten units. The height of the rectangle remains fixed at eight, so the exact overlap follows from the width of the intersection of two intervals. The example compares that calculation with the area returned by sf after clipping the polygon.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_clamp()` to follow the example. Retained ranges from 40 to 80. The first rows attaining those limits have Start values -5 and 0, respectively.
+
+Open **Explore relationships** and select Lost vertically. Switch the horizontal choice between row number and Retained. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+The largest retained area occurs when both horizontal edges fit. Offsets of equal magnitude give the same loss on opposite sides in this example. Repeat with a narrower rectangle to obtain a flat region around the maximum. Keep the unclipped area in the denominator when estimating the fraction lost.
+
+## An independent geometry check with sf
+
+For a rectangular test case keep the intended corners in a plain numeric table. Convert the result to coordinates with sf and calculate the distance from each original corner to its corresponding output corner. Polygon operations sometimes reverse winding or move the starting vertex. Match corners by their role or compare the full boundary as a set before subtracting rows. A closed ring contains a repeated endpoint. Including that endpoint twice in a mean gives one location extra weight. Point examples avoid the duplication and make a good first test of a proposed coordinate convention.
+
+## Reproduce the result in R
+
+The accompanying extract contains 11 rows with the following fields in file order — `left`, `right`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_clamp() with hyperannotatR">
+<h3>Explore at_clamp() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-clamp/comparison.png" alt="Retained, Lost by Start. Values are listed in the following table.">
+<details><summary>Results table · 11 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Retained, Lost by Start"><thead><tr><th scope="col">Start</th><th scope="col">Retained</th><th scope="col">Lost</th></tr></thead><tbody>
+<tr><th scope="row">-5</th><td>40</td><td>40</td></tr>
+<tr><th scope="row">-4</th><td>48</td><td>32</td></tr>
+<tr><th scope="row">-3</th><td>56</td><td>24</td></tr>
+<tr><th scope="row">-2</th><td>64</td><td>16</td></tr>
+<tr><th scope="row">-1</th><td>72</td><td>8</td></tr>
+<tr><th scope="row">0</th><td>80</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>72</td><td>8</td></tr>
+<tr><th scope="row">2</th><td>64</td><td>16</td></tr>
+<tr><th scope="row">3</th><td>56</td><td>24</td></tr>
+<tr><th scope="row">4</th><td>48</td><td>32</td></tr>
+<tr><th scope="row">5</th><td>40</td><td>40</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-clamp/example.R" download="hyperannotatr-at-clamp-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-clamp/observations.csv" download="hyperannotatr-at-clamp-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-clamp/comparison.csv" download="hyperannotatr-at-clamp-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-clamp/comparison.png" download="hyperannotatr-at-clamp-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(left=-5:5,right=5:15)
+tab <- purrr::map_dfr(dat$left, function(x) {
+  a <- at_roi_rect(x,1,x+10,9,label="box")
+  b <- at_clamp(a,dims=c(10,10))
+  area <- as.numeric(sf::st_area(b$geometry))
+  expected <- (min(10,x+10)-max(0,x))*8
+  stopifnot(abs(area-expected)<1e-6)
+  data.frame(Start=x,Retained=area,Lost=80-area)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Verify the original area by adding retained and lost area and taking the largest absolute discrepancy from 80.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Retained+x$Lost-80))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## The coordinate system and its limits
+
+In hyperannotatR, all coordinates refer to image pixels. With the origin at the top-left corner of the image, `x` increases to the right and `y` increases *downward*, following the raster convention used by cameras, microscopes and most image libraries. This is the mirror image of the GIS convention, in which `y` increases upward. When exchanging geometry with GIS tools, apply `at_flip_y()` at the point of transfer.
+
+Each constructor clears the CRS when finalising the geometry and applies `sf::st_make_valid()` with a warning if the resulting geometry is topologically invalid. ROIs created in R are therefore valid by construction. Geometry from other sources, such as imported GeoJSON, a QuPath project or a hand-edited file, carries no such guarantee, so hyperannotatR provides an explicit audit.
+
+`at_fix_geometry()` corrects the geometries where possible. Issues it cannot repair, such as zero-area rings or `NA` coordinates, are left in place and reported. To confine a single ROI to the image without the other repairs, use `at_clamp()`.
+
+## Further reading
+
+- [Changing the origin of image coordinates](../spectral-imaging/hyperannotatr-at-flip-y.qmd)
+- [Bounding the displacement from grid snapping](../spectral-imaging/hyperannotatr-at-snap.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)
+- hyperannotatR documentation · [The coordinate system](https://github.com/CTTIR/hyperannotatR/blob/c31b7443000ece885524f13f2d27ad6eb5564978/vignettes/annotation-model.Rmd)

@@ -1,0 +1,150 @@
+---
+title: "Catching a self-intersection before automatic repair · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why can a valid project contain evidence of an invalid input?"
+categories:
+  - "Spatial Image Analysis"
+  - segmantR
+  - sf
+---
+
+## Why can a valid project contain evidence of an invalid input?
+
+Displace one vertex of a four-sided polygon until two edges intersect. The example gives the same raw coordinates to sf and to the region constructor. The first path checks validity before any repair. The second path checks the project after the constructor has had a chance to change the shape.
+
+## Inspect the comparison
+
+Use `segmantR::sg_roi_check_geometry()` to follow the example. Look for Edge 15 and 3 in the table. These give the low and high values of Area, respectively 93.05263 and 168. Invalid ranges from 0 to 1. The first rows attaining those limits have Edge values 3 and 11, respectively. The top value occurs 5 times.
+
+Follow Area and Invalid together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Edge before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Five warnings are intentional. Each names a repair and explains why the later project inspection can return zero findings. Keep a copy of the input vertices and inspect the separate pieces returned by the repair before accepting the area. A reconstructed boundary can differ from the intended drawing.
+
+## Two kinds of error records
+
+A geometry check can flag the same object more than once. Keep a table with one row per finding and a second with one row per inspected object, including objects with no findings. Join them on the image and object keys before computing a fraction affected. An empty issue table has several possible explanations. The project may be clean, the intended layer may be empty, or an earlier operation may have changed the geometry. A test case containing a known violation alongside a known valid example distinguishes these situations.
+
+## Why area alone can miss a boundary change
+
+A translation leaves the area of a shape unchanged even if the overlap with its original position becomes tiny. In a separate experiment, keep a copy of the initial outline and bring the transformed result into the same coordinate system. Plot both boundaries together and measure the area of their symmetric difference. For objects with multiple components, also compare the number of pieces and any interior holes. These diagnostics distinguish a scale error from a shift and from a change of topology. Give the smallest meaningful error in physical units before choosing a tolerance.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `Edge`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_roi_check_geometry() with segmantR">
+<h3>Explore sg_roi_check_geometry() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-check-geometry/comparison.png" alt="Invalid, Findings, Area by Edge. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Invalid, Findings, Area by Edge"><thead><tr><th scope="col">Edge</th><th scope="col">Invalid</th><th scope="col">Findings</th><th scope="col">Area</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>0</td><td>0</td><td>168</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>0</td><td>152</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>0</td><td>136</td></tr>
+<tr><th scope="row">9</th><td>0</td><td>0</td><td>120</td></tr>
+<tr><th scope="row">11</th><td>1</td><td>0</td><td>105.0667</td></tr>
+<tr><th scope="row">13</th><td>1</td><td>0</td><td>96.47059</td></tr>
+<tr><th scope="row">15</th><td>1</td><td>0</td><td>93.05263</td></tr>
+<tr><th scope="row">17</th><td>1</td><td>0</td><td>93.33333</td></tr>
+<tr><th scope="row">19</th><td>1</td><td>0</td><td>96.34783</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-check-geometry/example.R" download="segmantr-sg-roi-check-geometry-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-check-geometry/observations.csv" download="segmantr-sg-roi-check-geometry-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/segmantr-sg-roi-check-geometry/comparison.csv" download="segmantr-sg-roi-check-geometry-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-check-geometry/comparison.png" download="segmantr-sg-roi-check-geometry-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+dat <- data.frame(Edge=seq(3,19,2))
+tab <- purrr::map_dfr(dat$Edge,function(y) {
+  points <- rbind(c(2,2),c(18,y),c(18,10),c(2,16),c(2,2))
+  roi <- sg_roi_polygon(points,label="box")
+  layer <- sg_roi_layer_add(sg_roi_layer("frame"),roi)
+  project <- sg_roi_project(sg_roi_frame(c(20,20)),layer)
+  issues <- sg_roi_check_geometry(project)
+  geom <- sf::st_sfc(sf::st_polygon(list(points)))
+  data.frame(Edge=y,Invalid=as.integer(!sf::st_is_valid(geom)),
+             Findings=nrow(issues),Area=as.numeric(sf::st_area(sf::st_make_valid(geom))))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count cases in which the raw polygon was invalid and the subsequent project check was clear.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Invalid==1 & x$Findings==0)
+```
+
+The result from the supplied file is **5**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Diagnosing invalid regions before exchange
+
+**`sg_roi_validate()`**
+
+Check that each layer name is unique, that each ROI identifier is unique across the project and that every geometry is valid.
+
+**`sg_roi_fix_geometry()`**
+
+For invalid ROIs, apply `sf::st_make_valid()`, which also removes consecutive duplicate vertices, and clamp any vertices outside the image to its bounds, reporting the changes.
+
+### `sg_import_interchange()`
+
+The function reads and verifies a segmantR interchange bundle or a single GeoJSON, integer TIFF, measurement CSV or RDS file and returns the imported objects with a report. Imported masks are always staged and never replace reviewed data (see `sg_replace_mask()`).
+
+For a bundle, verification covers the inventory (missing, extra, duplicate, resized or modified files, unsafe paths and symbolic links), the optional `expected_digest`, the schema family and major version, JSON Schema, asset hashes, TIFF dtype, shape and orientation, the background code, completeness of the label legend, plane consistency, the content digest and revision, GeoJSON object IDs and exact agreement of the geometry with the TIFF, and measurement object IDs.
+
+## Further reading
+
+- [Preserving physical area across pyramid levels](../spatial-imaging/segmantr-sg-roi-rescale.qmd)
+- [Sensitivity of containment to a boundary tolerance](../spatial-imaging/segmantr-sg-roi-check-containment.qmd)
+- [segmantR in the package guide](../../methods.qmd#segmantr) · [source for the example version](https://github.com/CTTIR/segmantR/tree/ff58eaa5cd82db73db9e3c03aa354a833a2e8138) · [R package versions](../../examples/packages.csv)
+- segmantR documentation · [`sg_roi_validate()`](https://github.com/CTTIR/segmantR/blob/570691289524acbc5d7c8ce1061f3f2dd3dd031e/man/sg_roi_validate.Rd) · [`sg_roi_fix_geometry()`](https://github.com/CTTIR/segmantR/blob/570691289524acbc5d7c8ce1061f3f2dd3dd031e/man/sg_roi_fix_geometry.Rd) · [`sg_import_interchange()`](https://github.com/CTTIR/segmantR/blob/2526badfc6caa78a0bbfd8f35930057aac52dee0/man/sg_import_interchange.Rd)

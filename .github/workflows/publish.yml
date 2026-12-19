@@ -38,6 +38,8 @@ jobs:
       - uses: quarto-dev/quarto-actions/setup@v2
       - name: Render
         run: quarto render
+      - name: Check article metadata and canonical addresses
+        run: python scripts/stage_edition.py --full
       # Phase 9a CI gates. Front-matter validation is enforced inside
       # build_graph.py (which runs in pre-render) so a metadata error
       # already aborts the render with a file-specific message. These
@@ -87,7 +89,7 @@ jobs:
         run: python scripts/check_articles.py --report vgwort_audit.csv
       - name: Verify worked examples and downloads
         run: python scripts/check_examples.py
-      - name: Verify the site remains free of counting pixels
+      - name: Check the unmarked build before publication
         run: python scripts/check-no-counting-pixels.py
       - name: Check rendered internal navigation and assets
         run: python scripts/check_site.py docs --base-url https://cttir.github.io/tutorials/
@@ -120,8 +122,15 @@ jobs:
           if [ -f /tmp/lh-server.pid ]; then
             kill "$(cat /tmp/lh-server.pid)" 2>/dev/null || true
           fi
-      - name: Reject counting pixels in source and rendered pages
+      - name: Reject unapproved tracking in sources and previews
         run: python3 scripts/check-no-counting-pixels.py .
+      - name: Apply verified reading images to the public site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          READING_IMAGES: ${{ secrets.CTTIR_READING_IMAGES_20261219_2 }}
+        run: |
+          python3 -m pip install --only-binary=:all: --disable-pip-version-check --target "$RUNNER_TEMP/reading-tools" lxml==6.0.2
+          PYTHONPATH="$RUNNER_TEMP/reading-tools" python3 .github/reading/publish.py docs
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

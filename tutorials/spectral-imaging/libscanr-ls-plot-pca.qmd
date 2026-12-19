@@ -1,0 +1,136 @@
+---
+title: "What scaling changes in a principal component plot · libscanR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Which channels dominate the first two directions?"
+categories:
+  - "Spectral Imaging"
+  - libscanR
+  - dplyr
+---
+
+## Which channels dominate the first two directions?
+
+Compare the same simulated spectra under two conditions, with channel standardisation and in their original units. The displayed score plot uses the standardised fit. The table pairs components by their position in each variance ranking and reports the share explained in percentage points.
+
+![What scaling changes in a principal component plot](../../examples/libscanr-ls-plot-pca/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `libscanR::ls_plot_pca()` to follow the example. Gap ranges from -27.34603 to 11.73483. The first rows attaining those limits have Component values 2 and 1, respectively. The first minimum of Scaled is 1.64049 at Component 6. The maximum is 75.25076 at Component 1.
+
+Follow Gap and Scaled together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Component before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The first direction gains about twelve percentage points with standardisation, while the second loses roughly twenty-seven. The directions themselves may have rotated. Compare distances or matched loading vectors before claiming that one physical feature gained importance. A low-variance noisy channel can receive substantial weight after scaling.
+
+## A second decomposition with base R
+
+A useful reference calculation uses prcomp on a numeric matrix with one spectrum per row. Match its centring and scaling settings to the package call and keep channels in the same order. Dividing each squared singular value by the sum of all squared singular values gives the explained fraction. Using only the first few retained values in the denominator would make those components appear to explain all variation. If two neighbouring values are nearly equal, compare the projection onto their joint plane before interpreting individual directions.
+
+## Reproduce the result in R
+
+The accompanying extract contains 50 rows with the following fields in file order — `scaled`, `raw`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore ls_plot_pca() with libscanR">
+<h3>Explore ls_plot_pca() with libscanR</h3>
+<img class="example-static" loading="lazy" src="../../examples/libscanr-ls-plot-pca/comparison.png" alt="Scaled, Original, Gap by Component. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Scaled, Original, Gap by Component"><thead><tr><th scope="col">Component</th><th scope="col">Scaled</th><th scope="col">Original</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>75.25076</td><td>63.51593</td><td>11.73483</td></tr>
+<tr><th scope="row">2</th><td>2.479559</td><td>29.82559</td><td>-27.34603</td></tr>
+<tr><th scope="row">3</th><td>1.915871</td><td>0.8259359</td><td>1.089935</td></tr>
+<tr><th scope="row">4</th><td>1.750302</td><td>0.5188372</td><td>1.231465</td></tr>
+<tr><th scope="row">5</th><td>1.722408</td><td>0.5033688</td><td>1.219039</td></tr>
+<tr><th scope="row">6</th><td>1.64049</td><td>0.4936662</td><td>1.146823</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/libscanr-ls-plot-pca/example.R" download="libscanr-ls-plot-pca-example.R" class="no-external-icon">R script</a><a href="../../examples/libscanr-ls-plot-pca/observations.csv" download="libscanr-ls-plot-pca-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/libscanr-ls-plot-pca/comparison.csv" download="libscanr-ls-plot-pca-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/libscanr-ls-plot-pca/comparison.png" download="libscanr-ls-plot-pca-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(libscanR)
+set.seed(2026)
+ds <- ls_example_data("tissue")
+a <- ls_pca(ds,n_components=6,scale=TRUE)
+b <- ls_pca(ds,n_components=6,scale=FALSE)
+fig <- ls_plot_pca(a,pc_x=1,pc_y=2,color_by="tissue",ellipses=FALSE)
+dat <- data.frame(scaled=a$scores[,1],raw=b$scores[,1])
+tab <- dplyr::tibble(Component=1:6,Scaled=100*a$variance_explained[1:6],
+                      Original=100*b$variance_explained[1:6],Gap=Scaled-Original)
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Subtract the cumulative share for the first two unscaled components from the corresponding scaled share.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Gap[1:2])
+```
+
+The result from the supplied file is **-15.6112**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## What the input matrix represents
+
+### `ls_example_data()`
+
+The `"tissue"` dataset comprises 50 spectra from 5 tissue types (bone, liver, kidney, muscle, fat), with 10 spectra per type and deliberately different synthetic profiles.
+
+The `"calibration"` dataset comprises 27 spectra of Ca standards (9 concentrations x 3 replicates), with the matrix (Na, K, Mg) held constant.
+
+The `"spatial"` dataset contains 400 spectra on a 20x20 grid simulating a tissue cross-section with Ca/Fe gradients and a Zn-enriched hotspot.
+
+## Further reading
+
+- [Changing the sign of a principal loading vector](../spectral-imaging/libscanr-ls-plot-loadings.qmd)
+- [Checking a supervised projection with held-out predictions](../spectral-imaging/libscanr-ls-plot-plsda.qmd)
+- [libscanR in the package guide](../../methods.qmd#libscanr) · [source for the example version](https://github.com/CTTIR/libscanR/tree/4044189d6aa26fc52ba3aa119c078fe9c652879e) · [R package versions](../../examples/packages.csv)
+- libscanR documentation · [`ls_example_data()`](https://github.com/CTTIR/libscanR/blob/99cb0b9f06e89d695f6fb78fd15917aeafd2828d/man/ls_example_data.Rd)

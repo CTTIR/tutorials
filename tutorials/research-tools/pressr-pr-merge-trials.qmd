@@ -1,0 +1,150 @@
+---
+title: "Merging trials without inflating the sample size · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How many independent units lie behind six recording files?"
+categories:
+  - "Research Tools in R"
+  - pressR
+  - purrr
+---
+
+## How many independent units lie behind six recording files?
+
+Six simulated trials are combined to form datasets of increasing size. A separate design table assigns two recordings to each hypothetical unit. The package combines the trials. The table counts the represented units independently and totals the number of stored time frames.
+
+## Inspect the comparison
+
+Use `pressR::pr_merge_trials()` to follow the example. The first minimum of Units is 1 at Trials 2. The maximum is 3 at Trials 5. The top value occurs 2 times.
+
+Choose **Explore relationships** and put Units on the horizontal axis and Frames on the vertical axis. Follow the row slider from 2 to 6. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+Adding a second file for an existing unit increases the frame count without increasing independent support. In this example the pairing is a declared design choice. Real identifiers must come from the study design. For a comparison of units, summarise repeated trials within each unit before computing group summaries.
+
+## Holding out complete units
+
+For a repeatability check, put all measurements from one simulated unit in the same partition. A method that sees an earlier cycle from a participant while fitting a reference can look unusually accurate on that participant’s next cycle. When evaluating the reference on a held-out unit, use only its prespecified grouping variables to select the comparison band. Count the number of independent units in every group after splitting. A group can have hundreds of frames and still contain too few distinct trajectories for a stable estimate of variation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 6 rows with the following fields in file order — `Trial`, `Unit`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore pr_merge_trials() with pressR">
+<h3>Explore pr_merge_trials() with pressR</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-merge-trials/comparison.png" alt="Units, Frames by Trials. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Units, Frames by Trials"><thead><tr><th scope="col">Trials</th><th scope="col">Units</th><th scope="col">Frames</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>1</td><td>500</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>750</td></tr>
+<tr><th scope="row">4</th><td>2</td><td>1000</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>1250</td></tr>
+<tr><th scope="row">6</th><td>3</td><td>1500</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-merge-trials/example.R" download="pressr-pr-merge-trials-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-merge-trials/observations.csv" download="pressr-pr-merge-trials-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/pressr-pr-merge-trials/comparison.csv" download="pressr-pr-merge-trials-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-merge-trials/comparison.png" download="pressr-pr-merge-trials-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(pressR)
+set.seed(2026)
+trials <- lapply(1:6,function(i) pr_example_trial("insole",seed=i))
+dat <- data.frame(Trial=1:6,Unit=rep(c("a","b","c"),each=2))
+tab <- purrr::map_dfr(2:6,function(i) {
+  combined <- pr_merge_trials(trials[1:i])
+  data.frame(Trials=i,Units=length(unique(dat$Unit[1:i])),Frames=sum(vapply(combined$trials,
+             function(a)nrow(a$pressure),integer(1))))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Return the average number of frames per declared unit after the last merge.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+tail(x$Frames/x$Units,1)
+```
+
+The result from the supplied file is **500**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## The unit of analysis in a batch
+
+### `pr_assert_cohort()`
+
+Compare the number of units in the cohort (trials or rows) and, optionally, the number of distinct subjects with the exact counts expected from the study design. If a count differs, the function stops and reports the expected and observed counts together with the shortfall or surplus.
+
+Check the counts at each step that can silently remove observations, including reading a directory, filtering and joining. A check that has never identified a discrepancy provides no assurance on its own, so use the actual counts specified in your design.
+
+### `pr_batch_frame_summary()`
+
+For each trial in the dataset, the function applies `pr_frame_metrics()` and reduces the resulting frame table to one row containing the nine summary statistics reported per recording in a cohort analysis and the trial metadata.
+
+`mean_kPa_sd` gives the standard deviation of the same quantity across frames, i.e. the extent to which the overall load varied during the recording (`NA` for a single-frame trial).
+
+`peak_kPa_max` is the highest reading from any single sensor during the recording. If the device saturates, this value is fixed at the upper limit of the hardware.
+
+`peak_kPa_avg` is the mean of the maximum sensor readings obtained for the individual frames. Together with `mean_kPa_avg` this gives the concentration index `peak_kPa_avg / mean_kPa_avg` (see `pr_calc_pci()`).
+
+`total_kPa_avg` gives the mean of the frame sums across the recording. This is exactly `mean_kPa_avg * n_sensors` and represents a sum of pressures, never a force.
+
+`loaded_avg` gives the mean number of loaded cells per frame over the recording.
+
+`cop_row_mean` and `cop_col_mean` give the mean coordinates of the centre of pressure across frames, expressed in grid index units.
+
+`n_frames` is the number of frames remaining in the recording after any exclusions made by the reader.
+
+The cohort summaries use these fixed names and definitions so that each column can be compared directly with its counterpart in the study summary table. Note that `mean_kPa_avg` is the whole-grid mean including unloaded cells (see `pr_calc_mean_pressure_grid()`), which is a different quantity from `pr_calc_mean_pressure()`.
+
+## Further reading
+
+- [Reliability intervals and absolute disagreement](../research-tools/gaitr-plot-gait-reliability.qmd)
+- [Comparing pressure-centre paths across repeated cycles](../research-tools/pressr-pr-plot-cop-butterfly.qmd)
+- [pressR in the package guide](../../methods.qmd#pressr) · [source for the example version](https://github.com/CTTIR/pressR/tree/d20b840753697b3d8324fe8a73f2fbce3a31623d) · [R package versions](../../examples/packages.csv)
+- pressR documentation · [`pr_assert_cohort()`](https://github.com/CTTIR/pressR/blob/e99aae437fa5cc24d55f1217a70b9d2eed332232/man/pr_assert_cohort.Rd) · [`pr_batch_frame_summary()`](https://github.com/CTTIR/pressR/blob/e99aae437fa5cc24d55f1217a70b9d2eed332232/man/pr_batch_frame_summary.Rd)

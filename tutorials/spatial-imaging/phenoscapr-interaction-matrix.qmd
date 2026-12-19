@@ -1,0 +1,153 @@
+---
+title: "Permuting group labels on a fixed point field · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Are neighbouring points more often alike than their positions would suggest?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - data.table
+---
+
+## Are neighbouring points more often alike than their positions would suggest?
+
+Assign two labels to 140 points so that both labels occur with equal frequency. Keep their locations and the neighbourhood radius fixed while shuffling labels twenty times. The package returns a matrix of ordered pairs. Summing its diagonal counts pairs that share a label.
+
+## Inspect the comparison
+
+Use `phenoscapR::interaction_matrix()` to follow the example. Within ranges from 636 to 750. The first rows attaining those limits have Shuffle values 14 and 9, respectively.
+
+Choose **Explore relationships** and put Within on the horizontal axis and Difference on the vertical axis. Follow the row slider from 1 to 20. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+The difference column subtracts each shuffled count from the original count. Its sign matters. In this example the observed diagonal is at the low end of the shuffled results. Twenty permutations illustrate the reference distribution. Use substantially more and preserve relevant blocks before attempting formal inference.
+
+## Choosing the comparison graph
+
+The geometry determines which pairs could have contributed. A radius rule can produce many edges in a dense region and none in a sparse region. A fixed number of nearest neighbours controls the outgoing count but allows the physical distance to vary. A Delaunay graph depends on empty circumcircles and can bridge a large gap near the boundary. Plot a few of the longest edges under each rule. For a comparison of labelling patterns, decide whether the graph is fixed across all rearrangements or is itself part of the random process. The two designs generally yield different reference distributions.
+
+## Reproduce the result in R
+
+The accompanying extract contains 140 rows with the following fields in file order — `sample_id`, `cell_id`, `x`, `y`, `phenotype`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore interaction_matrix() with phenoscapR">
+<h3>Explore interaction_matrix() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-interaction-matrix/comparison.png" alt="Within, Difference by Shuffle. Values are listed in the following table.">
+<details><summary>Results table · 20 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Within, Difference by Shuffle"><thead><tr><th scope="col">Shuffle</th><th scope="col">Within</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>640</td><td>-4</td></tr>
+<tr><th scope="row">2</th><td>640</td><td>-4</td></tr>
+<tr><th scope="row">3</th><td>646</td><td>-10</td></tr>
+<tr><th scope="row">4</th><td>680</td><td>-44</td></tr>
+<tr><th scope="row">5</th><td>654</td><td>-18</td></tr>
+<tr><th scope="row">6</th><td>692</td><td>-56</td></tr>
+<tr><th scope="row">7</th><td>668</td><td>-32</td></tr>
+<tr><th scope="row">8</th><td>638</td><td>-2</td></tr>
+<tr><th scope="row">9</th><td>750</td><td>-114</td></tr>
+<tr><th scope="row">10</th><td>652</td><td>-16</td></tr>
+<tr><th scope="row">11</th><td>640</td><td>-4</td></tr>
+<tr><th scope="row">12</th><td>674</td><td>-38</td></tr>
+<tr><th scope="row">13</th><td>638</td><td>-2</td></tr>
+<tr><th scope="row">14</th><td>636</td><td>0</td></tr>
+<tr><th scope="row">15</th><td>646</td><td>-10</td></tr>
+<tr><th scope="row">16</th><td>650</td><td>-14</td></tr>
+<tr><th scope="row">17</th><td>642</td><td>-6</td></tr>
+<tr><th scope="row">18</th><td>642</td><td>-6</td></tr>
+<tr><th scope="row">19</th><td>636</td><td>0</td></tr>
+<tr><th scope="row">20</th><td>658</td><td>-22</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-interaction-matrix/example.R" download="phenoscapr-interaction-matrix-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-interaction-matrix/observations.csv" download="phenoscapr-interaction-matrix-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-interaction-matrix/comparison.csv" download="phenoscapr-interaction-matrix-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-interaction-matrix/comparison.png" download="phenoscapr-interaction-matrix-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(sample_id="s1",cell_id=1:140,x=runif(140,0,100),
+                  y=runif(140,0,100),phenotype=rep(c("A","B"),70))
+score <- function(z) {
+  M <- interaction_matrix(data.table::as.data.table(z),radius=16)
+  sum(M$observed[M$from==M$to])
+}
+observed <- score(dat)
+tab <- purrr::map_dfr(1:20,function(i){
+  perm <- score(transform(dat,phenotype=sample(phenotype)))
+  data.frame(Shuffle=i,Within=perm,Difference=observed-perm)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the original number of same-label pairs from any shuffled row. Check that the reconstruction is constant.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Within+x$Difference))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Spatial enrichment under permutation
+
+### `interaction_matrix()`
+
+In the interaction matrix, we compare the observed and expected frequencies of neighbouring cells for each phenotype pair within the specified radius. To obtain the expected count, multiply the two phenotype frequencies in each sample by its total observed number of directed neighbour pairs and sum the results across samples. This analytical model based on frequencies differs from the fixed-label permutation null available through `InteractionMatrix()`.
+
+### `NeighbourhoodEnrichment()`
+
+The test assesses whether a given pair of phenotypes is spatially enriched or depleted relative to random permutation. We permute the phenotype labels on a fixed neighbour graph and compare the observed pair count with the mean and standard deviation of the permuted counts by means of a z-score, for which the p-value is based on a two-sided normal approximation (it is not a permutation tail probability).
+
+The permutation test repeatedly shuffles the phenotype labels. For each phenotype pair, compare the observed frequency of neighbouring cells with the frequency obtained after shuffling. A positive z indicates a higher observed frequency and a negative z a lower one. In the example, the B-cell follicle introduced into the data is apparent as strong B–B self-enrichment. Since the p-value is based on a two-sided normal approximation to the z-score and does not represent a permutation tail probability, it can be much smaller than the reciprocal of the number of shuffles.
+
+## Further reading
+
+- [Workspace planning for exact triangulation](../spatial-imaging/phenoscapr-planexactdelaunayworkspace.qmd)
+- [Reading ratios on an interaction heatmap](../spatial-imaging/phenoscapr-interactionplot.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`interaction_matrix()`](https://github.com/CTTIR/phenoscapR/blob/6c7b8d04282f9c6cbbc3a691ebaba0ad90849ec6/man/interaction_matrix.Rd) · [`NeighbourhoodEnrichment()`](https://github.com/CTTIR/phenoscapR/blob/4f038f09310d6ac50e6221c82f9a3cce98a72d4c/man/NeighbourhoodEnrichment.Rd) · [Neighbourhood enrichment](https://github.com/CTTIR/phenoscapR/blob/752e9356506e937a584b3144745a9c86026a8c06/vignettes/phenoscapR-03-spatial-analysis.Rmd)

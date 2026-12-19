@@ -1,0 +1,150 @@
+---
+title: "Open availability with an unknown denominator · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "What changes when only closed records lose their status labels?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - purrr
+---
+
+## What changes when only closed records lose their status labels?
+
+Start with a set of one hundred records, half of which are known to be open. The example gradually removes status labels from the closed group. The open count stays at fifty. One calculation divides by every record and a second divides by the records with a known status.
+
+## Inspect the comparison
+
+Use `scimapR::sm_audit_oa()` to follow the example. Coverage ranges from 0.55 to 1. The first rows attaining those limits have Unknown values 45 and 0, respectively.
+
+Choose **Explore relationships** and put Coverage on the horizontal axis and OfAll on the vertical axis. Follow the row slider from 0 to 45. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+The second percentage approaches 91 even though nothing has become more available. The exercise deliberately creates selective missingness so the direction of the bias is visible. Repeat by removing equal numbers from open and closed groups and compare both the estimate and coverage.
+
+## Accounting for missing information
+
+Begin with a list of eligible records and join the available evidence to that list. A missing field, a failed lookup and a checked record with no match answer different questions. Preserve the reason for each gap before grouping the records. Repeat the main calculation under two extreme assignments of the unknown cases to see how far the result could move. If the conclusion changes under plausible assignments, show the range together with the point estimate and report which kinds of records carry the most uncertainty.
+
+## Reproduce the result in R
+
+The accompanying extract contains 100 rows with the following fields in file order — `id`, `status`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_audit_oa() with scimapR">
+<h3>Explore sm_audit_oa() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-audit-oa/comparison.png" alt="OfAll, OfKnown, Coverage by Unknown. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="OfAll, OfKnown, Coverage by Unknown"><thead><tr><th scope="col">Unknown</th><th scope="col">OfAll</th><th scope="col">OfKnown</th><th scope="col">Coverage</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>50</td><td>50</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>50</td><td>52.63158</td><td>0.95</td></tr>
+<tr><th scope="row">10</th><td>50</td><td>55.55556</td><td>0.9</td></tr>
+<tr><th scope="row">15</th><td>50</td><td>58.82353</td><td>0.85</td></tr>
+<tr><th scope="row">20</th><td>50</td><td>62.5</td><td>0.8</td></tr>
+<tr><th scope="row">25</th><td>50</td><td>66.66667</td><td>0.75</td></tr>
+<tr><th scope="row">30</th><td>50</td><td>71.42857</td><td>0.7</td></tr>
+<tr><th scope="row">35</th><td>50</td><td>76.92308</td><td>0.65</td></tr>
+<tr><th scope="row">40</th><td>50</td><td>83.33333</td><td>0.6</td></tr>
+<tr><th scope="row">45</th><td>50</td><td>90.90909</td><td>0.55</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-audit-oa/example.R" download="scimapr-sm-audit-oa-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-audit-oa/observations.csv" download="scimapr-sm-audit-oa-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-audit-oa/comparison.csv" download="scimapr-sm-audit-oa-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-audit-oa/comparison.png" download="scimapr-sm-audit-oa-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=100,seed=4)
+dat <- data.frame(id=1:100,status=rep(c("gold","closed","green","closed"),25))
+tab <- purrr::map_dfr(seq(0,45,5),function(n) {
+  z <- dat$status
+  z[head(which(z=="closed"),n)] <- NA_character_
+  a$works$oa_status <- z
+  y <- sm_audit_oa(a)
+  data.frame(Unknown=n,OfAll=y$pct_open,OfKnown=100*sum(z=="gold"|z=="green",na.rm=TRUE)/
+              sum(!is.na(z)),Coverage=y$coverage)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Check whether multiplying the percentage among known records by coverage reproduces the percentage among all records.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$OfKnown*x$Coverage-x$OfAll))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Distinguishing unknown availability from closed access
+
+### `sm_audit_oa()`
+
+The audit describes the distribution of open-access (OA) status across the works in the corpus. Of the statuses defined in `sm_oa_statuses()`, every recognised status other than `closed` counts as open. Missing and unrecognised values remain unknown. With all works in the denominator, the percentage classified as open agrees with `sm_summary_works()` to one decimal place.
+
+For each OA category, the audit reports the number and percentage of works, together with a measure of overall coverage.
+
+### `sm_oa_statuses()`
+
+The function lists the canonical values for `works$oa_status`. All levels except `closed` denote open access, whereas missing and unrecognised values remain unknown. Status definitions follow the OpenAlex taxonomy, with `open` for access without a known colour. When an export names several statuses, the package uses the first recognised level in the order below: diamond, gold, hybrid, bronze, green, open, closed.
+
+`sm_corpus()` and `sm_corpus_from_tables()` normalise common spellings with a message. Consumers also recognise those spellings in saved corpora. The column remains character, and unknown strings are kept as written.
+
+### `sm_coverage_audit()`
+
+Computes recall, precision, and F1 of an `sm_corpus` against an external ground-truth `reference` (a manual tracker, an ORCID works set, an institutional-repository export, or another `sm_corpus`). This is the core primitive for a coverage / completeness audit: "how much of what we should have did we actually capture, and how much of what we captured is real?"
+
+Records are matched by normalised DOI, with fuzzy title matching as a fallback (see `sm_reconcile()` for the shared matching procedure). Full match provenance is retained so every decision can be inspected.
+
+## Further reading
+
+- [Counting funded works and funding mentions](../meta-analysis/scimapr-sm-audit-funding.qmd)
+- [Balancing a study selection flow diagram](../meta-analysis/scimapr-sm-screen-prisma.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_audit_oa()`](https://github.com/CTTIR/scimapR/blob/56015a519c1517a2167aee0f59f14ba6a09300f8/man/sm_audit_oa.Rd) · [`sm_oa_statuses()`](https://github.com/CTTIR/scimapR/blob/56015a519c1517a2167aee0f59f14ba6a09300f8/man/sm_oa_statuses.Rd) · [`sm_coverage_audit()`](https://github.com/CTTIR/scimapR/blob/3115dc0ed0f4e69e8c29c8094483ba6fb0baa093/man/sm_coverage_audit.Rd)

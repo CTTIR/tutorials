@@ -1,0 +1,146 @@
+---
+title: "Balancing a study selection flow diagram · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can every exclusion be traced to a change in the remaining count?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - dplyr
+---
+
+## Can every exclusion be traced to a change in the remaining count?
+
+In this example, one hundred simulated records are followed through four named stages. For each stage it retains entries, exclusions and the balance passed onward. The chart shows the remaining counts. Separate arithmetic checks test the values within each stage and across adjacent stages.
+
+![Balancing a study selection flow diagram](../../examples/scimapr-sm-screen-prisma/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `scimapR::sm_screen_prisma()` to follow the example. Look for Stage full-text and identification in the table. These give the low and high values of Entered, respectively 54 and 100. The top value occurs 2 times. Excluded ranges from 0 to 46. The first rows attaining those limits have Stage values identification and title-abstract, respectively. Select Stage title-abstract to see how the values line up in a single case. Its readings are Entered 100, Excluded 46, Remaining 54.
+
+Use **Show changes** to subtract the values for Stage identification from every row. At inclusion the change in Entered is -46, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Only the title and abstract stage removes records in this fixture. Equal successive totals are compatible with a stage that had no exclusions. On their own they do not prove that the stage was completed. Keep decision records and a separate count of unresolved cases when adapting the example.
+
+## Accounting for missing information
+
+Begin with a list of eligible records and join the available evidence to that list. A missing field, a failed lookup and a checked record with no match answer different questions. Preserve the reason for each gap before grouping the records. Repeat the main calculation under two extreme assignments of the unknown cases to see how far the result could move. If the conclusion changes under plausible assignments, show the range together with the point estimate and report which kinds of records carry the most uncertainty.
+
+## Reproduce the result in R
+
+The accompanying extract contains 4 rows with the following fields in file order — `stage`, `n_entering`, `n_excluded`, `n_remaining`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_screen_prisma() with scimapR">
+<h3>Explore sm_screen_prisma() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-screen-prisma/comparison.png" alt="Entered, Excluded, Remaining by Stage. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Entered, Excluded, Remaining by Stage"><thead><tr><th scope="col">Stage</th><th scope="col">Entered</th><th scope="col">Excluded</th><th scope="col">Remaining</th></tr></thead><tbody>
+<tr><th scope="row">identification</th><td>100</td><td>0</td><td>100</td></tr>
+<tr><th scope="row">title-abstract</th><td>100</td><td>46</td><td>54</td></tr>
+<tr><th scope="row">full-text</th><td>54</td><td>0</td><td>54</td></tr>
+<tr><th scope="row">inclusion</th><td>54</td><td>0</td><td>54</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-screen-prisma/example.R" download="scimapr-sm-screen-prisma-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-screen-prisma/observations.csv" download="scimapr-sm-screen-prisma-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-screen-prisma/comparison.csv" download="scimapr-sm-screen-prisma-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-screen-prisma/comparison.png" download="scimapr-sm-screen-prisma-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=100,with_screening=TRUE,seed=16)
+res <- sm_screen_prisma(a)
+dat <- as.data.frame(res$counts)
+fig <- res$plot
+tab <- dplyr::transmute(dat,Stage=stage,Entered=n_entering,
+                        Excluded=n_excluded,Remaining=n_remaining)
+stopifnot(all(tab$Entered-tab$Excluded==tab$Remaining))
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compare each stage’s remaining count with the next stage’s entering count and report the largest discrepancy.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(head(x$Remaining,-1)-tail(x$Entered,-1)))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## How a screening decision enters the flow
+
+**`sm_screen_prisma()`**
+
+Use the screening decisions recorded in the corpus to construct a flow diagram compatible with PRISMA 2020.
+
+### `sm_screen_against_question()`
+
+`sm_screen_against_question()` uses a chat provider to screen each work in a corpus against a structured research question. For each work, the provider is asked to classify the title/abstract as `"include"`, `"exclude"`, or `"uncertain"`, with a confidence score and brief reason. The resulting assessment for each work is recorded in the `screening` table of the corpus.
+
+As a deterministic alternative, `sm_screen_regex()` matches regular expressions against the titles and abstracts of the works.
+
+Use `sm_screen_summary()` to count the screening decisions separately for each stage.
+
+**`sm_merge_screening_decisions()`**
+
+If screening was conducted in Rayyan, Covidence, or a manual spreadsheet, add the external decisions to the screening table of the corpus.
+
+**`sm_screen_summary()`**
+
+For each stage of screening, the summary tibble reports how many works were included, how many were excluded and how many remained uncertain.
+
+## Further reading
+
+- [Open availability with an unknown denominator](../meta-analysis/scimapr-sm-audit-oa.qmd)
+- [Counting funded works and funding mentions](../meta-analysis/scimapr-sm-audit-funding.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_screen_prisma()`](https://github.com/CTTIR/scimapR/blob/efef23214dd66d1bfd7724ab15e0bb33d3f4e409/man/sm_screen_prisma.Rd) · [`sm_screen_against_question()`](https://github.com/CTTIR/scimapR/blob/efef23214dd66d1bfd7724ab15e0bb33d3f4e409/man/sm_screen_against_question.Rd) · [`sm_merge_screening_decisions()`](https://github.com/CTTIR/scimapR/blob/dd88e64372bcce48218eafe27251214342cddedb/man/sm_merge_screening_decisions.Rd) · [`sm_screen_summary()`](https://github.com/CTTIR/scimapR/blob/dd88e64372bcce48218eafe27251214342cddedb/man/sm_screen_summary.Rd)

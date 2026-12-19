@@ -1,0 +1,146 @@
+---
+title: "Displacing one endpoint of a gap · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How much does an uncertain landmark move a calibrated distance?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - purrr
+---
+
+## How much does an uncertain landmark move a calibrated distance?
+
+In the synthetic example, one endpoint of the gap is displaced horizontally by up to six pixels in either direction. All other landmarks stay fixed. For every displacement the example measures the same gap under two assumed physical spacings. The coarser scale represents twice the distance for a given coordinate difference.
+
+## Inspect the comparison
+
+Use `fracimagR::tibiofibular_clear_space()` to follow the example. Look for Offset -6 and 6 in the table. These give the low and high values of Coarser, respectively 6.801645 and 9.198356. The first minimum of Distance is 3.400822 at Offset -6. The maximum is 4.599178 at Offset 6.
+
+Use **Show changes** to subtract the values for Offset -6 from every row. At 6 the change in Coarser is 2.396711, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Each pixel of displacement has the same effect in this particular projection. A movement oblique to the gap need not behave that way. Vary the vertical coordinate in a second run and inspect how the measurement function handles the extra displacement. Keep the two uncertainty sources separate.
+
+## Propagating placement variation
+
+A repeated measurement can change because the object moved, because the reference was placed differently or because the calibration changed. The simulated coordinates let you separate those contributions. Hold the reference fixed for one run and then perturb it along with the measured point. For a shared calibration error, draw one scale factor per image and apply it to every point on that image. Drawing a new factor per point would turn a common error into independent noise and change the uncertainty of differences between nearby positions.
+
+## Reproduce the result in R
+
+The accompanying extract contains 6 rows with the following fields in file order — `name`, `x`, `y`, `z`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore tibiofibular_clear_space() with fracimagR">
+<h3>Explore tibiofibular_clear_space() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-tibiofibular-clear-space/comparison.png" alt="Distance, Coarser by Offset. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Distance, Coarser by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Distance</th><th scope="col">Coarser</th></tr></thead><tbody>
+<tr><th scope="row">-6</th><td>3.400822</td><td>6.801645</td></tr>
+<tr><th scope="row">-5</th><td>3.500685</td><td>7.001371</td></tr>
+<tr><th scope="row">-4</th><td>3.600548</td><td>7.201096</td></tr>
+<tr><th scope="row">-3</th><td>3.700411</td><td>7.400822</td></tr>
+<tr><th scope="row">-2</th><td>3.800274</td><td>7.600548</td></tr>
+<tr><th scope="row">-1</th><td>3.900137</td><td>7.800274</td></tr>
+<tr><th scope="row">0</th><td>4</td><td>8</td></tr>
+<tr><th scope="row">1</th><td>4.099863</td><td>8.199726</td></tr>
+<tr><th scope="row">2</th><td>4.199726</td><td>8.399452</td></tr>
+<tr><th scope="row">3</th><td>4.299589</td><td>8.599178</td></tr>
+<tr><th scope="row">4</th><td>4.399452</td><td>8.798904</td></tr>
+<tr><th scope="row">5</th><td>4.499315</td><td>8.99863</td></tr>
+<tr><th scope="row">6</th><td>4.599178</td><td>9.198356</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-tibiofibular-clear-space/example.R" download="fracimagr-tibiofibular-clear-space-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-tibiofibular-clear-space/observations.csv" download="fracimagr-tibiofibular-clear-space-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-tibiofibular-clear-space/comparison.csv" download="fracimagr-tibiofibular-clear-space-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-tibiofibular-clear-space/comparison.png" download="fracimagr-tibiofibular-clear-space-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+file <- system.file("extdata","phantom","landmarks_ankle_mortise.csv",package="fracimagR")
+dat <- read_landmarks(file)
+tab <- purrr::map_dfr(seq(-6,6),function(offset) {
+  z <- transform(dat,x=x+offset*(name=="fibula_medial"))
+  distance <- tibiofibular_clear_space(z,pixel_spacing=.1)
+  check <- tibiofibular_clear_space(z,pixel_spacing=.2)
+  stopifnot(abs(as.numeric(check)-2*as.numeric(distance))<1e-8)
+  data.frame(Offset=offset,Distance=as.numeric(distance),Coarser=as.numeric(check))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Estimate the distance change per pixel across the complete range of offsets at the finer scale.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Distance))/diff(range(x$Offset))
+```
+
+The result from the supplied file is **0.09986295**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Landmark uncertainty and gap measurements
+
+### Synthetic landmark sets
+
+Many fracture measurements on plain radiographs are based on simple geometric relationships involving a few points marked by the reader, a shaft axis, a perpendicular and an angle. `fracimagR` calculates the measurements from landmark tables, allowing the same code to be used for teaching, for reader studies and for checking automatic landmark detectors. The package vignette uses the supplied synthetic landmark sets for which the results are known (0.1 mm per pixel).
+
+`landmarks_template()` lists the points each measurement needs, with a short description of where to place them. Landmarks can be collected in any viewer and saved as a CSV (`name`, `x`, `y` in pixels, `y` downwards) or as a 3D Slicer markups file (`.fcsv`, `.mrk.json`), which `read_landmarks()` reads.
+
+### `read_annotations()`
+
+The bounding boxes, polygons and lines recorded in the common annotation formats of open fracture radiograph datasets are read into a single table.
+
+If `path` specifies a folder in place of a single file, every file in that folder with the matching extension is read. `format = "auto"` instructs the reader to infer the format from the file extension and, for JSON files, from the top-level fields.
+
+## Further reading
+
+- [Using two gaps to verify a physical scale](../dicom-imaging/fracimagr-medial-clear-space.qmd)
+- [Constructing an orthogonal local frame in a volume](../dicom-imaging/fracimagr-vertebral-frame.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)
+- fracimagR documentation · [radiograph-geometry](https://github.com/CTTIR/fracimagR/blob/2b877f296c12314b04b27eb0ee75d78bfaeea8c9/vignettes/radiograph-geometry.Rmd) · [`read_annotations()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/read_annotations.Rd)

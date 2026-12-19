@@ -19,7 +19,17 @@ gespeichert.
 
 ## Counting pixels
 
-No VG Wort counting pixels are included. Publication checks reject counting endpoints and pixel metadata.
+Die Vorschau und der Suchindex enthalten keine Zählbilder. Erst nach den
+Prüfungen im Hauptzweig vergleicht der Veröffentlichungsschritt jede
+freigegebene Seite mit der geprüften Textfassung. Nur bei Übereinstimmung
+wird die zugehörige Bildadresse eingesetzt. Geänderte Texte bleiben bis
+zur erneuten Prüfung ohne Bild. Die Datenschutzhinweise stehen im
+[Impressum](impressum.qmd#vg-wort).
+
+Ein vollständiger lokaler Build kann mit der lokalen Git-Einstellung
+`publication.tutorialStage` eine getrennte Ausgabe vorbereiten. Die
+Einstellung verweist auf den absoluten Pfad zum privaten Freigabeskript.
+Die Zuordnungstabellen und Zugangsdaten bleiben außerhalb des Projekts.
 
 ## CI-Guard
 

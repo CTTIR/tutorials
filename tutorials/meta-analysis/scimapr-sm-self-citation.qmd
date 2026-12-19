@@ -1,0 +1,142 @@
+---
+title: "Counting overlap once per directed citation · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does sharing three contributors count as three self-citations?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - purrr
+---
+
+## Does sharing three contributors count as three self-citations?
+
+In a circular network of sixty works, there are 180 directed references. The example calculates overlap at two levels using simulated contributors and affiliations. A directed pair is counted once for the work-level summary even if several people occur in both records.
+
+## Inspect the comparison
+
+Use `scimapR::sm_self_citation()` to follow the example. The first minimum of Overlap is 118 at Unit institution. The maximum is 120 at Unit author.
+
+Choose **Explore relationships** and put Overlap on the horizontal axis and Entities on the vertical axis. Follow the row slider from author to institution. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+The totals in the two rows describe the same references using different membership definitions. Adding them would count some links more than once. Contributor membership and group membership also depend on how names were reconciled. Introduce a duplicate contributor row and check the number of distinct work pairs again.
+
+## Separating edges from memberships
+
+A reference starts in one work and ends in another. Store that directed pair once in the edge table. Joining it to contributors on both ends can produce several rows for one citation, especially when contributors share affiliations. Collapse those rows back to distinct pairs for a count of links. For a count of individual contributors, keep the contributor key as well. A small graph in igraph provides an independent way to inspect incoming degree, repeated edges and isolated works before comparing the two summaries.
+
+## Reproduce the result in R
+
+The accompanying extract contains 218 rows with the following fields in file order — `work_id`, `author_id`, `institution_id`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_self_citation() with scimapR">
+<h3>Explore sm_self_citation() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-self-citation/comparison.png" alt="Links, Overlap, Entities by Unit. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Links, Overlap, Entities by Unit"><thead><tr><th scope="col">Unit</th><th scope="col">Links</th><th scope="col">Overlap</th><th scope="col">Entities</th></tr></thead><tbody>
+<tr><th scope="row">author</th><td>180</td><td>120</td><td>20</td></tr>
+<tr><th scope="row">institution</th><td>180</td><td>118</td><td>12</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-self-citation/example.R" download="scimapr-sm-self-citation-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-self-citation/observations.csv" download="scimapr-sm-self-citation-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-self-citation/comparison.csv" download="scimapr-sm-self-citation-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-self-citation/comparison.png" download="scimapr-sm-self-citation-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=60,n_authors=20,seed=4)
+a$works$doi <- sprintf("10.0000/example.%03d",1:60)
+ix <- rep(1:60,each=3)
+to <- (ix+rep(0:2,60))%%60+1
+a$references <- data.frame(work_id=a$works$work_id[ix],ref_index=rep(1:3,60),
+  cited_work_id=NA_character_,cited_doi=a$works$doi[to],cited_raw=NA_character_)
+a <- sm_link_references(a,by="doi",verbose=FALSE)
+a$authorships$institution_id <- sample(paste0("group",1:12),nrow(a$authorships),TRUE)
+dat <- as.data.frame(a$authorships[c("work_id","author_id","institution_id")])
+tab <- purrr::map_dfr(c("author","institution"),function(level) {
+  z <- sm_self_citation(a,level=level)
+  data.frame(Unit=level,Links=sum(z$by_work$n_citations_received),
+             Overlap=sum(z$by_work$n_self_citations),Entities=nrow(z$by_entity))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compute the difference between the two overlap rates in percentage points, with the contributor rate first.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*(x$Overlap[1]/x$Links[1]-x$Overlap[2]/x$Links[2])
+```
+
+The result from the supplied file is **1.111111**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## The counting unit of a citation
+
+**`sm_self_citation()`**
+
+To identify self-citations, the function uses the `references` already recorded in the corpus, without making a separate API call for each citation. At the chosen `level`, a citation is classified as a self-citation if the citing and cited works share an author (or institution). This is the quota-light "reference overlap" method.
+
+### `sm_citation_window()`
+
+For each work, the function counts citations in the year of publication and the following `window` years using the annual counts in the corpus (`citations_by_year`, written by the OpenAlex readers and `sm_enrich_openalex_impact()`) and reports whether the entire period is covered. A fixed window permits a fair comparison of older and more recent works, whereas `cited_by_count`, which includes all citations to date, does not.
+
+OpenAlex reports citations only for the ten most recent years (the year of the counts and the nine preceding years in `counts_by_year`) and omits years without citations. For a work with annual counts, a year missing from `citations_by_year` therefore contributes 0 citations. The date recorded in `works$citations_as_of` is the date of the last OpenAlex update or of retrieval, so the year containing that date is treated as partial. A corpus restored with `sm_corpus_from_tables()` may hold this date as a day count (days since 1970-01-01, as SQLite keeps dates) or as ISO 8601 text; both are read as the date they stand for.
+
+A window is `complete` when the work has a publication year and yearly counts with a known date, its first year (the publication year) is no earlier than nine years before the year of the counts, and its last year is before the year of the counts. Otherwise `complete` is `FALSE` and `citations` gives a lower bound based on the citations recorded for the years within the window. A work without a publication year, or without yearly counts (no rows in `citations_by_year` and no `citations_as_of`), gets `citations = NA`.
+
+The result depends only on the corpus, never on today's date, so it is the same in every session. A corpus without `citations_by_year` gives `NA` for every work, with one message (class `scimapR_no_citations_by_year`) that points to `sm_enrich_openalex_impact()`.
+
+## Further reading
+
+- [Linking references with known destinations](../meta-analysis/scimapr-sm-link-references.qmd)
+- [How many words make a useful cluster label?](../meta-analysis/scimapr-sm-cluster-label.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_self_citation()`](https://github.com/CTTIR/scimapR/blob/5855adccd9c498b89ec19d9c9fafe354ce098cc8/man/sm_self_citation.Rd) · [`sm_citation_window()`](https://github.com/CTTIR/scimapR/blob/6d421a3d6d7f77e515c57aefb8a4941386fc73ea/man/sm_citation_window.Rd)

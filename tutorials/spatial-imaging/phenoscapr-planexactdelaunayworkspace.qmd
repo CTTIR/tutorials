@@ -1,0 +1,144 @@
+---
+title: "Workspace planning for exact triangulation · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why can a larger point count produce a smaller buffer estimate?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## Why can a larger point count produce a smaller buffer estimate?
+
+The calculation used for planning crosses a boundary in the implementation between 799,799 and 799,800 points. At one size a large adjacency array is planned. At the next, the package chooses a bounded allocation strategy. No triangulation or allocation of those large arrays takes place in the example.
+
+## Inspect the comparison
+
+Use `phenoscapR::PlanExactDelaunayWorkspace()` to follow the example. Look for Points 1000 and 799799 in the table. These give the low and high values of MiB, respectively 1.010197 and 8683.385. BytesPerPoint ranges from 716.0054 to 11384.35. The first rows attaining those limits have Points values 8e+05 and 799799, respectively. Select Points 5e+05 to see how the values line up in a single case. Its readings are MiB 4358.662, BytesPerPoint 9140.777, Bounded 0.
+
+Follow MiB and BytesPerPoint together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Points before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The step down in planned bytes reflects a change of strategy. It gives no guarantee that the larger case runs faster or fits in a particular amount of memory. Copies of the input, temporary objects, growth on a retry and the host runtime all matter in a real run.
+
+## Before computing a network
+
+Distance calculations should use coordinates on a common scale. If horizontal and vertical units differ, an apparent circle in raw index space becomes an ellipse in physical space. A full matrix of pairwise distances also grows rapidly. It stores a diagonal and two copies of every symmetric distance. For a large point set, consider a radius query or a sparse edge list. Recheck a small field against the full matrix before scaling up. Use the same rule for equal distances, duplicated points and points on a boundary in both implementations.
+
+## Reproduce the result in R
+
+The accompanying extract contains 7 rows with the following fields in file order — `points`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlanExactDelaunayWorkspace() with phenoscapR">
+<h3>Explore PlanExactDelaunayWorkspace() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-planexactdelaunayworkspace/comparison.png" alt="MiB, BytesPerPoint, Bounded by Points. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="MiB, BytesPerPoint, Bounded by Points"><thead><tr><th scope="col">Points</th><th scope="col">MiB</th><th scope="col">BytesPerPoint</th><th scope="col">Bounded</th></tr></thead><tbody>
+<tr><th scope="row">1000</th><td>1.010197</td><td>1059.268</td><td>0</td></tr>
+<tr><th scope="row">10000</th><td>17.76465</td><td>1862.759</td><td>0</td></tr>
+<tr><th scope="row">1e+05</th><td>424.3181</td><td>4449.298</td><td>0</td></tr>
+<tr><th scope="row">5e+05</th><td>4358.662</td><td>9140.777</td><td>0</td></tr>
+<tr><th scope="row">799799</th><td>8683.385</td><td>11384.35</td><td>0</td></tr>
+<tr><th scope="row">799800</th><td>546.1322</td><td>716.0054</td><td>1</td></tr>
+<tr><th scope="row">8e+05</th><td>546.2688</td><td>716.0054</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-planexactdelaunayworkspace/example.R" download="phenoscapr-planexactdelaunayworkspace-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-planexactdelaunayworkspace/observations.csv" download="phenoscapr-planexactdelaunayworkspace-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-planexactdelaunayworkspace/comparison.csv" download="phenoscapr-planexactdelaunayworkspace-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-planexactdelaunayworkspace/comparison.png" download="phenoscapr-planexactdelaunayworkspace-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(points=c(1000,10000,100000,500000,799799,799800,800000))
+tab <- purrr::map_dfr(dat$points,function(n) {
+  plan <- PlanExactDelaunayWorkspace(n)
+  stopifnot(!plan$native_execution)
+  data.frame(Points=n,MiB=plan$native_buffer_bytes/2^20,
+             BytesPerPoint=plan$native_buffer_bytes/n,Bounded=as.integer(plan$bounded_planned))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Divide the estimated buffer size immediately below the transition by the estimate immediately above it.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$MiB[x$Points==799799]/x$MiB[x$Points==799800]
+```
+
+The result from the supplied file is **15.89978**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Memory requirements for exact edges
+
+### `PlanExactDelaunayWorkspace()`
+
+At the planning stage, the buffer lengths and choice of route are calculated without loading a backend, constructing the graph or allocating the proposed native vectors.
+
+All values must be dimensionless, unclassed base vectors. The length of each native argument is checked against the capacity of a signed integer, allowing for one complete spare adjacency row. The byte estimate covers only the native buffers, excludes R objects, copies and runtime overhead, and gives no measure of the memory available. Passing the arithmetic checks does not establish the feasibility of a large native calculation.
+
+For each frame, `BuildExactDelaunayEdges()` uses `deldir::deldir()`, which allocates its standard workspace and enlarges it as required. Frames for which `bounded_required` is `TRUE` are rejected, as the figures for the bounded workspace are calculations only.
+
+### `BuildExactDelaunayEdges()`
+
+The complete geometry of each declared frame is constructed before retaining the edges for which the two endpoints are eligible. The calculation uses `deldir::deldir()` without a fallback, rounding of coordinates, jitter or inference of the population.
+
+Supported columns are dimensionless, unclassed base character, integer/double or logical vectors as appropriate. Names are allowed. Factors, `integer64` and arbitrary classed columns are rejected without coercion. Data frames and data.tables are supported containers. Keys must be nonmissing and nonblank. Selected roles are distinct within each table. Node roles cannot be named `source_row` or `geometry_index`; group/frame keys cannot collide with output edge or frame-summary fields. Duplicate IDs across different frames are valid.
+
+Every frame is checked before construction begins. Each declared frame requires at least three distinct noncollinear points, so an empty declared frame fails the check. If both the registry and the node table are empty, the result consists of typed empty outputs and the backend is neither loaded nor run. The checks on integer workspace and the conservative limits on combined edge and cap sizes precede allocation and do not establish that sufficient memory is available. The check for a finite direct determinant is deliberately conservative for extreme or nearly collinear coordinates. Unsupported geometry is rejected without perturbing the points. Distances must be finite and positive.
+
+Before restricting the graph to eligible nodes, the complete set of edges is checked for whole indices within range, absence of self-edges, exact agreement of endpoint coordinates, duplicate unordered pairs, connectedness and the cardinality bounds for a planar graph. These conditions are necessary but do not independently prove that the geometry is Delaunay. For co-circular points, the choice depends on the `deldir` version and the specified point order. Neither the numeric orientation ranks nor the UTF-8 output order imply a historical locale or ordering policy.
+
+## Further reading
+
+- [Field centre and point centroid](../spatial-imaging/phenoscapr-fieldcentre.qmd)
+- [Permuting group labels on a fixed point field](../spatial-imaging/phenoscapr-interaction-matrix.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`PlanExactDelaunayWorkspace()`](https://github.com/CTTIR/phenoscapR/blob/d5a041f008828f6b85a96b20f2952e021ff68412/man/PlanExactDelaunayWorkspace.Rd) · [`BuildExactDelaunayEdges()`](https://github.com/CTTIR/phenoscapR/blob/057defac0472935f2d48506967c1f26063c60972/man/BuildExactDelaunayEdges.Rd)

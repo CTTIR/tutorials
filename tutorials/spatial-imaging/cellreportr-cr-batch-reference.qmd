@@ -1,0 +1,137 @@
+---
+title: "Control references in two measurement batches · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why can two similar control counts support very different reference values?"
+categories:
+  - "Spatial Image Analysis"
+  - cellreportR
+  - dplyr
+---
+
+## Why can two similar control counts support very different reference values?
+
+In the simulated plate design, alternate wells are assigned to the two batches. Only the untreated group defines each reference. The example retains control counts, means, medians and standard deviations. A location shift and a change of spread can then be examined separately.
+
+## Inspect the comparison
+
+Use `cellreportR::cr_batch_reference()` to follow the example. SD ranges from 344.8873 to 672.2606. The first rows attaining those limits have Plate values P2 and P1, respectively. Controls ranges from 192 to 204. The first rows attaining those limits have Plate values P2 and P1, respectively.
+
+Use **Show changes** to subtract the values for Plate P1 from every row. At P2 the change in SD is -327.3732, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Both batches contain many readings, but observations within a well share part of their history. To test the sensitivity to unequal well sizes, calculate one median per control well and give every well equal weight. Compare the two summaries before using a common reference.
+
+## From readings to independent replicates
+
+A design table can assign the treatment to an entire well, while the measurement file contains many rows from each well. Draw the hierarchy on paper and mark the level at which treatment could have differed. In a sensitivity analysis, summarise each well first and combine those summaries with equal weights. Compare that estimate to one made by pooling all readings. If the estimates differ, inspect whether the number of readings is related to the measured quantity. Repeating a well label across batches introduces another grouping level and calls for a composite key.
+
+## Reproduce the result in R
+
+The extract has 2,407 rows and 12 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_batch_reference() with cellreportR">
+<h3>Explore cr_batch_reference() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-batch-reference/comparison.png" alt="Controls, Mean, Median, SD by Plate. Values are listed in the following table.">
+<details><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Controls, Mean, Median, SD by Plate"><thead><tr><th scope="col">Plate</th><th scope="col">Controls</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">P1</th><td>204</td><td>788.5069</td><td>621.6132</td><td>672.2606</td></tr>
+<tr><th scope="row">P2</th><td>192</td><td>627.5571</td><td>534.2913</td><td>344.8873</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-batch-reference/example.R" download="cellreportr-cr-batch-reference-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-batch-reference/observations.csv" download="cellreportr-cr-batch-reference-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-batch-reference/comparison.csv" download="cellreportr-cr-batch-reference-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-batch-reference/comparison.png" download="cellreportr-cr-batch-reference-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+e <- cr_example_experiment(seed=2026,n_cells_per_well=24)
+dat <- merge(e$cells[c("cell_id","well","marker_1")],e$design,by="well")
+e$design$plate <- rep(c("P1","P2"),length.out=nrow(e$design))
+ref <- cr_batch_reference(e,"marker_1","Untreated",batch_vars="plate")
+tab <- dplyr::transmute(ref,Plate=plate,Controls=ctrl_n,Mean=ctrl_mean,
+                        Median=ctrl_median,SD=ctrl_sd)
+dat <- merge(dat,e$design[c("well","plate")],by="well")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the ratio of the larger to the smaller within-batch standard deviation.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$SD)/min(x$SD)
+```
+
+The result from the supplied file is **1.949218**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Control groups and the batch key
+
+### `cr_batch_reference()`
+
+For each batch, the table gives the number of control cells and the mean, median and standard deviation of their measurements in one channel. Inspect the reference used as the divisor by `cr_standardize_batch()` before calculating any standardised values, as a batch with few or no control cells is already apparent in this table.
+
+### `cr_batch_key()`
+
+A single column rarely identifies the batch. If an assay extends over several plates, acquisition runs or experiment days, their combination defines the analytical batch and has to be retained when standardising against a control. `cr_batch_key()` combines any number of design or cell columns into a single character key that can be used for grouping, joining and reporting.
+
+Missing entries are replaced by `na_label`, so two rows with an unrecorded plate are visibly grouped together instead of yielding `NA` keys. If two distinct combinations yield the same displayed key, the function rejects the result and a different separator or missing-value label is needed.
+
+### `cr_correct_batch()`
+
+The correction is applied separately to each batch. With `"median_center"`, the median of each batch is shifted to the overall median. The single-channel interface rejects the legacy `"combat"` option because it cannot supply the feature-by-sample matrix required for a valid empirical-Bayes ComBat analysis. Earlier versions could substitute median centring if ComBat returned an error. If the intended analysis is median centring, select `"median_center"` explicitly.
+
+Batch correction removes a batch offset from the measured signal. It is not a substitute for `cr_standardize_batch()`, which expresses every cell relative to the control cells of its own batch and leaves the measured signal untouched.
+
+## Further reading
+
+- [Exact boundaries in a three-way classification](../spatial-imaging/cellreportr-cr-classify-result.qmd)
+- [Preserving local well identifiers when combining studies](../spatial-imaging/cellreportr-cr-merge-experiments.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)
+- cellreportR documentation · [`cr_batch_reference()`](https://github.com/CTTIR/cellreportR/blob/a9997fc47801b426d1357d38e42f84bf8c2623d1/man/cr_batch_reference.Rd) · [`cr_batch_key()`](https://github.com/CTTIR/cellreportR/blob/a9997fc47801b426d1357d38e42f84bf8c2623d1/man/cr_batch_key.Rd) · [`cr_correct_batch()`](https://github.com/CTTIR/cellreportR/blob/a9997fc47801b426d1357d38e42f84bf8c2623d1/man/cr_correct_batch.Rd)

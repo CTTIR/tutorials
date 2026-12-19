@@ -1,0 +1,157 @@
+---
+title: "Sensitivity of containment to a boundary tolerance · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How many ellipses cross the boundary of a larger frame?"
+categories:
+  - "Spatial Image Analysis"
+  - segmantR
+  - purrr
+---
+
+## How many ellipses cross the boundary of a larger frame?
+
+Twenty ellipses are placed at regular intervals along the horizontal midline of a square. The horizontal radius is five. A direct test of the left and right extents therefore predicts which objects cross the allowed boundary. The second calculation uses the project hierarchy and varies the tolerance.
+
+## Inspect the comparison
+
+Use `segmantR::sg_roi_check_containment()` to follow the example. Retained ranges from 13 to 20. The first rows attaining those limits have Tolerance values 0 and 15, respectively.
+
+Choose **Explore relationships** and put Retained on the horizontal axis and Outside on the vertical axis. Follow the row slider from 0 to 15. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+A drop in the count marks a specific clearance threshold. It reflects the acceptance rule while the underlying positions stay fixed. Inspect all objects near a drop together. Choosing the first tolerance that makes every warning disappear would turn the observed errors into the definition of acceptability.
+
+## Two kinds of error records
+
+A geometry check can flag the same object more than once. Keep a table with one row per finding and a second with one row per inspected object, including objects with no findings. Join them on the image and object keys before computing a fraction affected. An empty issue table has several possible explanations. The project may be clean, the intended layer may be empty, or an earlier operation may have changed the geometry. A test case containing a known violation alongside a known valid example distinguishes these situations.
+
+## Reproduce the result in R
+
+The accompanying extract contains 20 rows with the following fields in file order — `x`, `y`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_roi_check_containment() with segmantR">
+<h3>Explore sg_roi_check_containment() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-check-containment/comparison.png" alt="Outside, ByExtent, Retained by Tolerance. Values are listed in the following table.">
+<details><summary>Results table · 16 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Outside, ByExtent, Retained by Tolerance"><thead><tr><th scope="col">Tolerance</th><th scope="col">Outside</th><th scope="col">ByExtent</th><th scope="col">Retained</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>7</td><td>7</td><td>13</td></tr>
+<tr><th scope="row">1</th><td>7</td><td>7</td><td>13</td></tr>
+<tr><th scope="row">2</th><td>7</td><td>7</td><td>13</td></tr>
+<tr><th scope="row">3</th><td>5</td><td>5</td><td>15</td></tr>
+<tr><th scope="row">4</th><td>5</td><td>5</td><td>15</td></tr>
+<tr><th scope="row">5</th><td>5</td><td>5</td><td>15</td></tr>
+<tr><th scope="row">6</th><td>5</td><td>5</td><td>15</td></tr>
+<tr><th scope="row">7</th><td>3</td><td>3</td><td>17</td></tr>
+<tr><th scope="row">8</th><td>3</td><td>3</td><td>17</td></tr>
+<tr><th scope="row">9</th><td>3</td><td>3</td><td>17</td></tr>
+<tr><th scope="row">10</th><td>3</td><td>3</td><td>17</td></tr>
+<tr><th scope="row">11</th><td>1</td><td>1</td><td>19</td></tr>
+<tr><th scope="row">12</th><td>1</td><td>1</td><td>19</td></tr>
+<tr><th scope="row">13</th><td>1</td><td>1</td><td>19</td></tr>
+<tr><th scope="row">14</th><td>1</td><td>1</td><td>19</td></tr>
+<tr><th scope="row">15</th><td>0</td><td>0</td><td>20</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-check-containment/example.R" download="segmantr-sg-roi-check-containment-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-check-containment/observations.csv" download="segmantr-sg-roi-check-containment-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/segmantr-sg-roi-check-containment/comparison.csv" download="segmantr-sg-roi-check-containment-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-check-containment/comparison.png" download="segmantr-sg-roi-check-containment-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+outer <- sg_roi_layer_add(sg_roi_layer("frame",labels="box"),
+                  sg_roi_rect(20,20,80,80,label="box"))
+dat <- data.frame(x=seq(10,86,4),y=50)
+inner <- sg_roi_layer("part",labels="piece",within=list(layer="frame",label="box"))
+for(x in dat$x) {
+  a <- sg_roi_ellipse(x,50,5,4,label="piece")
+  inner <- sg_roi_layer_add(inner,a)
+}
+project <- sg_roi_project(sg_roi_frame(c(100,100)),list(outer,inner))
+tab <- purrr::map_dfr(0:15,function(tol) {
+  issues <- sg_roi_check_containment(project,tol=tol)
+  theoretical <- sum(dat$x-5<20-tol | dat$x+5>80+tol)
+  data.frame(Tolerance=tol,Outside=nrow(issues),ByExtent=theoretical,
+             Retained=nrow(dat)-nrow(issues))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the first tested tolerance for which no ellipse is outside the permitted extent.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+min(x$Tolerance[x$Outside==0])
+```
+
+The result from the supplied file is **15**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Bounds and coordinate provenance
+
+### `sg_roi_check_containment()`
+
+The report identifies ROIs in a constrained layer that extend beyond their containing region. If the layer metadata specify a constraint, e.g. `sg_roi_layer("state", within = list(layer = "anatomy", label = "wound"))`, each ROI in `state` must be covered by the union of the `anatomy` layer's `wound` ROIs. This enforces the rule that a class is drawn only within its region of interest. The report has the same structure as the output of `sg_roi_check_geometry()`.
+
+### `sg_roi_rois()`
+
+The function returns a tidy table of ROIs with optional selection by layer, label or both.
+
+The coordinates in `geometry`, the area in `area_px` and the centroid all refer to pyramid level 0, while `level` records the level at which the ROI was originally defined.
+
+### `sg_export_interchange()`
+
+The bundle directory contains a manifest, the requested representations and an `integrity.json` inventory of SHA-256 hashes and relative paths. Each representation describes the same envelope, with exact labels in the integer mask TIFF, exact pixel-edge polygons in image coordinates and the same object ids in the GeoJSON, and measurements in canonical long format with `value_state` distinguishing missing, NaN and infinite values. RDS is an optional optimisation for R and never the only representation.
+
+## Further reading
+
+- [Catching a self-intersection before automatic repair](../spatial-imaging/segmantr-sg-roi-check-geometry.qmd)
+- [Choosing black and white levels from reference groups](../spatial-imaging/segmantr-sg-display-levels.qmd)
+- [segmantR in the package guide](../../methods.qmd#segmantr) · [source for the example version](https://github.com/CTTIR/segmantR/tree/ff58eaa5cd82db73db9e3c03aa354a833a2e8138) · [R package versions](../../examples/packages.csv)
+- segmantR documentation · [`sg_roi_check_containment()`](https://github.com/CTTIR/segmantR/blob/de141c6a6c6113f27d112c67d5ac0b5e9ae50445/man/sg_roi_check_containment.Rd) · [`sg_roi_rois()`](https://github.com/CTTIR/segmantR/blob/570691289524acbc5d7c8ce1061f3f2dd3dd031e/man/sg_roi_rois.Rd) · [`sg_export_interchange()`](https://github.com/CTTIR/segmantR/blob/2526badfc6caa78a0bbfd8f35930057aac52dee0/man/sg_export_interchange.Rd)

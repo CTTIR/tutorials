@@ -1,0 +1,155 @@
+---
+title: "Named landmarks and the supplementary angle · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can a change in point order reverse an angle measurement?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - purrr
+---
+
+## Can a change in point order reverse an angle measurement?
+
+In the synthetic three-point configuration, two rays share a common apex. The script moves that apex vertically and leaves both endpoints fixed. At each position it checks the angle using a normalised dot product and then supplies the landmark rows in reverse order.
+
+## Inspect the comparison
+
+Use `fracimagR::gissane_angle()` to follow the example. The first minimum of Supplement is 13.17355 at Offset -60. The maximum is 92.20423 at Offset 60. Angle ranges from 87.79577 to 166.8264. The first rows attaining those limits have Offset values 60 and -60, respectively.
+
+Use **Show changes** to subtract the values for Offset -60 from every row. At 60 the change in Supplement is 79.03068, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Rearranging complete named rows leaves the result intact. Reversing just one of the vectors would instead replace the angle by its supplement. Inspect the signs of both vectors at an offset where the angle is close to ninety degrees. That is where this error can be easiest to overlook.
+
+## An angle check using elementary vectors
+
+Write each arm as the difference between an endpoint and the vertex. For nonzero vectors the dot product divided by their lengths gives the cosine of the included angle. Clip a computed cosine to the interval from minus one to one only to absorb tiny rounding errors. A zero-length arm is a different case and needs an explicit missing result. To retain orientation, use the signed two-dimensional determinant with the dot product in atan2. State the direction of the vertical axis and convert radians to degrees once, after the angle calculation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 6 rows with the following fields in file order — `name`, `x`, `y`, `z`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore gissane_angle() with fracimagR">
+<h3>Explore gissane_angle() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-gissane-angle/comparison.png" alt="Angle, Supplement by Offset. Values are listed in the following table.">
+<details><summary>Results table · 13 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Angle, Supplement by Offset"><thead><tr><th scope="col">Offset</th><th scope="col">Angle</th><th scope="col">Supplement</th></tr></thead><tbody>
+<tr><th scope="row">-60</th><td>166.8264</td><td>13.17355</td></tr>
+<tr><th scope="row">-50</th><td>158.2132</td><td>21.78679</td></tr>
+<tr><th scope="row">-40</th><td>149.8417</td><td>30.15828</td></tr>
+<tr><th scope="row">-30</th><td>141.7868</td><td>38.21321</td></tr>
+<tr><th scope="row">-20</th><td>134.1054</td><td>45.89465</td></tr>
+<tr><th scope="row">-10</th><td>126.836</td><td>53.16404</td></tr>
+<tr><th scope="row">0</th><td>120</td><td>60</td></tr>
+<tr><th scope="row">10</th><td>113.6041</td><td>66.39588</td></tr>
+<tr><th scope="row">20</th><td>107.6432</td><td>72.35678</td></tr>
+<tr><th scope="row">30</th><td>102.1034</td><td>77.89655</td></tr>
+<tr><th scope="row">40</th><td>96.96497</td><td>83.03503</td></tr>
+<tr><th scope="row">50</th><td>92.20423</td><td>87.79577</td></tr>
+<tr><th scope="row">60</th><td>87.79577</td><td>92.20423</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-gissane-angle/example.R" download="fracimagr-gissane-angle-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-gissane-angle/observations.csv" download="fracimagr-gissane-angle-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-gissane-angle/comparison.csv" download="fracimagr-gissane-angle-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-gissane-angle/comparison.png" download="fracimagr-gissane-angle-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+file <- system.file("extdata","phantom","landmarks_calcaneus_lateral.csv",package="fracimagR")
+dat <- read_landmarks(file)
+tab <- purrr::map_dfr(seq(-60,60,10),function(delta) {
+  z <- transform(dat,y=y+delta*(name=="gissane_apex"))
+  theta <- gissane_angle(z)
+  # Reordering rows must preserve the named landmarks.
+  stopifnot(abs(gissane_angle(z[6:1,])-theta)<1e-7)
+  p <- as.matrix(z[4:6,c("x","y")])
+  u <- p[1,]-p[2,]
+  v <- p[3,]-p[2,]
+  check <- acos(sum(u*v)/sqrt(sum(u^2)*sum(v^2)))*180/pi
+  stopifnot(abs(check-theta)<1e-6)
+  data.frame(Offset=delta,Angle=theta,Supplement=180-theta)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Check the largest discrepancy from a straight angle after adding the measured and supplementary angles.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Angle+x$Supplement-180))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Which landmarks define the critical angle
+
+### `bohler_angle()`
+
+The critical angle of Gissane (1947), measured with `gissane_angle()`, is formed by two strong cortical struts that meet below the lateral process of the talus, one following the posterior facet and the other extending forwards to the anterior process. The reported angle is that at the apex (`gissane_apex`) between the lines drawn to `gissane_posterior` and `gissane_anterior`. As commonly quoted normal values are about 95-105 degrees and other sources report 120-145 degrees depending on the definition, compare your measurement only with references that use the same landmarks.
+
+### `landmarks_template()`
+
+For the region selected, the list identifies the landmarks required by the radiograph geometry functions and briefly describes the position of each point. Use the list as a checklist when annotating (e.g. in 3D Slicer or any image viewer) and assign each point the exact designation given in `name`.
+
+The descriptions written for this package summarise the usual placement of the points and do not replace the original definitions cited in the measurement functions.
+
+### `plot_radiograph_landmarks()`
+
+The plot shows the landmarks in image orientation (row 1 at the top), optionally superimposed on the radiograph, together with the construction lines for each measurement (shaft axis, perpendiculars, angle arms) and the corresponding values. Use the figure for teaching or to check the placement of the annotated points.
+
+The plot shows either the measurements for which the landmarks are present (`measures = "auto"`) or the measurements specified by name, namely `"radial_inclination"`, `"radial_height"`, `"ulnar_variance"`, `"volar_tilt"`, `"bohler"`, `"gissane"`, `"pauwels"`, `"garden_alignment"`, `"tip_apex"`, `"medial_clear_space"`, `"tibiofibular_clear_space"`.
+
+## Further reading
+
+- [Horizontal stretch and a three-point angle](../dicom-imaging/fracimagr-bohler-angle.qmd)
+- [Fitting the two edges of a synthetic wedge](../dicom-imaging/fracimagr-kyphosis-angle.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)
+- fracimagR documentation · [`bohler_angle()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/bohler_angle.Rd) · [`landmarks_template()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/landmarks_template.Rd) · [`plot_radiograph_landmarks()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/plot_radiograph_landmarks.Rd)

@@ -1,0 +1,147 @@
+---
+title: "Which force arrows survive a display threshold? · gaitR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How much of a butterfly diagram is controlled by one cutoff?"
+categories:
+  - "Research Tools in R"
+  - gaitR
+  - purrr
+---
+
+## How much of a butterfly diagram is controlled by one cutoff?
+
+An artificial trial is paired with an explicitly constructed six-channel trace of forces and moments. Smooth pulses represent contact separated by zero intervals. The example draws a butterfly diagram and counts the plotted arrows as the force threshold rises.
+
+![Which force arrows survive a display threshold?](../../examples/gaitr-plot-butterfly/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `gaitR::plot_butterfly()` to follow the example. The first minimum of Arrows is 122 at Cut 400. The maximum is 210 at Cut 25. Peak stays at 0.496 to the displayed precision across all 7 rows.
+
+Use **Show changes** to subtract the values for Cut 25 from every row. At 400 the change in Arrows is -88, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Smaller vectors disappear first. The number of arrows drops while the highest plotted endpoint remains nearly fixed. Its coordinate depends on the drawing scale and cannot be read as a force without the scale bar. The artificial pulses were chosen for display and do not describe a measured stride.
+
+## A second look at the time axis
+
+Keep a record of the sampling rate, start time and units for every channel. In a motion example the marker series and the force series can have different numbers of observations in the same interval. Align them through elapsed time, then inspect one event in both streams. Reducing the number of plotted vectors changes the display density. Applying a smoothing filter changes the numerical signal. Make these changes one at a time so that a cleaner plot can be attributed to the appropriate operation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 801 rows with the following fields in file order — `time`, `fx`, `fy`, `fz`, `mx`, `my`, `mz`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore plot_butterfly() with gaitR">
+<h3>Explore plot_butterfly() with gaitR</h3>
+<img class="example-static" loading="lazy" src="../../examples/gaitr-plot-butterfly/comparison.png" alt="Arrows, Peak by Cut. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Arrows, Peak by Cut"><thead><tr><th scope="col">Cut</th><th scope="col">Arrows</th><th scope="col">Peak</th></tr></thead><tbody>
+<tr><th scope="row">25</th><td>210</td><td>0.496</td></tr>
+<tr><th scope="row">50</th><td>206</td><td>0.496</td></tr>
+<tr><th scope="row">100</th><td>196</td><td>0.496</td></tr>
+<tr><th scope="row">150</th><td>185</td><td>0.496</td></tr>
+<tr><th scope="row">200</th><td>174</td><td>0.496</td></tr>
+<tr><th scope="row">300</th><td>150</td><td>0.496</td></tr>
+<tr><th scope="row">400</th><td>122</td><td>0.496</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gaitr-plot-butterfly/example.R" download="gaitr-plot-butterfly-example.R" class="no-external-icon">R script</a><a href="../../examples/gaitr-plot-butterfly/observations.csv" download="gaitr-plot-butterfly-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/gaitr-plot-butterfly/comparison.csv" download="gaitr-plot-butterfly-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gaitr-plot-butterfly/comparison.png" download="gaitr-plot-butterfly-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(gaitR)
+set.seed(2026)
+trial <- gait_simulate(n_strides=5,seed=4)
+time <- seq(0,4,.005)
+pulse <- pmax(sin(pi*(time-.2)/.55),0)
+dat <- data.frame(time=time,fx=65*sin(2*pi*time/.55)*pulse,fy=0,fz=620*pulse,
+                  mx=0,my=-20*pulse*cos(2*pi*time/.55),mz=0)
+trial$analog_rate <- 200
+trial$analogs <- as.matrix(dat[-1])
+trial$analog_info <- data.frame(unit=rep(c("N","Nm"),each=3))
+trial$provenance$c3d_parameters$FORCE_PLATFORM <- list(USED=1,TYPE=2,CHANNEL=1:6,
+  CORNERS=c(500,250,0,-500,250,0,-500,-250,0,500,-250,0),ORIGIN=c(0,0,0))
+fig <- plot_butterfly(trial)
+tab <- purrr::map_dfr(c(25,50,100,150,200,300,400),function(f) {
+  p <- plot_butterfly(trial,min_force=f)
+  data.frame(Cut=f,Arrows=nrow(p$data),Peak=max(p$data$yend))
+})
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compute the percentage of arrows removed between the lowest and highest thresholds.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*(1-tail(x$Arrows,1)/x$Arrows[1])
+```
+
+The result from the supplied file is **41.90476**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Expressing force in the correct frame
+
+**`plot_butterfly()`**
+
+For each foot contact on a force plate, the ground reaction force vectors are drawn at regular intervals from the centre of pressure in the sagittal plane, forming a single fan (Pedotti 1977). The shape of the fan summarises loading, braking and push-off during that step.
+
+### `gait_forceplates()`
+
+`gait_forceplates()` uses the C3D file (`FORCE_PLATFORM` group) to extract the corner positions in laboratory coordinates and the vertical force over time for each plate. `gait_events_forceplate()` derives foot strike and foot off from the vertical force, the usual reference for kinematic event detection.
+
+A contact is a period in which the vertical force exceeds `threshold` newtons for at least `min_contact` seconds. It is assigned to the foot whose heel and toe are over the plate at mid-contact. A contact is used only if it is clean: it starts and ends within the recording, and the heel or toe of the other foot is not near the floor over the plate during the contact (otherwise both feet may have loaded it), the heel lies within the plate outline at contact onset and the toe at the end, and the same foot does not load another plate at the same time. The definitions of force contacts and labelled kinematic events can differ, and the degree of agreement in their timing is specific to the dataset. Event times are interpolated between analog samples.
+
+## Further reading
+
+- [Counting events at the ends of a time window](../research-tools/gaitr-gait-window.qmd)
+- [A residual curve for choosing filter frequency](../research-tools/gaitr-plot-residual-cutoff.qmd)
+- [gaitR in the package guide](../../methods.qmd#gaitr) · [source for the example version](https://github.com/CTTIR/gaitR/tree/7b0dbe2d31c474f58749d2fb382ab52a7442aa6d) · [R package versions](../../examples/packages.csv)
+- gaitR documentation · [`plot_butterfly()`](https://github.com/CTTIR/gaitR/blob/fc195b7e95d883cabfa28b22b6839d00de5e77bc/man/plot_butterfly.Rd) · [`gait_forceplates()`](https://github.com/CTTIR/gaitR/blob/9c09f05d4ba3233aaa7a3d6c57ad760cb9e7342c/man/gait_forceplates.Rd)

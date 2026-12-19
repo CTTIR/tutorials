@@ -1,0 +1,143 @@
+---
+title: "Reading an effect-size forest alongside raw variation · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How can an effect estimate be uncertain when the raw table is large?"
+categories:
+  - "Spatial Image Analysis"
+  - cellreportR
+  - dplyr
+---
+
+## How can an effect estimate be uncertain when the raw table is large?
+
+The experiment provides numerous measurements for each well. The comparison operates at replicate level and the forest displays standardised differences from the reference. A second table retains raw means, standard deviations and well counts to show what was aggregated.
+
+![Reading an effect-size forest alongside raw variation](../../examples/cellreportr-cr-plot-effect-sizes/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `cellreportR::cr_plot_effect_sizes()` to follow the example. The first minimum of Dispersion is 438.3214 at treatment CompoundB. The maximum is 3244.741 at treatment PosControl.
+
+Choose **Explore relationships** and put Dispersion on the horizontal axis and Wells on the vertical axis. Follow the row slider from CompoundA high to Untreated. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+The standard deviation in the table describes observed spread. An interval around a standardised effect answers a different question about estimation. Compare two groups with equal well counts but different spread. Repeating measurements within the same well may improve its mean without adding an independent replicate.
+
+## From readings to independent replicates
+
+A design table can assign the treatment to an entire well, while the measurement file contains many rows from each well. Draw the hierarchy on paper and mark the level at which treatment could have differed. In a sensitivity analysis, summarise each well first and combine those summaries with equal weights. Compare that estimate to one made by pooling all readings. If the estimates differ, inspect whether the number of readings is related to the measured quantity. Repeating a well label across batches introduces another grouping level and calls for a composite key.
+
+## Reproduce the result in R
+
+The extract has 2,407 rows and 11 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_plot_effect_sizes() with cellreportR">
+<h3>Explore cr_plot_effect_sizes() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-plot-effect-sizes/comparison.png" alt="Centre, Dispersion, Wells by treatment. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Centre, Dispersion, Wells by treatment"><thead><tr><th scope="col">treatment</th><th scope="col">Centre</th><th scope="col">Dispersion</th><th scope="col">Wells</th></tr></thead><tbody>
+<tr><th scope="row">CompoundA_high</th><td>4586.935</td><td>2581.215</td><td>16</td></tr>
+<tr><th scope="row">CompoundA_low</th><td>1126.314</td><td>700.8399</td><td>16</td></tr>
+<tr><th scope="row">CompoundB</th><td>811.8974</td><td>438.3214</td><td>16</td></tr>
+<tr><th scope="row">CompoundC</th><td>1318.248</td><td>1512.488</td><td>16</td></tr>
+<tr><th scope="row">PosControl</th><td>5981.216</td><td>3244.741</td><td>16</td></tr>
+<tr><th scope="row">Untreated</th><td>710.4706</td><td>544.3003</td><td>16</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-plot-effect-sizes/example.R" download="cellreportr-cr-plot-effect-sizes-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-plot-effect-sizes/observations.csv" download="cellreportr-cr-plot-effect-sizes-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-plot-effect-sizes/comparison.csv" download="cellreportr-cr-plot-effect-sizes-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-plot-effect-sizes/comparison.png" download="cellreportr-cr-plot-effect-sizes-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+e <- cr_example_experiment(seed=2026,n_cells_per_well=24)
+dat <- merge(e$cells[c("cell_id","well","marker_1")],e$design,by="well")
+res <- cr_test_all(e,"marker_1","Untreated",level="replicate")
+fig <- cr_plot_effect_sizes(res)
+tab <- dplyr::summarise(dplyr::group_by(dat,treatment),Centre=mean(marker_1),
+                        Dispersion=sd(marker_1),Wells=dplyr::n_distinct(well))
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compute the ratio of the largest to the smallest raw within-group standard deviation.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Dispersion)/min(x$Dispersion)
+```
+
+The result from the supplied file is **7.402652**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Effect estimates in a blocked comparison
+
+**`cr_plot_effect_sizes()`**
+
+The function calls `cr_plot_forest()` on the objects returned by `cr_test()` and `cr_test_all()`. Use `cr_plot_forest()` directly if the effect-size table requires its own labels, facets or colours.
+
+### `cr_plot_forest()`
+
+Each row shows the point estimate and confidence interval for one contrast against a reference line at the null value, and the rows are ordered by the current estimates rather than alphabetically so that the order cannot become outdated.
+
+The default subtitle identifies the intervals that exclude the reference value. It is calculated from the interval bounds because the manually written statement in the original analysis ceased to agree with the results as soon as the data changed.
+
+### `cr_blocked_effect()`
+
+Each contrast is estimated again within levels of the blocking factor, typically the plate. Units on the same plate share a preparation run, an imaging session and a single control denominator, so they are not independent and the pooled standard deviation includes variation between plates. Fitting `value ~ group + block` to the unit-level data removes the additive block effect and shows whether pooling yields a conservative or an inflated estimate.
+
+The reported `d_within_block` is obtained by dividing the group coefficient by the residual standard deviation of the blocked model, so the estimate is on the same scale as Cohen's d from `cr_effect_grid()` but is conditional on the block.
+
+## Further reading
+
+- [Preserving local well identifiers when combining studies](../spatial-imaging/cellreportr-cr-merge-experiments.qmd)
+- [Recovering fold change from a logarithmic plot](../spatial-imaging/cellreportr-cr-plot-foldchange.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)
+- cellreportR documentation · [`cr_plot_effect_sizes()`](https://github.com/CTTIR/cellreportR/blob/3d2c46d33d7704b8713f7f62b9f43d54f1272528/man/cr_plot_effect_sizes.Rd) · [`cr_plot_forest()`](https://github.com/CTTIR/cellreportR/blob/3d2c46d33d7704b8713f7f62b9f43d54f1272528/man/cr_plot_forest.Rd) · [`cr_blocked_effect()`](https://github.com/CTTIR/cellreportR/blob/3d2c46d33d7704b8713f7f62b9f43d54f1272528/man/cr_blocked_effect.Rd)

@@ -1,0 +1,150 @@
+---
+title: "Building a synthetic comparison from three donor series · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How well can a weighted average reproduce a series before a chosen date?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - tidyr
+---
+
+## How well can a weighted average reproduce a series before a chosen date?
+
+The simulated publication panel comprises one focal group and three potential donors. The package organises the annual counts and creates a synthetic-control design. A separate constrained least-squares fit uses only years before 2020. The donor weights must be nonnegative and sum to one.
+
+![Building a synthetic comparison from three donor series](../../examples/scimapr-sm-synth/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `scimapR::sm_synth()` to follow the example. The first minimum of Weighted is 11.97296 at Year 2022. The maximum is 22.73421 at Year 2019. Look for Year 2015 and 2020 in the table. These give the low and high values of Gap, respectively -9.203835 and 5.442583.
+
+Use **Show changes** to subtract the values for Year 2015 from every row. At 2024 the change in Weighted is -1.013522, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The early discrepancies are large enough to matter. Even a striking gap after the boundary would be hard to interpret if the donor mixture already missed the focal group beforehand. Plot the full time span, move the boundary to an earlier year and repeat the same calculation as a placebo exercise.
+
+## A comparison that can be checked before interpreting it
+
+Hold back part of the known structure of the artificial data. For an annual series, fit on the earliest observations and predict the following year before considering any later contrast. For a record comparison, hide a set of known links and measure the fraction recovered. Choose the acceptance rule without looking at the held-out outcomes. Keep a record of cases with no acceptable match. A summary limited to easy matches can suggest much closer agreement than the original collection supports.
+
+## Reproduce the result in R
+
+The accompanying extract contains 40 rows with the following fields in file order — `unit`, `year`, `value`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_synth() with scimapR">
+<h3>Explore sm_synth() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-synth/comparison.png" alt="Observed, Weighted, Gap by Year. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Observed, Weighted, Gap by Year"><thead><tr><th scope="col">Year</th><th scope="col">Observed</th><th scope="col">Weighted</th><th scope="col">Gap</th></tr></thead><tbody>
+<tr><th scope="row">2015</th><td>11</td><td>20.20383</td><td>-9.203835</td></tr>
+<tr><th scope="row">2016</th><td>20</td><td>15.43189</td><td>4.568113</td></tr>
+<tr><th scope="row">2017</th><td>16</td><td>18.36428</td><td>-2.364279</td></tr>
+<tr><th scope="row">2018</th><td>21</td><td>20.25106</td><td>0.7489405</td></tr>
+<tr><th scope="row">2019</th><td>24</td><td>22.73421</td><td>1.265792</td></tr>
+<tr><th scope="row">2020</th><td>22</td><td>16.55742</td><td>5.442583</td></tr>
+<tr><th scope="row">2021</th><td>16</td><td>17.29284</td><td>-1.292836</td></tr>
+<tr><th scope="row">2022</th><td>16</td><td>11.97296</td><td>4.027043</td></tr>
+<tr><th scope="row">2023</th><td>22</td><td>19.53724</td><td>2.462765</td></tr>
+<tr><th scope="row">2024</th><td>18</td><td>19.19031</td><td>-1.190313</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-synth/example.R" download="scimapr-sm-synth-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-synth/observations.csv" download="scimapr-sm-synth-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-synth/comparison.csv" download="scimapr-sm-synth-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-synth/comparison.png" download="scimapr-sm-synth-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+corpus <- sm_example_corpus(n_works=300,seed=1)
+corpus$authorships$institution_name <- sample(LETTERS[1:4],nrow(corpus$authorships),TRUE)
+design <- sm_synth(corpus,treated="A",donors=c("B","C","D"),
+                   intervention_year=2020,outcome="count")
+dat <- as.data.frame(design$panel[c("unit","year","value")])
+wide <- tidyr::pivot_wider(dat,names_from=unit,values_from=value)
+wide <- wide[order(wide$year),]
+pre <- wide$year<2020
+X <- as.matrix(wide[c("B","C","D")])
+Y <- wide$A
+# Solve least squares on the simplex using only the early years.
+fit <- quadprog::solve.QP(crossprod(X[pre,])+diag(1e-8,3),
+                           drop(crossprod(X[pre,],Y[pre])),
+                           cbind(1,diag(3)),c(1,0,0,0),meq=1)
+w <- fit$solution
+stopifnot(abs(sum(w)-1)<1e-7,min(w)>-1e-7)
+tab <- data.frame(Year=wide$year,Observed=Y,Weighted=drop(X%*%w),
+                  Gap=Y-drop(X%*%w))
+fig <- ggplot2::ggplot(tab,ggplot2::aes(Year))+
+  ggplot2::geom_vline(xintercept=2019.5,linetype=2)+
+  ggplot2::geom_line(ggplot2::aes(y=Observed,colour="Series A"),linewidth=1)+
+  ggplot2::geom_line(ggplot2::aes(y=Weighted,colour="Weighted"),linewidth=1)+
+  ggplot2::scale_colour_manual(values=c("#005c61","#c95328"))+ggplot2::theme_minimal()
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the root mean squared discrepancy using only dates before the chosen boundary.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sqrt(mean(x$Gap[x$Year<2020]^2))
+```
+
+The result from the supplied file is **4.760907**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Choosing the comparison series
+
+Each unit's yearly series is built as in `sm_its()`, and every unit must contain works. For `"count"`, a unit with no works in a given year contributes 0, so all years from the first to the last publication year of the corpus are retained. For the other outcomes, the panel remains balanced by excluding a year for all units if any one unit has no works or no usable value that year, with a warning and an entry in `dropped_years`. For `"cnci"` the citation-immature years are then excluded for every unit, by the same rule as in `sm_its()`, and listed in `provisional_years`; up to scimapR 0.4.0 `sm_synth()` kept them. At least 4 panel years must remain, 2 or more before `intervention_year` and 1 or more from it on; otherwise `sm_synth()` aborts. For `"leadership"`, works with an unknown lead are excluded when calculating the shares, as in `sm_its()`.
+
+## Further reading
+
+- [Reconciling two catalogues after titles change](../meta-analysis/scimapr-sm-reconcile.qmd)
+- [Linking references with known destinations](../meta-analysis/scimapr-sm-link-references.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_synth()`](https://github.com/CTTIR/scimapR/blob/6d421a3d6d7f77e515c57aefb8a4941386fc73ea/man/sm_synth.Rd)

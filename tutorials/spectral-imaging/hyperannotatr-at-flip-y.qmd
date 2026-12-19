@@ -1,0 +1,140 @@
+---
+title: "Changing the origin of image coordinates · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does a vertical reflection survive a round trip?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - sf
+---
+
+## Does a vertical reflection survive a round trip?
+
+Nine points lie along a diagonal within a frame of height 16. In one convention the vertical coordinate grows down the screen, while in another it grows upwards. Reflect each point once and record the signed displacement. Reflect it again and compare both coordinates with the original.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_flip_y()` to follow the example. Look for Original 16 and 0 in the table. These give the low and high values of Shift, respectively -16 and 16. The first minimum of Flipped is 0 at Original 16. The maximum is 16 at Original 0.
+
+Follow Shift and Flipped together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Original before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The point halfway across the height is its own reflection. A one-based row index would require a different constant in the transformation. Label a corner and an interior point before applying the same rule to a whole annotation layer. This exposes an off-by-one error that a double reflection can miss.
+
+## An independent geometry check with sf
+
+For a rectangular test case keep the intended corners in a plain numeric table. Convert the result to coordinates with sf and calculate the distance from each original corner to its corresponding output corner. Polygon operations sometimes reverse winding or move the starting vertex. Match corners by their role or compare the full boundary as a set before subtracting rows. A closed ring contains a repeated endpoint. Including that endpoint twice in a mean gives one location extra weight. Point examples avoid the duplication and make a good first test of a proposed coordinate convention.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `x`, `y`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_flip_y() with hyperannotatR">
+<h3>Explore at_flip_y() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-flip-y/comparison.png" alt="Flipped, Shift by Original. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Flipped, Shift by Original"><thead><tr><th scope="col">Original</th><th scope="col">Flipped</th><th scope="col">Shift</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>16</td><td>16</td></tr>
+<tr><th scope="row">2</th><td>14</td><td>12</td></tr>
+<tr><th scope="row">4</th><td>12</td><td>8</td></tr>
+<tr><th scope="row">6</th><td>10</td><td>4</td></tr>
+<tr><th scope="row">8</th><td>8</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>6</td><td>-4</td></tr>
+<tr><th scope="row">12</th><td>4</td><td>-8</td></tr>
+<tr><th scope="row">14</th><td>2</td><td>-12</td></tr>
+<tr><th scope="row">16</th><td>0</td><td>-16</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-flip-y/example.R" download="hyperannotatr-at-flip-y-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-flip-y/observations.csv" download="hyperannotatr-at-flip-y-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-flip-y/comparison.csv" download="hyperannotatr-at-flip-y-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-flip-y/comparison.png" download="hyperannotatr-at-flip-y-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(x=2:10,y=seq(0,16,2))
+tab <- purrr::map_dfr(dat$y, function(y) {
+  a <- at_roi_point(2+y/2,y,label="reference")
+  b <- at_flip_y(a,height=16)
+  back <- at_flip_y(b,height=16)
+  coords <- function(x) sf::st_coordinates(x$geometry)[1,1:2]
+  stopifnot(max(abs(coords(back)-coords(a)))<1e-9)
+  data.frame(Original=y, Flipped=unname(coords(b)[2]), Shift=unname(coords(b)[2])-y)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the constant shared by the original and reflected coordinates by averaging their sums.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+mean(x$Original+x$Flipped)
+```
+
+The result from the supplied file is **16**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Reflections and coordinate levels
+
+### A mirrored frame
+
+Consider a viewer that mirrors a source image with 128 columns. In zero-based centre coordinates, the centre of a source pixel at `x` is mapped to `127 - x`. A rectangle is defined by pixel *edges*, so the transformation of its left and right edges is given by `128 - x`. To make a discrepancy of one pixel apparent, choose a deliberately asymmetric rectangle.
+
+### Coordinate levels and legacy imports
+
+Some older exports, including GeoJSON, CSV and QuPath files written by hyperannotatR 0.2.0 and earlier, stored level-0 geometry together with a nonzero ROI level. As these files cannot be distinguished reliably from files with valid coordinates at a nonzero level, readers reject an unmarked nonzero recorded level by default with an `AMBIGUOUS_LEVEL` error. If the actual coordinate level is known, specifying it as `coordinate_level` (for example `0L` for such hyperannotatR exports) in `at_read_geojson()`, `at_read_rois_csv()` or `at_read_qupath()` overrides the declared level without scaling the coordinates. To accept the recorded levels of legitimate foreign or legacy files, specify `legacy_levels = "recorded"`. Use either option only when the coordinate convention is known and never guess a correction. For files without level metadata, the default is level 0 or the reader's fallback `level`.
+
+When importing a mask, including NPY, the level is obtained by default from the RDS object or the legend sidecar unless you specify `level` explicitly. Keep the sidecar with the raster and, for external masks without metadata, supply the level if it differs from 0.
+
+## Further reading
+
+- [How much of a moving rectangle remains visible?](../spectral-imaging/hyperannotatr-at-clamp.qmd)
+- [Bounding the displacement from grid snapping](../spectral-imaging/hyperannotatr-at-snap.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)
+- hyperannotatR documentation · [Check a reflected frame against pixel edges](https://github.com/CTTIR/hyperannotatR/blob/c31b7443000ece885524f13f2d27ad6eb5564978/vignettes/annotation-model.Rmd) · [Coordinate levels and legacy imports](https://github.com/CTTIR/hyperannotatR/blob/c31b7443000ece885524f13f2d27ad6eb5564978/vignettes/interop.Rmd)

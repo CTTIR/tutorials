@@ -1,0 +1,152 @@
+---
+title: "Reconstructing a band index one strip at a time · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does the displayed image agree with the underlying two arrays?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - dplyr
+---
+
+## Does the displayed image agree with the underlying two arrays?
+
+In the synthetic cube, select bands 30 and 10 in the specified order. Each pixel becomes the difference divided by the sum. A second calculation works directly on the two slices returned by the tile reader. Agreement at individual pixels rules out several mistakes that would survive a comparison of image averages.
+
+![Reconstructing a band index one strip at a time](../../examples/hyperannotatr-at-band-view/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_band_view()` to follow the example. Mean ranges from -0.4866253 to -0.1423254. The first rows attaining those limits have strip values 3 and 5, respectively.
+
+Choose **Explore relationships** and put Mean on the horizontal axis and Spread on the vertical axis. Follow the row slider from 1 to 8. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+The strip summaries highlight where a smooth mean disguises a wide range of index values. Reverse the order of the bands in both calculations. A sign reversal is expected wherever the denominator is nonzero. A flipped image axis instead changes where those values appear.
+
+## Keeping display decisions separate from numerical changes
+
+A pixel or a time interval can be present in a graphic for several reasons. It may have a measured value, it may be interpolated across a gap, or it may share the end colour of a scale with every value beyond a limit. Keep the eligibility indicator with the original value and record what the plot does with it. For a direct check, use ggplot2 to mark missing positions in a separate layer and to fix the scale explicitly across panels. Then ask someone to recover a row from the chart. If two different source values give the same displayed mark, the numerical table is essential for resolving the ambiguity.
+
+## Reproduce the result in R
+
+The accompanying extract contains 16,384 rows with the following fields in file order — `row`, `col`, `A`, `B`, `index`, `strip`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_band_view() with hyperannotatR">
+<h3>Explore at_band_view() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-band-view/comparison.png" alt="Mean, Spread by strip. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Spread by strip"><thead><tr><th scope="col">strip</th><th scope="col">Mean</th><th scope="col">Spread</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>-0.4449126</td><td>0.01379757</td></tr>
+<tr><th scope="row">2</th><td>-0.4678261</td><td>0.05557387</td></tr>
+<tr><th scope="row">3</th><td>-0.4866253</td><td>0.06932256</td></tr>
+<tr><th scope="row">4</th><td>-0.3971981</td><td>0.2637401</td></tr>
+<tr><th scope="row">5</th><td>-0.1423254</td><td>0.5059978</td></tr>
+<tr><th scope="row">6</th><td>-0.2341732</td><td>0.4448943</td></tr>
+<tr><th scope="row">7</th><td>-0.4455623</td><td>0.01411556</td></tr>
+<tr><th scope="row">8</th><td>-0.4455508</td><td>0.0142499</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-band-view/example.R" download="hyperannotatr-at-band-view-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-band-view/observations.csv" download="hyperannotatr-at-band-view-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-band-view/comparison.csv" download="hyperannotatr-at-band-view-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-band-view/comparison.png" download="hyperannotatr-at-band-view-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+img <- at_example_image("cube")
+v <- at_band_view(img, "normalized_difference", bands = c(30,10))
+z <- at_tile(img, bands = c(30,10))
+dat <- data.frame(row = as.vector(row(z[,,1])), col = as.vector(col(z[,,1])),
+                  A = as.vector(z[,,1]), B = as.vector(z[,,2]), index = as.vector(v))
+ref <- with(dat,(A-B)/(A+B))
+stopifnot(max(abs(ref - dat$index), na.rm = TRUE) < 1e-6)
+dat$strip <- ceiling(dat$row/16)
+tab <- dplyr::summarise(dplyr::group_by(dat, strip), Mean = mean(index,na.rm=TRUE),
+                        Spread = sd(index,na.rm=TRUE))
+fig <- ggplot2::ggplot(dat,ggplot2::aes(col,-row,fill=index)) +
+  ggplot2::geom_raster() + ggplot2::coord_equal() +
+  ggplot2::scale_fill_viridis_c(option = "B") + ggplot2::theme_void()
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Locate the horizontal strip with the largest within-strip standard deviation.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$strip[which.max(x$Spread)]
+```
+
+The result from the supplied file is **5**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## How the reader reconstructs a strip
+
+### Raw samples and input validation
+
+Binary file sizes and offsets must be exactly representable as integers in double precision (at most 2^53-1 bytes), and each declared dimension and the number of elements in each returned window must be within R's integer indexing limit. For ENVI headers the limit is fixed at 1 MiB, whereas NPY headers have a separate default limit of 1 MiB, configurable with `hyperannotatR.max_npy_header_bytes`.
+
+Automatic detection of TIFF/OME files raises an error if the required raw reader is unavailable. Explicitly selecting `backend = "raster"` invokes a separate conversion for display, which can result in loss of sample depth and format metadata. Importing a TIFF mask likewise requires the raw TIFF reader and a single plane of finite integer values.
+
+### The universal tile accessor
+
+The same accessor is used for spectral cubes. Wavelengths are recorded in the band metadata and can be retrieved with the image accessors.
+
+The function `at_band_view()` also requires finite numeric whole numbers as band indices and therefore rejects `1.9`, `"1"` and factors before conversion to integers. The `wavelength_window_mean` operation requires finite numeric bounds satisfying `wavelength_min <= wavelength_max`. A band view is intended for display and does not replace the stored samples used for extraction.
+
+In slide and multiplex formats, the same scene is stored at several resolutions to form an image pyramid. Level `0` contains the full-resolution image, and each higher level provides a progressively coarser overview. The multiplex example uses a three-level pyramidal TIFF.
+
+The choice of level affects both inspection of the image and interpretation of the coordinates. First, an overview allows you to inspect the entire image at reduced resolution. A windowed reader can provide this overview without reading the full-resolution pixels. Second, an ROI drawn on a coarse level retains the `level` at which it was created, so its coordinates can be rescaled to level 0 (see `at_roi_rescale()` and `at_transform()`). Each geometry in hyperannotatR refers to a specific pyramid level, with coordinates expressed in image pixels, the origin at the top-left and `y` increasing downward.
+
+## Further reading
+
+- [Drawing a time series across short and long gaps](../spectral-imaging/hyperspectaculr-hsa-event-view.qmd)
+- [How a display limit changes a response map](../spectral-imaging/hyperspectaculr-hsa-response-view.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)
+- hyperannotatR documentation · [Raw samples and input validation](https://github.com/CTTIR/hyperannotatR/blob/c31b7443000ece885524f13f2d27ad6eb5564978/vignettes/images-and-backends.Rmd)

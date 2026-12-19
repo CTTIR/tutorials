@@ -48,7 +48,7 @@ class Body(HTMLParser):
             mode = next(iter(cls.intersection(self.dates)))
         elif parent == "header" and "quarto-title-meta-heading" in cls:
             mode = "label"
-        elif (tag in OMIT or cls & SKIP or a.get("id") in {"refs", "further-reading", "continue-reading", "references", "run-locally"}
+        elif (tag in OMIT or "data-exclude-editorial" in a or cls & SKIP or a.get("id") in {"refs", "further-reading", "continue-reading", "references", "run-locally"}
               or "hidden" in a or a.get("aria-hidden") == "true"
               or re.search(r'display:\s*none|visibility:\s*hidden', a.get('style', ''), re.I)):
             mode = None

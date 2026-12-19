@@ -1,0 +1,146 @@
+---
+title: "Choosing black and white levels from reference groups · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can equal contrast hide a moving intensity range?"
+categories:
+  - "Spatial Image Analysis"
+  - segmantR
+  - tiff
+---
+
+## Can equal contrast hide a moving intensity range?
+
+The synthetic image comprises a smooth horizontal gradient and an abrupt vertical step. Two sets of sample points lie on opposite sides of the step but share the same horizontal positions. The example estimates black and white levels using matched quantiles from the two groups.
+
+## Inspect the comparison
+
+Use `segmantR::sg_display_levels()` to follow the example. Look for Quantile 0.1 and 0.9 in the table. These give the low and high values of Black, respectively 38 and 118. White ranges from 128 to 208. The first rows attaining those limits have Quantile values 0.1 and 0.9, respectively. Select Quantile 0.5 to see how the values line up in a single case. Its readings are Black 78, White 168, Span 90.
+
+Use **Show changes** to subtract the values for Quantile 0.1 from every row. At 0.9 the change in Black is 80, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Both levels move as the selected quantile changes. Their separation stays at 90 because the same horizontal gradient occurs in both groups. Shift only the bright sample points towards the right edge to break the pairing. The resulting change would arise from sampling location as well as intensity.
+
+## Reading the input before looking at colour
+
+Start with an intensity table containing a low, a middle and a high input for each channel. Compare the calculated output with the values obtained after saving and reading back an image. Integer storage can collapse adjacent intensities, and a display transformation can map several inputs to the same visible colour. Make the order of the channels explicit when handing an array to another package. A simple check is to activate one channel at a time and inspect both its numeric index and the colour that appears. A convincing composite alone cannot reveal an exchanged pair of channels.
+
+## Reproduce the result in R
+
+The accompanying extract contains 22 rows with the following fields in file order — `x`, `y`, `label`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_display_levels() with segmantR">
+<h3>Explore sg_display_levels() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-display-levels/comparison.png" alt="Black, White, Span by Quantile. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Black, White, Span by Quantile"><thead><tr><th scope="col">Quantile</th><th scope="col">Black</th><th scope="col">White</th><th scope="col">Span</th></tr></thead><tbody>
+<tr><th scope="row">0.1</th><td>38</td><td>128</td><td>90</td></tr>
+<tr><th scope="row">0.2</th><td>48</td><td>138</td><td>90</td></tr>
+<tr><th scope="row">0.3</th><td>58</td><td>148</td><td>90</td></tr>
+<tr><th scope="row">0.4</th><td>68</td><td>158</td><td>90</td></tr>
+<tr><th scope="row">0.5</th><td>78</td><td>168</td><td>90</td></tr>
+<tr><th scope="row">0.6</th><td>88</td><td>178</td><td>90</td></tr>
+<tr><th scope="row">0.7</th><td>98</td><td>188</td><td>90</td></tr>
+<tr><th scope="row">0.8</th><td>108</td><td>198</td><td>90</td></tr>
+<tr><th scope="row">0.9</th><td>118</td><td>208</td><td>90</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-display-levels/example.R" download="segmantr-sg-display-levels-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-display-levels/observations.csv" download="segmantr-sg-display-levels-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/segmantr-sg-display-levels/comparison.csv" download="segmantr-sg-display-levels-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-display-levels/comparison.png" download="segmantr-sg-display-levels-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+file <- tempfile(fileext=".tif")
+img <- outer(1:60,1:60,function(y,x) 12+2*x+90*(y>30))
+invisible(tiff::writeTIFF(img/255,file,bits.per.sample=8L))
+dat <- data.frame(x=rep(seq(5,55,5),2),y=rep(c(12,45),each=11),
+                  label=rep(c("low","high"),each=11))
+tab <- purrr::map_dfr(seq(.1,.9,.1),function(q) {
+  bounds <- sg_display_levels(file,"ch1",dat,positive=list(ch1="high"),
+    negative=list(ch1="low"),black=q,white=q,half=2)
+  data.frame(Quantile=q,Black=bounds$lo,White=bounds$hi,Span=bounds$hi-bounds$lo)
+})
+unlink(file)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Report the maximum change in the width of the display range across all quantile settings.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Span))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Choosing a display range
+
+### `sg_display_levels()`
+
+To keep cells called negative dark and display those called positive in full colour, each channel's display levels are set by drawing up to `n` negative and `n` positive reference cells, summarising the signal in a `(2 * half + 1)`-pixel square patch around each cell (`"mean"` or a percentile given as a probability) and taking the `black` quantile of the negative cell values and the `white` quantile of the positive cell values.
+
+Arguments that vary by channel (`half`, `statistic`, `black`, `white`) accept a single value or a named list/vector by channel name, with an optional `.default` entry.
+
+### `sg_display_range()`
+
+To scale a fluorescence channel for viewing, the black level `lo` is set to the lower percentile of the pixel values or a specified value, and the white level `hi` is the largest of the upper percentile, an optional floor and `lo + min_span`. The percentiles are obtained by linear interpolation between order statistics (`stats::quantile(type = 7)`).
+
+### `sg_slide_display_ranges()`
+
+To estimate a fixed display range for each channel across the slide, sample `n_cells` cell positions, identify the storage blocks containing these cells, draw `n_tiles` of these blocks, select every `step`-th pixel in both directions and apply `sg_display_range()` separately to each channel. Since the tiles follow the block grid of the file, few blocks need to be read even for very large scans.
+
+## Further reading
+
+- [Sensitivity of containment to a boundary tolerance](../spatial-imaging/segmantr-sg-roi-check-containment.qmd)
+- [Catching a self-intersection before automatic repair](../spatial-imaging/segmantr-sg-roi-check-geometry.qmd)
+- [segmantR in the package guide](../../methods.qmd#segmantr) · [source for the example version](https://github.com/CTTIR/segmantR/tree/ff58eaa5cd82db73db9e3c03aa354a833a2e8138) · [R package versions](../../examples/packages.csv)
+- segmantR documentation · [`sg_display_levels()`](https://github.com/CTTIR/segmantR/blob/133b0b06a802de5e31fdf4d7411dccb67f87d8b1/man/sg_display_levels.Rd) · [`sg_display_range()`](https://github.com/CTTIR/segmantR/blob/8c68101b8cb19845834e9827c76df33ddc42261d/man/sg_display_range.Rd) · [`sg_slide_display_ranges()`](https://github.com/CTTIR/segmantR/blob/133b0b06a802de5e31fdf4d7411dccb67f87d8b1/man/sg_slide_display_ranges.Rd)

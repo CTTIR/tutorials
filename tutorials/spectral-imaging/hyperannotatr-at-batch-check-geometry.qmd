@@ -1,0 +1,148 @@
+---
+title: "Finding a boundary error in a batch of annotations · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can an increasing rectangle expose a systematic coordinate mistake?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - dplyr
+---
+
+## Can an increasing rectangle expose a systematic coordinate mistake?
+
+The same synthetic frame is used for all records in this seven-image session. The right edge of a box advances in ten-pixel steps while its other coordinates stay fixed. The resulting overhang can be predicted directly from the 128-pixel image width.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_batch_check_geometry()` to follow the example. RunningFlags ranges from 0 to 4. The first rows attaining those limits have Case values 1 and 7, respectively.
+
+Open **Explore relationships** and select Right vertically. Switch the horizontal choice between row number and RunningFlags. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+The table is a running prediction from the known edge positions. The script compares its final total with the issue records from the batch check. If two issues can occur in a single image, compare image identifiers as well. A count alone could then hide a missed frame and a duplicate finding elsewhere.
+
+## Two kinds of error records
+
+A geometry check can flag the same object more than once. Keep a table with one row per finding and a second with one row per inspected object, including objects with no findings. Join them on the image and object keys before computing a fraction affected. An empty issue table has several possible explanations. The project may be clean, the intended layer may be empty, or an earlier operation may have changed the geometry. A test case containing a known violation alongside a known valid example distinguishes these situations.
+
+## Reproduce the result in R
+
+The accompanying extract contains 7 rows with the following fields in file order — `Case`, `Right`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_batch_check_geometry() with hyperannotatR">
+<h3>Explore at_batch_check_geometry() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-batch-check-geometry/comparison.png" alt="Right, Overhang, RunningFlags by Case. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Right, Overhang, RunningFlags by Case"><thead><tr><th scope="col">Case</th><th scope="col">Right</th><th scope="col">Overhang</th><th scope="col">RunningFlags</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>100</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>110</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>120</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>130</td><td>2</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>140</td><td>12</td><td>2</td></tr>
+<tr><th scope="row">6</th><td>150</td><td>22</td><td>3</td></tr>
+<tr><th scope="row">7</th><td>160</td><td>32</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-batch-check-geometry/example.R" download="hyperannotatr-at-batch-check-geometry-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-batch-check-geometry/observations.csv" download="hyperannotatr-at-batch-check-geometry-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-batch-check-geometry/comparison.csv" download="hyperannotatr-at-batch-check-geometry-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-batch-check-geometry/comparison.png" download="hyperannotatr-at-batch-check-geometry-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(Case=1:7, Right=seq(100,160,10))
+session <- at_session(rep(at_example_path("cube"),nrow(dat)),labels="box")
+session <- at_batch_apply(session,function(project,image,idx,...) {
+  roi <- at_roi_rect(80,40,dat$Right[idx],60,label="box")
+  at_add_roi(project,"annotations",roi)
+},progress=FALSE)
+issues <- at_batch_check_geometry(session)
+print(issues$issue)
+tab <- dplyr::mutate(dat,Overhang=pmax(0,Right-128),
+                     RunningFlags=cumsum(Right>128))
+stopifnot(nrow(issues)==max(tab$RunningFlags))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Locate the first case whose right edge crosses the frame and calculate its excess width.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Overhang[which(x$RunningFlags>0)[1]]
+```
+
+The result from the supplied file is **2**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Reviewing a set of annotations
+
+**`at_batch_check_geometry()`**
+
+Apply `at_check_geometry()` to every materialised project in the session and combine the reports by row. As with `at_check_geometry()`, the result is a report, whereas the assertion `at_validate()` raises an error on failure.
+
+### Inspecting the annotations
+
+In the tidy tibble returned by `at_rois()`, each row corresponds to one ROI. The geometry, area and centroid are reported at pyramid level 0.
+
+A circle is stored as a polygon with many vertices. As hyperannotatR retains each ROI as a simple feature, the calculation of areas, overlaps and set operations is based on the stored geometry. The function `at_rois()` accepts `layer` and `label` as arguments for selecting a subset of the ROIs. From the same table, `at_summary()` gives the count and area for each label, which can be checked before the mask is created.
+
+### A second check using the example cube
+
+Differences between spectra can be obscured when a single band is displayed. In the supplied 40-band cube, draw two nonoverlapping rectangles of equal area. For the first rectangle, select columns and rows 25 through 52 in R. For the second, retain the same rows and select columns 65 through 92. The data are synthetic. Both regions belong to the same acquisition.
+
+To check one point on the plot independently, read the corresponding window directly. Both `xrange` and `yrange` use one-based indices and include the two endpoints.
+
+The wavelength label refers to the horizontal axis. To express the vertical axis in physical units, the values require independent calibration. When comparing repeated observations from the same acquisition, retain the pairing of the two region means.
+
+## Further reading
+
+- [When touching the edge still counts as inside](../spectral-imaging/hyperannotatr-at-check-containment.qmd)
+- [Bounding the displacement from grid snapping](../spectral-imaging/hyperannotatr-at-snap.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)
+- hyperannotatR documentation · [`at_batch_check_geometry()`](https://github.com/CTTIR/hyperannotatR/blob/501cce49bef7f14e2e95c1eff1128219ad7d6ce6/man/at_batch_check_geometry.Rd) · [Inspecting the annotations](https://github.com/CTTIR/hyperannotatR/blob/2523db4bb6380ecbe425fa17634096087419bbd3/vignettes/hyperannotatR.Rmd)

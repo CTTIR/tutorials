@@ -1,0 +1,134 @@
+---
+title: "The first pixel centre after magnification · mssrscopR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why is the first coordinate less than one on a finer grid?"
+categories:
+  - "Spatial Image Analysis"
+  - mssrscopR
+  - purrr
+---
+
+## Why is the first coordinate less than one on a finer grid?
+
+Consider a row of five unit cells with the first centre at one. Its left boundary is at one half. Splitting each cell in two puts the new first centre at three quarters. The R example reads the actual coordinates of a reconstructed image at five magnifications and checks that every spacing is uniform.
+
+## Inspect the comparison
+
+Use `mssrscopR::mssr_coords()` to follow the example. The first minimum of First is 0.6 at Factor 5. The maximum is 1 at Factor 1. Look for Factor 5 and 1 in the table. These give the low and high values of Step, respectively 0.2 and 1.
+
+Follow First and Step together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Factor before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+A centre-based overlay and an edge-based overlay can appear nearly identical until a point lies close to a border. Transform a point into the finer grid and back before rounding the index. The reconstructed spacing describes the sampling grid and does not by itself establish optical resolution.
+
+## Testing the reconstruction on a simple sequence
+
+Keep a single frame with one isolated bright point alongside the noisier example. Translate it by a known number of cells before reconstruction, leaving enough room between the signal and the boundary. Compare the output location using the returned coordinates. Next, duplicate the same frame throughout a short sequence. Its mean image should reproduce the single result and the temporal variance should vanish up to rounding error. These two controls diagnose spatial misalignment and time-axis confusion separately. A higher number of output pixels says little about either property.
+
+## Reproduce the result in R
+
+The accompanying extract contains 4 rows with the following fields in file order — `V1`, `V2`, `V3`, `V4`, `V5`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore mssr_coords() with mssrscopR">
+<h3>Explore mssr_coords() with mssrscopR</h3>
+<img class="example-static" loading="lazy" src="../../examples/mssrscopr-mssr-coords/comparison.png" alt="Centres, First, Step by Factor. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Centres, First, Step by Factor"><thead><tr><th scope="col">Factor</th><th scope="col">Centres</th><th scope="col">First</th><th scope="col">Step</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>5</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>10</td><td>0.75</td><td>0.5</td></tr>
+<tr><th scope="row">3</th><td>15</td><td>0.6666667</td><td>0.3333333</td></tr>
+<tr><th scope="row">4</th><td>20</td><td>0.625</td><td>0.25</td></tr>
+<tr><th scope="row">5</th><td>25</td><td>0.6</td><td>0.2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mssrscopr-mssr-coords/example.R" download="mssrscopr-mssr-coords-example.R" class="no-external-icon">R script</a><a href="../../examples/mssrscopr-mssr-coords/observations.csv" download="mssrscopr-mssr-coords-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/mssrscopr-mssr-coords/comparison.csv" download="mssrscopr-mssr-coords-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/mssrscopr-mssr-coords/comparison.png" download="mssrscopr-mssr-coords-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(mssrscopR)
+set.seed(2026)
+dat <- as.data.frame(matrix(runif(20),4,5))
+tab <- purrr::map_dfr(1:5, function(a) {
+  r <- mssr(as.matrix(dat), fwhm = 2, amp = a)
+  x <- mssr_coords(r)$col
+  stopifnot(all(diff(x)>0),max(abs(diff(x)-mean(diff(x)))) < 1e-8)
+  data.frame(Factor=a, Centres=length(x), First=min(x), Step=mean(diff(x)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Subtract half a step from each first centre and report the spread of the recovered left boundaries.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$First-x$Step/2))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## From image coordinates to a measurement mask
+
+Mean-Shift Super-Resolution (MSSR; Torres-García et al. 2022, doi:10.1038/s41467-022-34693-9) subtracts a local, range-weighted mean-shift estimate from each pixel and refines the result over `order` steps. `fwhm` is the point-spread-function width in **input pixels** and has no default.
+
+**`mssr_coords()`**
+
+The centres of the output pixels in an `mssr()` result are expressed in units of the input pixel, with input pixel centres at 1..n. Use these coordinates to superimpose the result on the input grid, bearing in mind that amplification increases the number of samples without adding independent observations.
+
+The structure map can be used to select pixels for measurement in the original image. Within a region, `mssr_mask()` retains an exact number of pixels. The value of `tie_fraction` gives the proportion of selected pixels chosen by breaking ties at random, and `cut_relative` expresses the lowest selected score relative to the highest. As the mean shift is clipped at zero, most pixels in this map have a value of exactly zero, so select a smaller proportion of pixels than the proportion with positive values.
+
+Selecting pixels this way changes the measured population. An improvement in subsequent analyses has not been established. Its utility should therefore be assessed for the intended application.
+
+## Further reading
+
+- [Checking the order of a blinking image stack](../spatial-imaging/mssrscopr-mssr-stack.qmd)
+- [Spatial maps of temporal variability](../spatial-imaging/mssrscopr-mssr-temporal.qmd)
+- [mssrscopR in the package guide](../../methods.qmd#mssrscopr) · [source for the example version](https://github.com/CTTIR/mssrscopR/tree/d1760e14097cbee94da0c7ea3719d25049095d24) · [R package versions](../../examples/packages.csv)
+- mssrscopR documentation · [The operator](https://github.com/CTTIR/mssrscopR/blob/30994f7f57df026d81001584783b813bc9569503/vignettes/mssrscopR.Rmd) · [`mssr_coords()`](https://github.com/CTTIR/mssrscopR/blob/bb8416c88dfc919ce93895dd644c5deae15226b1/man/mssr_coords.Rd)

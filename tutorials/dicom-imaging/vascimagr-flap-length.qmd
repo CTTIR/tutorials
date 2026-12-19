@@ -1,0 +1,138 @@
+---
+title: "Length along a curved path and the span of its components · vascimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why can a small threshold change produce a very large total length?"
+categories:
+  - "DICOM Imaging"
+  - vascimagR
+  - purrr
+---
+
+## Why can a small threshold change produce a very large total length?
+
+The centreline of the synthetic tube used in this example is known. For each value of the detection parameter the package returns separate components with a length and a span along the reference arc. The script sums each measure and records how many components contributed.
+
+## Inspect the comparison
+
+Use `vascimagR::flap_length()` to follow the example. ArcSpan ranges from 14.97548 to 1957.829. The first rows attaining those limits have Setting values 3 and 1.5, respectively.
+
+Open **Explore relationships** and select Parts vertically. Switch the horizontal choice between row number and ArcSpan. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+At a setting of 1.5 the algorithm returns hundreds of pieces. At the two highest settings it returns one. Summed spans can count overlapping intervals repeatedly, so they cannot automatically represent the length of a union. Inspect individual intervals and their positions before treating the aggregate as a single trace.
+
+## Checking a three-dimensional summary in two dimensions
+
+Use slices through the same coordinate in three perpendicular planes. Draw the label boundary over the original values and place a marker at the reference point. This provides a quick way to detect a swapped axis or a component that appears connected only after projection. For a numerical check, count selected voxels slice by slice and compare their sum with the full-volume count. If a physical length is needed, use the spacing along each direction before taking the Euclidean norm. Equal spacing is a special case that can conceal a column-order error.
+
+## Reproduce the result in R
+
+The extract has 259 rows and 13 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore flap_length() with vascimagR">
+<h3>Explore flap_length() with vascimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/vascimagr-flap-length/comparison.png" alt="Parts, Length, ArcSpan by Setting. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Parts, Length, ArcSpan by Setting"><thead><tr><th scope="col">Setting</th><th scope="col">Parts</th><th scope="col">Length</th><th scope="col">ArcSpan</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>18</td><td>229.4013</td><td>297.1632</td></tr>
+<tr><th scope="row">1.5</th><td>420</td><td>2734.584</td><td>1957.829</td></tr>
+<tr><th scope="row">2</th><td>101</td><td>515.7336</td><td>350.7402</td></tr>
+<tr><th scope="row">2.5</th><td>3</td><td>28.73866</td><td>24.4863</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>15.35785</td><td>14.97548</td></tr>
+<tr><th scope="row">3.5</th><td>1</td><td>15.0263</td><td>14.97548</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/vascimagr-flap-length/example.R" download="vascimagr-flap-length-example.R" class="no-external-icon">R script</a><a href="../../examples/vascimagr-flap-length/observations.csv" download="vascimagr-flap-length-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/vascimagr-flap-length/comparison.csv" download="vascimagr-flap-length-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/vascimagr-flap-length/comparison.png" download="vascimagr-flap-length-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(vascimagR)
+set.seed(2026)
+img <- vsc_example("aorta")
+mask <- vsc_example("aorta","vessels")
+line <- vessel_centerline(mask,label=1)
+dat <- as.data.frame(line$points)
+tab <- purrr::map_dfr(seq(1,3.5,.5),function(k) {
+  x <- flap_length(img,mask,line,label=1,k=k)
+  data.frame(Setting=k,Parts=nrow(x),Length=sum(x$length_mm),ArcSpan=sum(x$arc_extent_mm))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the setting with the greatest number of detected components.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Setting[which.max(x$Parts)]
+```
+
+The result from the supplied file is **1.5**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Following a centreline rather than its chord
+
+### `flap_length()`
+
+The function identifies and measures the length of low-attenuation structures within an opacified vessel lumen, corresponding to the CT appearance of an intimal flap, a dissection membrane or an intraluminal thrombus. In the Harborview grades, length distinguishes an intimal tear (< 10 mm) from a large intimal flap (>= 10 mm), and in the Vancouver grades it distinguishes grade I from grade II (> 1 cm) (see `grade_btai()`).
+
+A voxel within the lumen mask is a candidate if its attenuation is more than `k` robust standard deviations (scaled median absolute deviation) below the median attenuation of the lumen. Voxels within `rim_mm` of the lumen edge are excluded because partial volume with the vessel wall reduces their attenuation along the entire edge. Candidate voxels are grouped into connected parts (26-neighbourhood), with parts containing fewer than `min_voxels` voxels classified as noise. As segmentations often exclude the flap from the lumen mask, in such cases first close the mask with `close_mm` (a ball of that radius) to fill thin gaps such as the membrane between the true and false lumen.
+
+Each part is measured by its largest dimension (`length_mm`: the extent along its first principal axis plus one voxel) and by its extent along the centerline (`arc_extent_mm`, when a centerline is given). The Harborview definition reads "length or width", so `length_mm` is the value to grade with.
+
+Report the values of `k`, `rim_mm` and `min_voxels` with the results, as these parameters are used to tune the detector and do not represent clinical thresholds.
+
+The function `vessel_centerline()` accepts any binary or labelled vessel mask. Starting at the wider end of the vessel, it separates side branches longer than `min_branch_mm`, resamples the path at `spacing_mm` and records the radius of the largest inscribed sphere at each point. `vessel_profile()` cuts the mask in planes orthogonal to the centerline and measures the area of each cross-section, the diameter of a circle of the same area (equivalent diameter), the smallest and largest caliper diameters and their ratio.
+
+## Further reading
+
+- [What three projections retain from the same volume](../dicom-imaging/thoraximagr-plot-projection.qmd)
+- [Converting anisotropic label counts to volume](../dicom-imaging/fracimagr-label-volumes.qmd)
+- [vascimagR in the package guide](../../methods.qmd#vascimagr) · [source for the example version](https://github.com/CTTIR/vascimagR/tree/cbb55f151e238c50f09dfe2191b246a78d32cc9d) · [R package versions](../../examples/packages.csv)
+- vascimagR documentation · [`flap_length()`](https://github.com/CTTIR/vascimagR/blob/a50c23296c06b592fbc0c4210ee7ff82b653d822/man/flap_length.Rd) · [Centerline and diameter of a known tube](https://github.com/CTTIR/vascimagR/blob/575a3b99a80cc7f45c9c6d9bb3735ad657a04f3a/vignettes/vessel-geometry.Rmd)

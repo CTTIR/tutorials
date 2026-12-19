@@ -1,0 +1,143 @@
+---
+title: "A wavelength grid with holes at both ends · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "When is the nearest band still unsuitable?"
+categories:
+  - "Spectral Imaging"
+  - hyperspectR
+  - purrr
+---
+
+## When is the nearest band still unsuitable?
+
+At first sight, a request for 525 nm appears unproblematic between bands at 500 and 550. Both are exactly 25 nm away. Selecting the first would let column order break a physical tie. The example asks for eight wavelengths, two of them outside the range, and changes only the maximum permitted offset.
+
+## Inspect the comparison
+
+Use `hyperspectR::hs_support()` to follow the example. The first minimum of WorstOffset is 0 at Tolerance 0. The maximum is 17 at Tolerance 20. The top value occurs 2 times. Accepted ranges from 2 to 5. The first rows attaining those limits have Tolerance values 0 and 20, respectively. The top value occurs 2 times.
+
+Use **Show changes** to subtract the values for Tolerance 0 from every row. At 25 the change in WorstOffset is 17, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The matching rule requires one nearest neighbour inside the measured range. At 25 nm there are five supported requests. For an interpolated spectrum, give the two weights and evaluate the interpolation error separately. Widening a tolerance creates no new observation.
+
+## Where a spectrum gets its coordinates
+
+Store the original band centres next to the values before doing any matching. An integer band number makes sense only in the order in which the source array was read. A wavelength specifies a physical position. The response of the band describes the range of wavelengths that contributed to its value. Two instruments can agree on a nominal centre while giving different weight to either side. For a useful comparison, draw both responses over a sloped synthetic spectrum, integrate over their actual support and record the units of the horizontal axis. A flat reference is valuable as a second check because it separates normalisation errors from differences due to spectral shape.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `request`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hs_support() with hyperspectR">
+<h3>Explore hs_support() with hyperspectR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-support/comparison.png" alt="Accepted, WorstOffset by Tolerance. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Accepted, WorstOffset by Tolerance"><thead><tr><th scope="col">Tolerance</th><th scope="col">Accepted</th><th scope="col">WorstOffset</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>5</td></tr>
+<tr><th scope="row">10</th><td>3</td><td>5</td></tr>
+<tr><th scope="row">15</th><td>4</td><td>13</td></tr>
+<tr><th scope="row">20</th><td>5</td><td>17</td></tr>
+<tr><th scope="row">25</th><td>5</td><td>17</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-support/example.R" download="hyperspectr-hs-support-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-support/observations.csv" download="hyperspectr-hs-support-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperspectr-hs-support/comparison.csv" download="hyperspectr-hs-support-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-support/comparison.png" download="hyperspectr-hs-support-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectR)
+set.seed(2026)
+cube <- hsi_cube(array(seq_len(20), c(2, 2, 5)), seq(500, 700, 50))
+dat <- data.frame(request = c(490, 500, 513, 525, 550, 645, 683, 710))
+tab <- purrr::map_dfr(c(0, 5, 10, 15, 20, 25), function(tol) {
+  match <- hs_support(cube, dat$request, tolerance_nm = tol)
+  delta <- abs(outer(dat$request, cube$wavelengths, "-"))
+  inside <- dat$request >= 500 & dat$request <= 700
+  unique_min <- apply(delta, 1, function(x) sum(x == min(x)) == 1)
+  stopifnot(all(match$supported == (inside & unique_min & apply(delta, 1, min) <= tol)))
+  data.frame(Tolerance = tol, Accepted = sum(match$supported),
+             WorstOffset = max(abs(match$achieved_nm - dat$request), na.rm = TRUE))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the smallest tested tolerance that gives the largest number of unique matches.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+min(x$Tolerance[x$Accepted==max(x$Accepted)])
+```
+
+The result from the supplied file is **20**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Wavelength support and resampling
+
+### `hs_resample()`
+
+The spectral values at the new wavelength positions are obtained by interpolation.
+
+Quality flags specific to individual bands are not interpolated. Existing calibration and absorbance flags are transferred to `metadata$source_spectral_qc`, where each record retains the original `wavelengths` and named `flags`. The corresponding fields on the current grid are removed. Repeated resampling without new flags does not duplicate these records, and spatial subsetting retains the aligned source flags without changing their original spectral axis.
+
+### `hs_forward_response()`
+
+In the forward calculation, the product of the piecewise-linear reference spectra and the effective spectral response is integrated over their combined knots. The denominator is the integral of the response. Include any relevant illuminant weighting in the response. The centre of a native band alone cannot identify its response. These functions never perform inverse reconstruction.
+
+Register one pair of devices and one native centre before observing the validation outcomes. Both devices must use the same traceable target spectra. Use separate days and targets for calibration and validation. Repeat the same panel on each validation day, including a negative control and a signal target. For each target on each day, use opposite camera orders for the two technical acquisitions, with the first order determined by a seed. Archive the digest outside the analysis project.
+
+Include only the validation measurements in the calculation. Average the two repeats, give each target equal weight within a day and treat the days as independent. For each endpoint, calculate a Student t interval with coverage 1 minus twice alpha. Extend both ends of the interval by the declared systematic uncertainty. All three intervals must lie strictly within their respective symmetric margins. Check independent sampling of days and approximate normality externally. The result for this fixed panel cannot establish clinical or population-level equivalence.
+
+## Further reading
+
+- [Checking a reference correction against a known reflectance](../spectral-imaging/hyperspectr-hs-reference-validate.qmd)
+- [Two overlapping bands and a moving effective centre](../spectral-imaging/hyperspectr-hs-response-validate.qmd)
+- [hyperspectR in the package guide](../../methods.qmd#hyperspectr) · [source for the example version](https://github.com/CTTIR/hyperspectR/tree/4c58fe93b9dbd83edeb5d003f73a5f5b5d07b1ff) · [R package versions](../../examples/packages.csv)
+- hyperspectR documentation · [`hs_resample()`](https://github.com/CTTIR/hyperspectR/blob/59dd6671ebf2761d9d04af23751338c7090d2315/man/hs_resample.Rd) · [`hs_forward_response()`](https://github.com/CTTIR/hyperspectR/blob/8141f6f196d92ab8fc6b2cccf03f0886ed78b1b7/man/hs_forward_response.Rd)

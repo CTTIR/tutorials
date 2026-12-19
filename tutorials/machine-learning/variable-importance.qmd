@@ -1,7 +1,7 @@
 ---
 title: Variable Importance
 date: "2026-04-17"
-date-modified: "2026-12-18"
+date-modified: "2026-12-19"
 description: Impurity-based and permutation importance for tree ensembles and beyond
 categories:
   - Machine Learning
@@ -43,7 +43,12 @@ df <- data.frame(
   y  = sin(rnorm(n)) + 0.3 * rnorm(n)^2
 )
 
-rf <- ranger(y ~ ., data = df, num.trees = 500,
+# Fit one negative control, then introduce a known signal.
+null_fit <- ranger(y ~ ., data = df, num.threads = 1, num.trees = 500,
+                   importance = "permutation")
+print(round(null_fit$variable.importance, 3))
+df$y <- sin(df$x1) + 0.3 * df$x2^2 + rnorm(n, sd = 0.2)
+rf <- ranger(y ~ ., data = df, num.threads = 1, num.trees = 500,
              importance = "permutation")
 imp <- sort(rf$variable.importance, decreasing = TRUE)
 print(round(imp, 3))
@@ -54,11 +59,12 @@ vip(rf, num_features = 5) +
 
 ## Output & Results
 
-Sorted importance scores; the top feature dominates, others are close to zero on this mostly-noise data.
+When all five predictors are unrelated to the response, the estimated permutation scores range from −0.019 to −0.008. The second fit introduces a sine term for the first predictor and a quadratic term for the second. Their scores rise to approximately 0.853 and 0.207. The remaining three estimates are close to zero.
 
 ## Interpretation
 
-"Permutation importance identified $x_1$ as the dominant predictor (12 % RMSE increase when shuffled); other features contributed negligibly, consistent with the data-generating process."
+A small negative score can occur when shuffling an irrelevant column improves prediction slightly by chance. The first fit gives a useful scale for that fluctuation. In the second fit the two informative columns are easy to distinguish from the other three. These numbers measure changes in the prediction error used by the fitted forest. They should not be read as percentage increases in root mean squared error. Repeat the calculation with correlated predictors to see how another column can substitute for the one being shuffled.
+
 
 <!-- lab:start -->
 
@@ -142,6 +148,16 @@ if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
 :::
 
 <!-- lab:end -->
+
+```{=html}
+<div class="practice-check" data-exclude-editorial="" data-pagefind-ignore="">
+<p><strong>Try a new case</strong></p>
+<p>A model predicts energy use with a held-out mean absolute error of 12 kWh. Shuffling outdoor temperature raises the average error to 19 kWh. What does permutation importance tell you?</p>
+<details><summary>Show the worked answer</summary>
+<p>The estimated importance is seven kWh on this error scale. Repeat the shuffle to assess variability. If a second predictor records nearly the same temperature, the model may recover some information from it and understate reliance on temperature overall.</p>
+</details>
+</div>
+```
 
 ## Practical Tips
 

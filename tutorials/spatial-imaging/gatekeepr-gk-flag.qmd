@@ -1,0 +1,133 @@
+---
+title: "Recording a flag independently of class membership · gatekeepR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can a pattern belong to a group and also require review?"
+categories:
+  - "Spatial Image Analysis"
+  - gatekeepR
+  - dplyr
+---
+
+## Can a pattern belong to a group and also require review?
+
+Membership of the initial group is determined by A for each row. The flag requires A together with at least one of B and C. An explicit truth table compares that requirement with the stricter rule that both secondary indicators be present.
+
+## Inspect the comparison
+
+Use `gatekeepR::gk_flag()` to follow the example. Look for Pattern 1 and 2 in the table. These give the low and high values of Assigned, respectively 0 and 1. The top value occurs 4 times. Flag ranges from 0 to 1. The first rows attaining those limits have Pattern values 1 and 4, respectively. The top value occurs 3 times. Select Pattern 4 to see how the values line up in a single case. Its readings are Assigned 1, Flag 1, Strict 0.
+
+Use **Show changes** to subtract the values for Pattern 1 from every row. At 8 the change in Assigned is 1, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Changing the flag should leave the initial assignment intact. Rows with exactly one secondary indicator explain the difference between the two flags. Store the original result, the flag and any later decision in separate columns so the steps can be reconstructed.
+
+## Why a truth table helps
+
+With three inputs taking two values each, exhaustive enumeration is inexpensive. Keep each elementary condition as a column and mark the rows where the rule has an effect. This gives a reference against which to compare a larger workflow. If a third state for an unavailable reading is admitted, the eight rows expand to twenty-seven. Define in advance whether a missing value disables a rule, produces an unresolved decision or can be ignored. Treating it as a negative observation is an extra assumption that can change the number of assignments.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `A`, `B`, `C`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore gk_flag() with gatekeepR">
+<h3>Explore gk_flag() with gatekeepR</h3>
+<img class="example-static" loading="lazy" src="../../examples/gatekeepr-gk-flag/comparison.png" alt="Assigned, Flag, Strict by Pattern. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Assigned, Flag, Strict by Pattern"><thead><tr><th scope="col">Pattern</th><th scope="col">Assigned</th><th scope="col">Flag</th><th scope="col">Strict</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>1</td><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gatekeepr-gk-flag/example.R" download="gatekeepr-gk-flag-example.R" class="no-external-icon">R script</a><a href="../../examples/gatekeepr-gk-flag/observations.csv" download="gatekeepr-gk-flag-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/gatekeepr-gk-flag/comparison.csv" download="gatekeepr-gk-flag-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gatekeepr-gk-flag/comparison.png" download="gatekeepr-gk-flag-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(gatekeepR)
+set.seed(2026)
+dat <- expand.grid(A=c(FALSE,TRUE),B=c(FALSE,TRUE),C=c(FALSE,TRUE))
+rule <- gk_flag(all_of="A",any_of=c("B","C"))
+required <- dat[[rule$all_of]]
+optional <- rowSums(dat[rule$any_of])>0
+tab <- dplyr::tibble(Pattern=1:8,Assigned=as.integer(dat$A),
+  Flag=as.integer(required & optional),Strict=as.integer(dat$A & dat$B & dat$C))
+stopifnot(sum(tab$Flag)==3)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count the patterns flagged by the inclusive rule but missed by the stricter one.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Flag-x$Strict)
+```
+
+The result from the supplied file is **2**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Thresholds and flags near a boundary
+
+For each marker, the panel specifies the method of threshold estimation (`threshold_method` and `threshold_args` in `gk_panel()`), so that the batch analysis and the review application estimate the same quantity. The table returned by `gk_thresholds()` contains one row for each combination of image and marker. Inspect the status before using a marker, as the method may return an explicit not-callable status in place of a cut.
+
+`gk_correct(method = "robust_z")` clips scores to the range from -5 to 5. With strong staining, many cells therefore have the same score of 5. A Gaussian component cannot represent this point mass and would contract around the tied scores, placing the cut so close to the upper bound as to classify clearly positive cells below it as negative. The `mixture` method therefore returns `NOT_CALLABLE_NO_SEPARATION` when at least nine in ten cells in a pool have the same score at the bound of the score range and the cut lies next to that bound. Ties alone, for example at a floor of zero, do not prevent a fit if the cut remains between the two modes. For such a marker, use the `valley` or `tail` method or estimate the threshold from the uncorrected scores.
+
+A manual correction entered in the review ledger can replace an estimated threshold. The ledger retains the original estimate, making it possible to document which cut was used and why.
+
+## Further reading
+
+- [The first matching rule in a hierarchy](../spatial-imaging/gatekeepr-gk-hierarchy.qmd)
+- [Conserving counts when a class is refined](../spatial-imaging/gatekeepr-gk-refinement.qmd)
+- [gatekeepR in the package guide](../../methods.qmd#gatekeepr) · [source for the example version](https://github.com/CTTIR/gatekeepR/tree/2b6ecdf76afe9bcd823742728b52846bd385dd4e) · [R package versions](../../examples/packages.csv)
+- gatekeepR documentation · [thresholds](https://github.com/CTTIR/gatekeepR/blob/a89ee9bd99f5803352f66767153a82f46f965785/vignettes/thresholds.Rmd)

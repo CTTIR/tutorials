@@ -26,9 +26,9 @@ with a link back to the network graph for further exploration.
 
 ## What’s here
 
-- 1,801 method and workflow pages, 30 decision guides and 16 Shiny guides.
+- 1,886 method and workflow pages, 30 decision guides and 16 Shiny guides.
 - [Find a method by package](https://cttir.github.io/tutorials/methods.html) covers 43 public R packages, with worked examples and links to alternative approaches.
-- The 46 exercises labelled **(simulation)** check the R interface and analyse artificial observations locally. External applications, models and devices are outside those calculations.
+- The 47 exercises labelled **(simulation)** check the R interface and analyse artificial observations locally. External applications, models and devices are outside those calculations.
 - [Twelve learning paths](https://cttir.github.io/tutorials/workflows.html) connect the methods and explain which checks belong at each stage.
 - Each article has a downloadable R script, numeric inputs, comparison table and figure. A companion exercise illustrates a related question using its own data. Some original examples require optional dependencies, external data or a longer computation.
 - Interactive charts use the same numerical tables as their static counterparts. Selected matrix and image examples also have a grid view and a median-centred display.

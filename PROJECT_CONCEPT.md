@@ -17,7 +17,7 @@ A freely accessible, comprehensive reference website for applied statistics and 
 2. **Theory meets practice** -- each tutorial explains the "why" (when to use a method, assumptions, limitations) before the "how" (R code)
 3. **Real R code throughout** -- no pseudocode, no toy snippets; every example runs with simulated or publicly available data
 4. **Publication quality** -- output includes interpretable results, proper tables, and figures ready for manuscripts
-5. **VG Wort eligible** -- every tutorial exceeds the minimum text length (~1,800 characters) required for German text royalty collection
+5. **Article review** -- check the original prose of each lesson before assigning a VG WORT image.
 
 ## Content Architecture
 
@@ -86,13 +86,14 @@ Example Shiny apps:
 | Interactive apps | R Shiny, hosted separately, embedded via iframe |
 | Taxonomies | Categories (topic areas), Tags (methods/packages), Series (learning paths) |
 
-## VG Wort Compliance
+## VG WORT article review
 
-Every tutorial is written to qualify for VG Wort METIS tracking:
-
-- Minimum 1,800 characters of original text per page (excluding code blocks)
-- Each page is a standalone, original work
-- Tracking pixels can be added to the Hugo template via a frontmatter field
+A full Quarto render checks metadata and prepares a separate edition on
+configured workstations. An approved article needs more than 1,800 characters
+of editorial prose after repeated material, code, worked example blocks,
+lists and navigation are removed. General article length is a separate check.
+Keep existing work identifiers stable. Never add identifiers to front matter.
+See [release notes for maintainers](LEGAL.md).
 
 ## Repository Structure
 

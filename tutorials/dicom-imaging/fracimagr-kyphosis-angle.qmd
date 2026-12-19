@@ -1,0 +1,138 @@
+---
+title: "Fitting the two edges of a synthetic wedge · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does the width used for fitting change the angle between two surfaces?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - purrr
+---
+
+## Does the width used for fitting change the angle between two surfaces?
+
+The digital wedge has an almost horizontal lower surface and an inclined upper surface. The example changes the fraction of the available width used to fit the surfaces. It checks the reported angle against the difference of the two fitted slope angles at each setting.
+
+## Inspect the comparison
+
+Use `fracimagR::kyphosis_angle()` to follow the example. The first minimum of Angle is 17.68002 at Fraction 0.75. The maximum is 17.68826 at Fraction 0.4. The top value occurs 5 times.
+
+Open **Explore relationships** and select Upper vertically. Switch the horizontal choice between row number and Angle. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+The angle is unusually stable on this regular phantom. The upper edge still has measurable residuals because the boundary follows a voxel grid. A second experiment can remove an outer strip of the mask and repeat the fits. A sharp change after this modification would point to leverage at the edges.
+
+## An angle check using elementary vectors
+
+Write each arm as the difference between an endpoint and the vertex. For nonzero vectors the dot product divided by their lengths gives the cosine of the included angle. Clip a computed cosine to the interval from minus one to one only to absorb tiny rounding errors. A zero-length arm is a different case and needs an explicit missing result. To retain orientation, use the signed two-dimensional determinant with the dot product in atan2. State the direction of the vertical axis and convert radians to degrees once, after the angle calculation.
+
+## Reproduce the result in R
+
+The extract has 3 rows and 13 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore kyphosis_angle() with fracimagR">
+<h3>Explore kyphosis_angle() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-kyphosis-angle/comparison.png" alt="Angle, Upper, Lower by Fraction. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Angle, Upper, Lower by Fraction"><thead><tr><th scope="col">Fraction</th><th scope="col">Angle</th><th scope="col">Upper</th><th scope="col">Lower</th></tr></thead><tbody>
+<tr><th scope="row">0.4</th><td>17.68826</td><td>0.2819568</td><td>4.303125e-16</td></tr>
+<tr><th scope="row">0.45</th><td>17.68826</td><td>0.2819568</td><td>1.455709e-15</td></tr>
+<tr><th scope="row">0.5</th><td>17.68826</td><td>0.2819568</td><td>1.455417e-15</td></tr>
+<tr><th scope="row">0.55</th><td>17.68826</td><td>0.2819568</td><td>1.962565e-15</td></tr>
+<tr><th scope="row">0.6</th><td>17.68826</td><td>0.2819568</td><td>1.962707e-15</td></tr>
+<tr><th scope="row">0.65</th><td>17.68368</td><td>0.2830899</td><td>2.064286e-15</td></tr>
+<tr><th scope="row">0.7</th><td>17.68368</td><td>0.2830899</td><td>2.064357e-15</td></tr>
+<tr><th scope="row">0.75</th><td>17.68002</td><td>0.2839647</td><td>5.533161e-15</td></tr>
+<tr><th scope="row">0.8</th><td>17.68002</td><td>0.2839647</td><td>5.533267e-15</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-kyphosis-angle/example.R" download="fracimagr-kyphosis-angle-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-kyphosis-angle/observations.csv" download="fracimagr-kyphosis-angle-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-kyphosis-angle/comparison.csv" download="fracimagr-kyphosis-angle-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-kyphosis-angle/comparison.png" download="fracimagr-kyphosis-angle-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+mask <- frx_example("spine_wedge","mask")
+dat <- as.data.frame(vertebral_heights(mask))
+tab <- purrr::map_dfr(seq(.4,.8,.05),function(f) {
+  fit <- kyphosis_angle(mask,21,21,width_fraction=f)
+  stopifnot(abs(fit$angle_deg-(fit$inferior_slope_deg-fit$superior_slope_deg))<1e-8)
+  data.frame(Fraction=f,Angle=fit$angle_deg,Upper=fit$superior_rms_mm,Lower=fit$inferior_rms_mm)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Report the largest fitted residual scale of the upper surface across the tested widths.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Upper)
+```
+
+The result from the supplied file is **0.2839647**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## What a local change of angle measures
+
+### `kyphosis_angle()`
+
+For thoracolumbar fractures, Keynan et al. (2006) recommend measuring the sagittal Cobb angle between the superior endplate of the `upper` vertebra and the inferior endplate of the `lower` vertebra. When `upper` and `lower` denote the same vertebra, the measurement gives the wedge angle of that vertebra. For each endplate, a plane is fitted by least squares to the highest (or lowest) body voxel in each column over the central part of the vertebral body, and the sagittal slopes are compared in a common frame (superior-inferior axis from the centroid of `lower` to that of `upper`, or the vertebral frame when both refer to the same vertebra). Positive values indicate kyphosis, with the endplates converging anteriorly.
+
+`kyphosis_angle()` fits planes to the superior and inferior endplates and returns the angle between them. If `upper` and `lower` refer to different vertebrae, the result is a segmental angle. `canal_compromise()` compares the smallest cross-section of the spinal canal at the injured level with the canal at the neighbouring levels (Keynan et al. 2006).
+
+### The local frame
+
+For each vertebra, `vertebral_heights()` defines a local frame with the cranio-caudal axis passing through the centroids of the neighbouring vertebral bodies and the antero-posterior axis directed towards the body. Within a band around the mid-sagittal plane, body height is measured at 10 % (anterior, Ha), 50 % (middle, Hm) and 90 % (posterior, Hp) of the body depth. The posterior elements are identified and excluded from the measurement.
+
+## Further reading
+
+- [Named landmarks and the supplementary angle](../dicom-imaging/fracimagr-gissane-angle.qmd)
+- [Shrinking a measurement region inside a volume](../dicom-imaging/fracimagr-l1-trabecular-hu.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)
+- fracimagR documentation · [`kyphosis_angle()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/kyphosis_angle.Rd) · [Kyphosis and canal compromise](https://github.com/CTTIR/fracimagR/blob/2b877f296c12314b04b27eb0ee75d78bfaeea8c9/vignettes/spine-genant.Rmd)

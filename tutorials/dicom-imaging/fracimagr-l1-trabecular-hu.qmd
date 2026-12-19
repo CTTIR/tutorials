@@ -1,0 +1,136 @@
+---
+title: "Shrinking a measurement region inside a volume · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can a stable average hide a large change in the number of sampled voxels?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - purrr
+---
+
+## Can a stable average hide a large change in the number of sampled voxels?
+
+In a labelled digital phantom, the boundary of the measurement region can be displaced inwards by a known distance. At each setting the script keeps the mean, median and count of included voxels. The focus is the geometry of the sample and its effect on a numerical summary.
+
+## Inspect the comparison
+
+Use `fracimagR::l1_trabecular_hu()` to follow the example. The first minimum of N is 7200 at Margin 5. The maximum is 11840 at Margin 1. Mean stays at 140 to the displayed precision across all 9 rows. Select Margin 3 to see how the values line up in a single case. Its readings are Mean 140, Median 140, N 9440.
+
+Follow N and Mean together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Margin before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The uniform interior returns the same central value while thousands of voxels leave the sample. This is a useful control for the geometry calculation. Add a narrow ring with a different intensity in a copy of the phantom before asking whether the largest margin also gives the least biased estimate.
+
+## A phantom as a geometric control
+
+The package supplies a constructed volume and matching labels. Keep the pair together, including voxel spacing and orientation. A test with a constant interior isolates the effect of mask geometry. A second test can impose a known gradient along one axis. Reflect the volume and label map together and inspect which measurements should stay invariant and which should change sign. A reflection of only one array can still yield plausible values when the object is nearly symmetric. Matching array dimensions alone cannot rule out that error.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `Margin`, `Mean`, `Median`, `N`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore l1_trabecular_hu() with fracimagR">
+<h3>Explore l1_trabecular_hu() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-l1-trabecular-hu/comparison.png" alt="Mean, Median, N by Margin. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Median, N by Margin"><thead><tr><th scope="col">Margin</th><th scope="col">Mean</th><th scope="col">Median</th><th scope="col">N</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>140</td><td>140</td><td>11840</td></tr>
+<tr><th scope="row">1.5</th><td>140</td><td>140</td><td>11640</td></tr>
+<tr><th scope="row">2</th><td>140</td><td>140</td><td>10640</td></tr>
+<tr><th scope="row">2.5</th><td>140</td><td>140</td><td>10440</td></tr>
+<tr><th scope="row">3</th><td>140</td><td>140</td><td>9440</td></tr>
+<tr><th scope="row">3.5</th><td>140</td><td>140</td><td>9320</td></tr>
+<tr><th scope="row">4</th><td>140</td><td>140</td><td>8320</td></tr>
+<tr><th scope="row">4.5</th><td>140</td><td>140</td><td>8080</td></tr>
+<tr><th scope="row">5</th><td>140</td><td>140</td><td>7200</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-l1-trabecular-hu/example.R" download="fracimagr-l1-trabecular-hu-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-l1-trabecular-hu/observations.csv" download="fracimagr-l1-trabecular-hu-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-l1-trabecular-hu/comparison.csv" download="fracimagr-l1-trabecular-hu-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-l1-trabecular-hu/comparison.png" download="fracimagr-l1-trabecular-hu-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+img <- frx_example("spine_wedge")
+mask <- frx_example("spine_wedge","mask")
+dat <- purrr::map_dfr(seq(1,5,.5),function(d){
+  z <- l1_trabecular_hu(img,mask,margin_mm=d)
+  data.frame(Margin=d,Mean=z$mean_hu,Median=z$median_hu,N=z$n_voxels)
+})
+tab <- dat
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the percentage reduction in sample size from the smallest to the largest margin.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*(1-tail(x$N,1)/x$N[1])
+```
+
+The result from the supplied file is **39.18919**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## The interior of a vertebral body
+
+### `l1_trabecular_hu()`
+
+Using mean CT attenuation (HU) of vertebral trabecular bone for opportunistic screening of low bone mineral density at L1, Pickhardt et al. (2013) found in their cohort that a threshold of 160 HU or less yielded about 90 % sensitivity and 110 HU or less more than 90 % specificity for osteoporosis as assessed by DXA. The vertebral body is identified as in `vertebral_heights()` (full width) and eroded by `margin_mm` to avoid the cortex, with the measurement confined to a slab of `slab_mm` centred at mid-height. Pickhardt et al. placed a single oval region in the anterior vertebral body on an axial image, whereas the volumetric measurement averages more voxels. Both the contrast phase and scanner calibration affect HU values, and the thresholds were derived from non-calibrated clinical CT.
+
+### `verse_labels()`
+
+In the VerSe vertebra segmentation datasets (Loeffler et al. 2020, Sekuboyina et al. 2021), labels 1-7 correspond to C1-C7, 8-19 to T1-T12, 20-24 to L1-L5, 25 to L6 and 28 to T13 (transitional vertebrae). The column `order` specifies the cranio-caudal position (T13 between T12 and L1) used by `vertebral_frame()` and `genant_from_mask()` to identify neighbouring vertebrae.
+
+## Further reading
+
+- [Fitting the two edges of a synthetic wedge](../dicom-imaging/fracimagr-kyphosis-angle.qmd)
+- [Using two gaps to verify a physical scale](../dicom-imaging/fracimagr-medial-clear-space.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)
+- fracimagR documentation · [`l1_trabecular_hu()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/l1_trabecular_hu.Rd) · [`verse_labels()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/verse_labels.Rd)

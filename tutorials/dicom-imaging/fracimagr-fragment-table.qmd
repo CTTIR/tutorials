@@ -1,0 +1,145 @@
+---
+title: "Volume and elongation of separate labelled objects · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Which object is longest and which contains the most material?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - plotly
+---
+
+## Which object is longest and which contains the most material?
+
+A small 3D grid contains four labelled cuboids. Through-plane spacing is four times the in-plane spacing. The example computes volume and the principal-axis descriptors supplied by the package. The optional Plotly view places the occupied voxel centres in physical coordinates.
+
+## Inspect the comparison
+
+Use `fracimagR::fragment_table()` to follow the example. The first minimum of Volume is 0.036 at Label 3. The maximum is 0.25 at Label 1.
+
+Choose **Explore relationships** and put Volume on the horizontal axis and Longest on the vertical axis. Follow the row slider from 1 to 4. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+Label one has the greatest volume. Label four has a much larger ratio of long to short axes. These axis lengths come from the dispersion of points and need not equal the farthest pairwise distance. Compare them with a bounding box after rotating one object to see which descriptors depend on orientation.
+
+## Checking a three-dimensional summary in two dimensions
+
+Use slices through the same coordinate in three perpendicular planes. Draw the label boundary over the original values and place a marker at the reference point. This provides a quick way to detect a swapped axis or a component that appears connected only after projection. For a numerical check, count selected voxels slice by slice and compare their sum with the full-volume count. If a physical length is needed, use the spacing along each direction before taking the Euclidean norm. Equal spacing is a special case that can conceal a column-order error.
+
+## Reproduce the result in R
+
+The accompanying extract contains 1,040 rows with the following fields in file order — `i`, `j`, `k`, `label`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+With plotly installed, run the script interactively to rotate the three-dimensional point cloud. Compare the point cloud with the volume and aspect ratio of each component in the table.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore fragment_table() with fracimagR">
+<h3>Explore fragment_table() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-fragment-table/comparison.png" alt="Volume, Longest, Shortest, Aspect by Label. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Volume, Longest, Shortest, Aspect by Label"><thead><tr><th scope="col">Label</th><th scope="col">Volume</th><th scope="col">Longest</th><th scope="col">Shortest</th><th scope="col">Aspect</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.25</td><td>12.66178</td><td>6.429049</td><td>1.969464</td></tr>
+<tr><th scope="row">2</th><td>0.072</td><td>7.745967</td><td>3.832142</td><td>2.021315</td></tr>
+<tr><th scope="row">3</th><td>0.036</td><td>4.50352</td><td>3.845612</td><td>1.17108</td></tr>
+<tr><th scope="row">4</th><td>0.162</td><td>23.12973</td><td>1.828566</td><td>12.64911</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-fragment-table/example.R" download="fracimagr-fragment-table-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-fragment-table/observations.csv" download="fracimagr-fragment-table-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-fragment-table/comparison.csv" download="fracimagr-fragment-table-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-fragment-table/comparison.png" download="fracimagr-fragment-table-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+mask <- array(0L,c(40,40,12))
+mask[5:14,5:14,2:6] <- 1L
+mask[21:32,25:30,2:3] <- 2L
+mask[25:30,25:30,8:9] <- 3L
+mask[2:4,24:35,2:10] <- 4L
+idx <- which(mask>0,arr.ind=TRUE)
+dat <- data.frame(i=idx[,1],j=idx[,2],k=idx[,3],label=mask[idx])
+z <- fragment_table(mask,pixdim=c(.5,.5,2))
+tab <- dplyr::transmute(z,Label=label,Volume=volume_ml,Longest=axis1_mm,
+                        Shortest=axis3_mm,Aspect=axis1_mm/axis3_mm)
+stopifnot(sum(z$n_voxels)==nrow(dat))
+if (interactive() && requireNamespace("plotly", quietly=TRUE)) {
+  print(plotly::plot_ly(dat,x=~i/2,y=~j/2,z=~k*2,color=~factor(label),
+                       type="scatter3d",mode="markers"))
+}
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the volume of the most elongated object as a proportion of the largest volume.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Volume[which.max(x$Aspect)]/max(x$Volume)
+```
+
+The result from the supplied file is **0.648**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Separate objects and connected components
+
+### `fragment_table()`
+
+For each labelled fragment, size, position, shape and density are described by its volume, centroid (world mm), lengths of the principal axes (equivalent ellipsoid diameters, `2 * sqrt(5) * sd` along each principal axis), direction of the longest axis, voxel-face surface area (exact for the voxelised object but overestimating the area of a smooth surface by up to about 50 % on oblique faces) and mean HU if a CT is available.
+
+### `label_fragments()`
+
+To separate the fragments in a bone mask, a morphological opening with a ball of `opening_mm` breaks thin bridges across fracture lines (and partial-volume contact), after which the 3D connected components are labelled, components smaller than `min_ml` are excluded and the voxels removed by the opening are reassigned to the nearest fragment within twice the opening radius to preserve the volumes. The fragments are numbered in order of decreasing volume.
+
+When `region` specifies a label map of whole bones (e.g. sacrum, left and right hip bone from TotalSegmentator or from a reference segmentation), fragments are labelled separately within each bone and numbered `offset * (k - 1) + rank`, where `k` denotes the position of the bone among the sorted region labels. For three regions (sacrum, left hip, right hip) and `offset = 10`, the resulting numbers follow the PENGWIN 2024 convention (1-10, 11-20, 21-30, see `pengwin_labels()`).
+
+The opening radius, the HU threshold (when `x` is a CT) and the minimum volume are parameters to be selected, and the script `validation/v3-pengwin-fragments.R` in the package source tunes these parameters on the PENGWIN 2024 training data.
+
+## Further reading
+
+- [Comparing three heights in a wedge model](../dicom-imaging/fracimagr-vertebral-heights.qmd)
+- [Converting anisotropic label counts to volume](../dicom-imaging/fracimagr-label-volumes.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)
+- fracimagR documentation · [`fragment_table()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/fragment_table.Rd) · [`label_fragments()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/label_fragments.Rd)

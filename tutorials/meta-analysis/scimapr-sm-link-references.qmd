@@ -1,0 +1,142 @@
+---
+title: "Linking references with known destinations · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How does losing an identifier affect the recovered network?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - purrr
+---
+
+## How does losing an identifier affect the recovered network?
+
+Arrange sixty artificial works in a circular pattern, assigning three outgoing references to each work. The destination of every edge is known before matching. The example removes increasing numbers of identifiers from the reference table and asks the package to recover links using identifiers alone.
+
+## Inspect the comparison
+
+Use `scimapR::sm_link_references()` to follow the example. Coverage ranges from 0.3333333 to 1. The first rows attaining those limits have Removed values 120 and 0, respectively. Look for Removed 120 and 0 in the table. These give the low and high values of Links, respectively 60 and 180. Select Removed 60 to see how the values line up in a single case. Its readings are Links 120, Coverage 0.6666667.
+
+Follow Coverage and Links together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Removed before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The code checks the endpoint of every recovered link as well as the number of links. Missing identifiers are removed in row order, so the loss is concentrated in early records. Shuffle the deletion order and compare the degree distribution. The same overall coverage can conceal very different local gaps.
+
+## Separating edges from memberships
+
+A reference starts in one work and ends in another. Store that directed pair once in the edge table. Joining it to contributors on both ends can produce several rows for one citation, especially when contributors share affiliations. Collapse those rows back to distinct pairs for a count of links. For a count of individual contributors, keep the contributor key as well. A small graph in igraph provides an independent way to inspect incoming degree, repeated edges and isolated works before comparing the two summaries.
+
+## Reproduce the result in R
+
+The accompanying extract contains 180 rows with the following fields in file order — `From`, `To`, `Order`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_link_references() with scimapR">
+<h3>Explore sm_link_references() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-link-references/comparison.png" alt="Links, Coverage by Removed. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Links, Coverage by Removed"><thead><tr><th scope="col">Removed</th><th scope="col">Links</th><th scope="col">Coverage</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>180</td><td>1</td></tr>
+<tr><th scope="row">15</th><td>165</td><td>0.9166667</td></tr>
+<tr><th scope="row">30</th><td>150</td><td>0.8333333</td></tr>
+<tr><th scope="row">45</th><td>135</td><td>0.75</td></tr>
+<tr><th scope="row">60</th><td>120</td><td>0.6666667</td></tr>
+<tr><th scope="row">75</th><td>105</td><td>0.5833333</td></tr>
+<tr><th scope="row">90</th><td>90</td><td>0.5</td></tr>
+<tr><th scope="row">105</th><td>75</td><td>0.4166667</td></tr>
+<tr><th scope="row">120</th><td>60</td><td>0.3333333</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-link-references/example.R" download="scimapr-sm-link-references-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-link-references/observations.csv" download="scimapr-sm-link-references-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-link-references/comparison.csv" download="scimapr-sm-link-references-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-link-references/comparison.png" download="scimapr-sm-link-references-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=60,n_authors=20,seed=4)
+a$works$doi <- sprintf("10.0000/example.%03d",1:60)
+ix <- rep(1:60,each=3)
+to <- (ix+rep(0:2,60))%%60+1
+a$references <- data.frame(work_id=a$works$work_id[ix],ref_index=rep(1:3,60),
+  cited_work_id=NA_character_,cited_doi=a$works$doi[to],cited_raw=NA_character_)
+dat <- data.frame(From=ix,To=to,Order=seq_along(ix))
+tab <- purrr::map_dfr(seq(0,120,15),function(k) {
+  z <- a
+  z$references$cited_doi[seq_len(k)] <- NA_character_
+  y <- sm_link_references(z,by="doi",verbose=FALSE)$references
+  found <- !is.na(y$cited_work_id)
+  stopifnot(all(y$cited_work_id[found]==a$works$work_id[to[found]]))
+  data.frame(Removed=k,Links=sum(found),Coverage=mean(found))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Verify that every removed key corresponds to exactly one missing edge in this constructed example.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Links+x$Removed-180))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Resolving the target work
+
+To identify the cited work, the function compares the cited DOIs and OpenAlex identifiers with those of the works in the corpus. Use this for corpora built from tables or saved before references were linked automatically. No network request is made.
+
+Existing links to works in the corpus are retained. Missing or dangling links are resolved by a normalised DOI in `cited_doi` or a Web of Science DOI field in `cited_raw`, including bracketed DOI lists. OpenAlex matching accepts a whole short work id or its URL in `cited_raw`. A match must identify exactly one work and must not point to the citing work itself. The function uses the first identifier type in `by` that yields a unique match to a work other than the citing work. If no match is found, the dangling link is retained. The source identifiers and provenance are unchanged. Locked corpora must first be unlocked.
+
+Readers and fetchers that build references, `sm_bind_corpora()` and `sm_dedupe()` link automatically. `sm_corpus()`, `sm_corpus_from_tables()`, `new_sm_corpus()`, `sm_materialise()`, subsetting and `sm_example_corpus()` take the supplied links as given.
+
+## Further reading
+
+- [Reconciling two catalogues after titles change](../meta-analysis/scimapr-sm-reconcile.qmd)
+- [Counting overlap once per directed citation](../meta-analysis/scimapr-sm-self-citation.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_link_references()`](https://github.com/CTTIR/scimapR/blob/56015a519c1517a2167aee0f59f14ba6a09300f8/man/sm_link_references.Rd)

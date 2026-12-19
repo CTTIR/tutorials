@@ -1,0 +1,145 @@
+---
+title: "Conserving counts when a class is refined · gatekeepR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does introducing a narrower label create extra observations?"
+categories:
+  - "Spatial Image Analysis"
+  - gatekeepR
+  - dplyr
+---
+
+## Does introducing a narrower label create extra observations?
+
+An eight-row truth table allows the effect of a refinement to be examined in isolation. A determines eligibility and B divides the eligible patterns into two mutually exclusive categories. The specification provides the names of those two markers. The script shows the partition with ordinary logical operations.
+
+## Inspect the comparison
+
+Use `gatekeepR::gk_refinement()` to follow the example. The first minimum of BroadAfter is 0 at Pattern 1. The maximum is 1 at Pattern 2. The top value occurs 2 times.
+
+Open **Explore relationships** and select Narrow vertically. Switch the horizontal choice between row number and BroadAfter. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+After refinement, the remaining broad count plus the narrow count should recover the original broad count for every row. If the reporting table instead keeps all parent memberships, the two categories will overlap. State the reporting convention before adding a subtotal.
+
+## Why a truth table helps
+
+With three inputs taking two values each, exhaustive enumeration is inexpensive. Keep each elementary condition as a column and mark the rows where the rule has an effect. This gives a reference against which to compare a larger workflow. If a third state for an unavailable reading is admitted, the eight rows expand to twenty-seven. Define in advance whether a missing value disables a rule, produces an unresolved decision or can be ignored. Treating it as a negative observation is an extra assumption that can change the number of assignments.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `A`, `B`, `C`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore gk_refinement() with gatekeepR">
+<h3>Explore gk_refinement() with gatekeepR</h3>
+<img class="example-static" loading="lazy" src="../../examples/gatekeepr-gk-refinement/comparison.png" alt="BroadBefore, BroadAfter, Narrow by Pattern. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="BroadBefore, BroadAfter, Narrow by Pattern"><thead><tr><th scope="col">Pattern</th><th scope="col">BroadBefore</th><th scope="col">BroadAfter</th><th scope="col">Narrow</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>0</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">7</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>1</td><td>0</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/gatekeepr-gk-refinement/example.R" download="gatekeepr-gk-refinement-example.R" class="no-external-icon">R script</a><a href="../../examples/gatekeepr-gk-refinement/observations.csv" download="gatekeepr-gk-refinement-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/gatekeepr-gk-refinement/comparison.csv" download="gatekeepr-gk-refinement-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/gatekeepr-gk-refinement/comparison.png" download="gatekeepr-gk-refinement-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(gatekeepR)
+set.seed(2026)
+dat <- expand.grid(A=c(FALSE,TRUE),B=c(FALSE,TRUE),C=c(FALSE,TRUE))
+detail <- gk_refinement("R030","B","A","Broad","Narrow")
+eligible <- dat[[detail$parent]]
+refined <- eligible & dat[[detail$marker]]
+tab <- dplyr::tibble(Pattern=1:8,BroadBefore=as.integer(eligible),
+                       BroadAfter=as.integer(eligible & !refined),Narrow=as.integer(refined))
+stopifnot(all(tab$BroadBefore==tab$BroadAfter+tab$Narrow))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Check the largest discrepancy in the per-row partition identity.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$BroadBefore-x$BroadAfter-x$Narrow))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Candidate classes and refined calls
+
+### `gk_classify()`
+
+The flags and the ordered rules of the hierarchy are evaluated against the thresholds for each image. Both the review application and the batch analysis use this function, the only phenotype evaluator in gatekeepR. If a required marker is not callable, the affected rule is disabled and recorded, and no missing marker is implicitly classified as positive. Rules requiring structural review retain their configured pending label until a later review decision is replayed.
+
+### `gk_apply_candidate_rules()`
+
+Each rule specifies a unique `id`, a `label` and optional named `all` and `any` lists. Each list entry identifies the permitted states of a named marker. Every `all` condition and at least one `any` condition must be met, with no restriction imposed by an absent group. If several rules match, the later labels replace the earlier ones. No expression is evaluated, and an unavailable result never implicitly means LOW. The labels describe the caller's classification without conferring scientific approval, and the authorisation flags are always false.
+
+### `gk_panel()`
+
+A panel lists the markers used for gating, their role and how their signal is transformed and thresholded. Arguments are vectorised over `marker`; scalar arguments are recycled.
+
+A `conditional_identity` marker enters the rules only in images where it is callable, and where it is not callable, rules requiring that marker are disabled while rules excluding it treat it as negative.
+
+A `state` marker is called within the parent cell types (see `gk_state_calls()`).
+
+A `context` marker is measured and displayed but never enters the rules.
+
+## Further reading
+
+- [Recording a flag independently of class membership](../spatial-imaging/gatekeepr-gk-flag.qmd)
+- [The first matching rule in a hierarchy](../spatial-imaging/gatekeepr-gk-hierarchy.qmd)
+- [gatekeepR in the package guide](../../methods.qmd#gatekeepr) · [source for the example version](https://github.com/CTTIR/gatekeepR/tree/2b6ecdf76afe9bcd823742728b52846bd385dd4e) · [R package versions](../../examples/packages.csv)
+- gatekeepR documentation · [`gk_classify()`](https://github.com/CTTIR/gatekeepR/blob/a4b7003a18ecf260b1a0b8f16afdb3a8be899c6b/man/gk_classify.Rd) · [`gk_apply_candidate_rules()`](https://github.com/CTTIR/gatekeepR/blob/4d5ee510d71bbd88040e5eb39ff12db44b1a8456/man/gk_apply_candidate_rules.Rd) · [`gk_panel()`](https://github.com/CTTIR/gatekeepR/blob/8f391a4a13e7adbffbd4dd559675ce836b98f0a6/man/gk_panel.Rd)

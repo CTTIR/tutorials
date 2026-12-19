@@ -1,0 +1,152 @@
+---
+title: "Geographic coverage with incomplete affiliations · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How many missing rows can a work-level coverage statistic conceal?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - purrr
+---
+
+## How many missing rows can a work-level coverage statistic conceal?
+
+In the simulated authorship table, the four location codes are sampled with unequal probabilities. The example randomises the order of the rows and clears a growing fraction of those codes. A work can still contribute a location when only one of its several contributors retains a code.
+
+## Inspect the comparison
+
+Use `scimapR::sm_audit_geographic()` to follow the example. Look for Removed 0.9 and 0 in the table. These give the low and high values of Coverage, respectively 0.36 and 1. The top value occurs 3 times. Select Removed 0.4 to see how the values line up in a single case. Its readings are Coverage 0.93, Gini 0.339, Groups 4.
+
+Open **Explore relationships** and select Gini vertically. Switch the horizontal choice between row number and Coverage. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Early removals leave coverage unchanged even as the distribution of fractional contributions starts to shift. The Gini coefficient summarises concentration among the available groups. Repeat by removing codes preferentially from the smallest group and compare the results with random removal.
+
+## Accounting for missing information
+
+Begin with a list of eligible records and join the available evidence to that list. A missing field, a failed lookup and a checked record with no match answer different questions. Preserve the reason for each gap before grouping the records. Repeat the main calculation under two extreme assignments of the unknown cases to see how far the result could move. If the conclusion changes under plausible assignments, show the range together with the point estimate and report which kinds of records carry the most uncertainty.
+
+## Reproduce the result in R
+
+The accompanying extract contains 382 rows with the following fields in file order — `work_id`, `country_code`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_audit_geographic() with scimapR">
+<h3>Explore sm_audit_geographic() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-audit-geographic/comparison.png" alt="Coverage, Gini, Groups by Removed. Values are listed in the following table.">
+<details><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Coverage, Gini, Groups by Removed"><thead><tr><th scope="col">Removed</th><th scope="col">Coverage</th><th scope="col">Gini</th><th scope="col">Groups</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>1</td><td>0.312</td><td>4</td></tr>
+<tr><th scope="row">0.1</th><td>1</td><td>0.312</td><td>4</td></tr>
+<tr><th scope="row">0.2</th><td>1</td><td>0.332</td><td>4</td></tr>
+<tr><th scope="row">0.3</th><td>0.96</td><td>0.331</td><td>4</td></tr>
+<tr><th scope="row">0.4</th><td>0.93</td><td>0.339</td><td>4</td></tr>
+<tr><th scope="row">0.5</th><td>0.88</td><td>0.33</td><td>4</td></tr>
+<tr><th scope="row">0.6</th><td>0.8</td><td>0.339</td><td>4</td></tr>
+<tr><th scope="row">0.7</th><td>0.67</td><td>0.347</td><td>4</td></tr>
+<tr><th scope="row">0.8</th><td>0.54</td><td>0.366</td><td>4</td></tr>
+<tr><th scope="row">0.9</th><td>0.36</td><td>0.354</td><td>4</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-audit-geographic/example.R" download="scimapr-sm-audit-geographic-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-audit-geographic/observations.csv" download="scimapr-sm-audit-geographic-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-audit-geographic/comparison.csv" download="scimapr-sm-audit-geographic-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-audit-geographic/comparison.png" download="scimapr-sm-audit-geographic-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=100,seed=2)
+dat <- as.data.frame(a$authorships[c("work_id","country_code")])
+dat$country_code <- sample(c("DE","FR","ES","CA"),nrow(dat),TRUE,prob=c(.45,.3,.2,.05))
+order <- sample(nrow(dat))
+tab <- purrr::map_dfr(seq(0,.9,.1),function(q) {
+  b <- a
+  country <- dat$country_code
+  country[head(order,floor(q*length(order)))] <- NA_character_
+  b$authorships$country_code <- country
+  r <- sm_audit_geographic(b,by="country",method="fractional")
+  data.frame(Removed=q,Coverage=r$coverage,Gini=r$gini,Groups=nrow(r$distribution))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the largest tested fraction of removed affiliation rows that still leaves full work-level coverage.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Removed[x$Coverage==1])
+```
+
+The result from the supplied file is **0.2**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Incomplete affiliation information
+
+### `sm_audit_geographic()`
+
+To assess the geographic distribution of the corpus, we tabulate the representation of countries, regions, or World Bank income tiers. The analysis can be weighted by work count, total citations, first-authorship, or corresponding authorship. Within each distinct known group, a work contributes once, with the option of assigning fractional credit.
+
+The Gini coefficient describes the concentration across groups, while coverage gives the proportion of works for which the geography is known.
+
+For coverage, retain all works in the denominator and count in the numerator those with at least one known group after applying the authorship filter. As missing geography is excluded when credit is assigned, incomplete metadata can affect both coverage and the share attributed to each known group.
+
+### `sm_affiliation_match()`
+
+The unit of observation for this tested, extensible institution matcher is a row of the `authorships` table. It tags each authorship with the institution it belongs to, using a dictionary of name variants (multilingual and synonym-aware) and an optional email-domain fallback for records whose affiliation string is missing.
+
+For an author with several affiliations, including secondary affiliations, the match is assessed independently for each authorship row.
+
+`unicode = FALSE` gives the matches of scimapR 0.4.0. `sm_attribute_institution()` calls `sm_affiliation_match()` with its defaults, and so matches in Unicode mode, when the corpus has no `institution_match` column; running `sm_affiliation_match(unicode = FALSE)` first gives its earlier results. `sm_count(level = "institution")` no longer matches affiliations itself: it counts each authorship by its institution label, `institution_match` first, and by its raw affiliation string when it has none (see `sm_count()`).
+
+To extend the dictionary, append rows to sm_affiliation_dict (or build your own data frame with the same columns) and pass it as `patterns`. For example `rbind(sm_affiliation_dict, tibble::tibble(institution = "My Uni", pattern = "my university", email_domain = "myuni.edu"))`.
+
+## Further reading
+
+- [How many words make a useful cluster label?](../meta-analysis/scimapr-sm-cluster-label.qmd)
+- [Counting funded works and funding mentions](../meta-analysis/scimapr-sm-audit-funding.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_audit_geographic()`](https://github.com/CTTIR/scimapR/blob/56015a519c1517a2167aee0f59f14ba6a09300f8/man/sm_audit_geographic.Rd) · [`sm_affiliation_match()`](https://github.com/CTTIR/scimapR/blob/8c658c9fe1fa27387f6b6c0ebaf0c8eba572a2e0/man/sm_affiliation_match.Rd)

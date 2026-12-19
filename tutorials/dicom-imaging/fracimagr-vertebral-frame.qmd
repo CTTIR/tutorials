@@ -1,0 +1,132 @@
+---
+title: "Constructing an orthogonal local frame in a volume · fracimagR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How can three perpendicular axes form a reflected coordinate system?"
+categories:
+  - "DICOM Imaging"
+  - fracimagR
+  - purrr
+---
+
+## How can three perpendicular axes form a reflected coordinate system?
+
+In this synthetic volume, each of the three labels has a different centre. The example extracts the local axes at each centre and arranges them as columns in a matrix. Taking the cross product of that matrix with itself checks unit lengths and mutual orthogonality.
+
+## Inspect the comparison
+
+Use `fracimagR::vertebral_frame()` to follow the example. The first minimum of Z is 13 at Label 22. The maximum is 81 at Label 20. Select Label 21 to see how the values line up in a single case. Its readings are X 0, Y 4.215744, Z 45.5082, Orientation -1.
+
+Open **Explore relationships** and select Orientation vertically. Switch the horizontal choice between row number and Z. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+The determinant is minus one for this particular axis order. The frame is orthogonal, but its handedness differs from a rotation with determinant plus one. Before comparing coordinates across programs, write down the order and positive direction of all three axes. Swapping two columns changes the sign without moving the centre.
+
+## A phantom as a geometric control
+
+The package supplies a constructed volume and matching labels. Keep the pair together, including voxel spacing and orientation. A test with a constant interior isolates the effect of mask geometry. A second test can impose a known gradient along one axis. Reflect the volume and label map together and inspect which measurements should stay invariant and which should change sign. A reflection of only one array can still yield plausible values when the object is nearly symmetric. Matching array dimensions alone cannot rule out that error.
+
+## Reproduce the result in R
+
+The extract has 3 rows and 13 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore vertebral_frame() with fracimagR">
+<h3>Explore vertebral_frame() with fracimagR</h3>
+<img class="example-static" loading="lazy" src="../../examples/fracimagr-vertebral-frame/comparison.png" alt="X, Y, Z, Orientation by Label. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y, Z, Orientation by Label"><thead><tr><th scope="col">Label</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Z</th><th scope="col">Orientation</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0</td><td>6.437728</td><td>81</td><td>-1</td></tr>
+<tr><th scope="row">21</th><td>0</td><td>4.215744</td><td>45.5082</td><td>-1</td></tr>
+<tr><th scope="row">22</th><td>0</td><td>6.437728</td><td>13</td><td>-1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/fracimagr-vertebral-frame/example.R" download="fracimagr-vertebral-frame-example.R" class="no-external-icon">R script</a><a href="../../examples/fracimagr-vertebral-frame/observations.csv" download="fracimagr-vertebral-frame-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/fracimagr-vertebral-frame/comparison.csv" download="fracimagr-vertebral-frame-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/fracimagr-vertebral-frame/comparison.png" download="fracimagr-vertebral-frame-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(fracimagR)
+set.seed(2026)
+mask <- frx_example("spine_wedge","mask")
+dat <- as.data.frame(vertebral_heights(mask))
+tab <- purrr::map_dfr(dat$label,function(k){
+  frame <- vertebral_frame(mask,k)
+  axes <- cbind(frame$si,frame$ap,frame$lr)
+  stopifnot(max(abs(crossprod(axes)-diag(3)))<1e-6)
+  data.frame(Label=k,X=frame$centre[1],Y=frame$centre[2],
+             Z=frame$centre[3],Orientation=det(axes))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure the spread of the third coordinate of the three centres in the units of the model.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Z))
+```
+
+The result from the supplied file is **68**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Orientation and the vertebral level
+
+### `vertebral_frame()`
+
+In the orthonormal frame of a vertebra in the label map, the superior-inferior axis follows the spine through the centroids of the neighbouring vertebrae (above and below in VerSe order, see `verse_labels()`) or the world superior direction if no neighbour is present, the anterior axis is obtained by making the world anterior direction orthogonal to this axis, and the right axis completes the right-handed frame. The frame follows the curvature of the spine in the sagittal and coronal planes, assuming that axial rotation of the vertebra is small.
+
+### `genant_from_mask()`
+
+The vertebral body heights measured with `vertebral_heights()` are graded with `genant_grade()` by comparing the lowest of Ha, Hm and Hp with a reference height to determine the reduction. With `ref = "posterior"`, the reference is the posterior height of the same vertebra (wedge and biconcave deformities), whereas `ref = "adjacent_mean"` uses the mean posterior height of the vertebrae immediately above and below (VerSe order) that are present in the mask, allowing detection of crush deformities in which all heights are reduced. `ref = "both"` uses the larger of the two reductions to grade each vertebra (posterior reference if no neighbour is present), a rule that showed the best agreement with the readers' grades on the VerSe'19 test split (see the open-data validation article). Grading based only on height is an approximation of the visual semiquantitative method, which also takes projected area and shape into account.
+
+## Further reading
+
+- [Displacing one endpoint of a gap](../dicom-imaging/fracimagr-tibiofibular-clear-space.qmd)
+- [Comparing three heights in a wedge model](../dicom-imaging/fracimagr-vertebral-heights.qmd)
+- [fracimagR in the package guide](../../methods.qmd#fracimagr) · [source for the example version](https://github.com/CTTIR/fracimagR/tree/9822a41fc028d02b1e9d2687002c30f0f6471b97) · [R package versions](../../examples/packages.csv)
+- fracimagR documentation · [`vertebral_frame()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/vertebral_frame.Rd) · [`genant_from_mask()`](https://github.com/CTTIR/fracimagR/blob/64cd985628ade733ffa6e8bf513e18f54b542cb6/man/genant_from_mask.Rd)

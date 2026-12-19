@@ -1,0 +1,151 @@
+---
+title: "Joining spatial positions with a two-part key · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "What happens when two fields both have a row zero?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## What happens when two fields both have a row zero?
+
+The data comprise sixteen positions recorded in two fields. Each field numbers its points from zero to seven. The request table deliberately shuffles those references. Position lookup must return the coordinates in the requested order and use both the field and the local row to find a point.
+
+## Inspect the comparison
+
+Use `phenoscapR::CellPositionsFor()` to follow the example. The first minimum of Y is 0.005988069 at Point a1. The maximum is 4.555051 at Point b6.
+
+Open **Explore relationships** and select Distance vertically. Switch the horizontal choice between row number and Y. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+An independent dplyr join checks the horizontal coordinate. Repeat the check for the vertical one and add a duplicated key to the source. A join that suddenly returns more rows than requested is a useful diagnostic. Keep the key columns until the final position comparison is complete.
+
+## A reference table for the sampling frame
+
+For each position, keep the parent field, the local index and the coordinate units together. After a selection, compare the keys with the original set using a join in each direction. The first direction finds requested positions with no match. The second finds positions removed by the selection. They have different interpretations. A point outside a declared window was ineligible by design. A point whose coordinates failed to join has unknown eligibility. Combining both cases in one count makes a geometry problem look like a change in the underlying distribution.
+
+## Reproduce the result in R
+
+The accompanying extract contains 16 rows with the following fields in file order — `sample_id`, `row`, `x`, `y`, `label`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore CellPositionsFor() with phenoscapR">
+<h3>Explore CellPositionsFor() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-cellpositionsfor/comparison.png" alt="X, Y, Distance by Point. Values are listed in the following table.">
+<details><summary>Results table · 16 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="X, Y, Distance by Point"><thead><tr><th scope="col">Point</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Distance</th></tr></thead><tbody>
+<tr><th scope="row">b7</th><td>3.568093</td><td>0.8768139</td><td>3.674247</td></tr>
+<tr><th scope="row">a2</th><td>1.4014</td><td>1.589122</td><td>2.118781</td></tr>
+<tr><th scope="row">b3</th><td>6.918659</td><td>0.7004043</td><td>6.954021</td></tr>
+<tr><th scope="row">b6</th><td>1.538352</td><td>4.555051</td><td>4.807808</td></tr>
+<tr><th scope="row">b4</th><td>2.31125</td><td>0.02717258</td><td>2.31141</td></tr>
+<tr><th scope="row">b1</th><td>5.808063</td><td>0.9275609</td><td>5.881664</td></tr>
+<tr><th scope="row">a3</th><td>2.857233</td><td>0.08644677</td><td>2.858541</td></tr>
+<tr><th scope="row">a7</th><td>8.610107</td><td>0.3068441</td><td>8.615573</td></tr>
+<tr><th scope="row">a1</th><td>5.565305</td><td>0.005988069</td><td>5.565308</td></tr>
+<tr><th scope="row">b0</th><td>2.525012</td><td>2.061881</td><td>3.259914</td></tr>
+<tr><th scope="row">a4</th><td>5.55369</td><td>1.70779</td><td>5.810337</td></tr>
+<tr><th scope="row">b2</th><td>0.05933257</td><td>2.05336</td><td>2.054217</td></tr>
+<tr><th scope="row">a0</th><td>6.986735</td><td>2.726023</td><td>7.499711</td></tr>
+<tr><th scope="row">a5</th><td>0.2513115</td><td>1.717194</td><td>1.735486</td></tr>
+<tr><th scope="row">b5</th><td>8.485325</td><td>3.008694</td><td>9.002943</td></tr>
+<tr><th scope="row">a6</th><td>4.662306</td><td>1.162813</td><td>4.805125</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-cellpositionsfor/example.R" download="phenoscapr-cellpositionsfor-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-cellpositionsfor/observations.csv" download="phenoscapr-cellpositionsfor-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-cellpositionsfor/comparison.csv" download="phenoscapr-cellpositionsfor-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-cellpositionsfor/comparison.png" download="phenoscapr-cellpositionsfor-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(sample_id=rep(c("a","b"),each=8),row=rep(0:7,2),
+  x=runif(16,0,10),y=runif(16,0,5),label="dot")
+cells <- split(dat,dat$sample_id)
+refs <- dat[sample(16),1:2]
+positions <- CellPositionsFor(refs,cells)
+check <- dplyr::left_join(refs,dat,by=c("sample_id","row"))
+stopifnot(isTRUE(all.equal(positions$x,check$x)))
+tab <- data.frame(Point=paste0(refs$sample_id,refs$row),
+                  X=positions$x,Y=positions$y,Distance=sqrt(positions$x^2+positions$y^2))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Use the saved distances to check the Pythagorean identity for every row and report the largest error.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$X^2+x$Y^2-x$Distance^2))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Keeping a cell identifier tied to its image
+
+**`CellPositionsFor()`**
+
+To recover the position and additional columns for a cell listed in a review ledger or an example list, the function uses the image to identify the cell table and the row to identify the cell within that table.
+
+### `SpatialCellData-class`
+
+This S4 class is central to the storage and analysis of spatial data at the level of individual cells. Following the Seurat object design, it brings the raw and normalised marker intensities, spatial coordinates, cell-level metadata and results of spatial analyses together in a single object.
+
+The raw and normalised matrices must agree in dimensions, row names and marker names. The entries are real numeric values, with `NA` and `NaN` permitted but infinity excluded. Coordinates are finite real numeric vectors, and the coordinate and metadata tables must have the same number of rows even when the object is empty.
+
+### `ProjectSpatialTable()`
+
+Specify the rows and columns to be selected from a plain data frame or data.table. The order and repetition of rows follow `rows`, and the order of the columns follows `columns`. Within the package namespace, selection is performed on a copy of the data.table, preserving the storage types, classes and attributes of the columns according to the subsetting rules of data.table. The result is a plain data frame with reset row names. The function infers no eligibility rule, missing-value filter, sorting order or numerical transformation. The original input remains unchanged.
+
+## Further reading
+
+- [Filling gaps against an explicit registry](../spatial-imaging/phenoscapr-completeregisteredvalues.qmd)
+- [Gamma and overlap in a two-channel image](../spatial-imaging/phenoscapr-compositefields.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`CellPositionsFor()`](https://github.com/CTTIR/phenoscapR/blob/1175d12ac40b920dc6d86d636795be97ff3358c3/man/CellPositionsFor.Rd) · [`SpatialCellData-class`](https://github.com/CTTIR/phenoscapR/blob/3ff17f14cb4e82aef7a8a5cb8eb7d71dc456311c/man/SpatialCellData-class.Rd) · [`ProjectSpatialTable()`](https://github.com/CTTIR/phenoscapR/blob/a2359f854a912782213ccb8c536e68c6220cf951/man/ProjectSpatialTable.Rd)

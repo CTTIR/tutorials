@@ -1,0 +1,145 @@
+---
+title: "Comparing pressure-centre paths across repeated cycles · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How can two paths share a similar lengthwise span but differ laterally?"
+categories:
+  - "Research Tools in R"
+  - pressR
+  - dplyr
+---
+
+## How can two paths share a similar lengthwise span but differ laterally?
+
+The package identifies the cycles in a simulated pressure recording and plots each centre-of-pressure path in an aligned coordinate system. The companion table measures the horizontal and vertical extents of the exact coordinates used by the drawing function.
+
+![Comparing pressure-centre paths across repeated cycles](../../examples/pressr-pr-plot-cop-butterfly/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `pressR::pr_plot_cop_butterfly()` to follow the example. Look for cycle 1 and 2 in the table. These give the low and high values of Width, respectively 9.855054 and 11.3746. Depth ranges from 121.9426 to 124.4242. The first rows attaining those limits have cycle values 2 and 3, respectively. Select cycle 3 to see how the values line up in a single case. Its readings are Width 10.12838, Depth 124.4242, Points 30.
+
+Use **Show changes** to subtract the values for cycle 1 from every row. At 5 the change in Width is 1.328278, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The path with the largest lateral range need not travel furthest. Two paths can have the same extents even if one doubles back several times. To study travelled distance, preserve the order of the points and sum successive Euclidean distances inside each cycle. Never join the end of one cycle to the next.
+
+## A second look at the time axis
+
+Keep a record of the sampling rate, start time and units for every channel. In a motion example the marker series and the force series can have different numbers of observations in the same interval. Align them through elapsed time, then inspect one event in both streams. Reducing the number of plotted vectors changes the display density. Applying a smoothing filter changes the numerical signal. Make these changes one at a time so that a cleaner plot can be attributed to the appropriate operation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 152 rows with the following fields in file order — `cycle`, `x`, `y`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore pr_plot_cop_butterfly() with pressR">
+<h3>Explore pr_plot_cop_butterfly() with pressR</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-plot-cop-butterfly/comparison.png" alt="Width, Depth, Points by cycle. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Width, Depth, Points by cycle"><thead><tr><th scope="col">cycle</th><th scope="col">Width</th><th scope="col">Depth</th><th scope="col">Points</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>9.855054</td><td>124.2809</td><td>31</td></tr>
+<tr><th scope="row">2</th><td>11.3746</td><td>121.9426</td><td>30</td></tr>
+<tr><th scope="row">3</th><td>10.12838</td><td>124.4242</td><td>30</td></tr>
+<tr><th scope="row">4</th><td>10.67998</td><td>122.6533</td><td>30</td></tr>
+<tr><th scope="row">5</th><td>11.18333</td><td>124.0894</td><td>31</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-plot-cop-butterfly/example.R" download="pressr-pr-plot-cop-butterfly-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-plot-cop-butterfly/observations.csv" download="pressr-pr-plot-cop-butterfly-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/pressr-pr-plot-cop-butterfly/comparison.csv" download="pressr-pr-plot-cop-butterfly-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-plot-cop-butterfly/comparison.png" download="pressr-pr-plot-cop-butterfly-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(pressR)
+set.seed(2026)
+trial <- pr_example_trial("insole",seed=2026)
+fig <- pr_plot_cop_butterfly(trial)
+dat <- as.data.frame(fig$data)
+tab <- dplyr::summarise(dplyr::group_by(dat,cycle),Width=diff(range(x)),
+                        Depth=diff(range(y)),Points=dplyr::n())
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the largest width-to-depth ratio among the displayed cycles.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Width/x$Depth)
+```
+
+The result from the supplied file is **0.09327832**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## What changes the centre of pressure
+
+**`pr_plot_cop_butterfly()`**
+
+To compare stance phases, the plot superimposes the COP trajectory of each detected phase after centring it on heel strike.
+
+**`pr_calc_cop()`**
+
+For each frame, the centre of pressure is calculated as the pressure-weighted centroid of the active sensors. If no sensor is loaded in a frame, both x and y are returned as `NA`. Overflowing weighted sums are evaluated with bounded weights and coordinates.
+
+### `pr_cop_shape()`
+
+To characterise the centre-of-pressure trajectory as a loop, assess the distance between its start and end points and whether the path crosses itself.
+
+For a cycle that should repeat, the default `close = TRUE` appends the first point to the end of the trajectory before testing for crossings, thereby including the closing chord in the loop. With `close = FALSE` only the path as travelled is examined. In both cases, `closure_dist` and `path_length` describe the open trajectory.
+
+Crossings are counted with orientation tests on every pair of non-adjacent segments, an exact predicate with no tolerance to tune. Two segments that merely touch end to end, or that overlap along a line, are not counted; only a genuine transverse crossing is. The computational cost increases quadratically with the number of points, a negligible consideration for one stride but relevant when analysing an entire recording.
+
+The units of the original measurements are retained without conversion, so a `pr_cop` from `pr_calc_cop()` is in millimetres, while `cop_row`/`cop_col` from `pr_calc_cop_grid()` or `pr_frame_metrics()` are in grid index units, with `path_length` and `closure_dist` expressed in the corresponding units. `closure_ratio` is dimensionless and comparable across both.
+
+Missing coordinates are dropped pairwise before anything is measured — `pr_calc_cop()` returns `NA` for unloaded frames.
+
+## Further reading
+
+- [Merging trials without inflating the sample size](../research-tools/pressr-pr-merge-trials.qmd)
+- [Reversing the reference side in a symmetry index](../research-tools/pressr-pr-plot-symmetry.qmd)
+- [pressR in the package guide](../../methods.qmd#pressr) · [source for the example version](https://github.com/CTTIR/pressR/tree/d20b840753697b3d8324fe8a73f2fbce3a31623d) · [R package versions](../../examples/packages.csv)
+- pressR documentation · [`pr_plot_cop_butterfly()`](https://github.com/CTTIR/pressR/blob/49c8b2993301ba8f1a0d47bf7e5dd1db845cff18/man/pr_plot_cop_butterfly.Rd) · [`pr_calc_cop()`](https://github.com/CTTIR/pressR/blob/49c8b2993301ba8f1a0d47bf7e5dd1db845cff18/man/pr_calc_cop.Rd) · [`pr_cop_shape()`](https://github.com/CTTIR/pressR/blob/74c3f7ff8391edf88a047ede553715e5657b1877/man/pr_cop_shape.Rd)

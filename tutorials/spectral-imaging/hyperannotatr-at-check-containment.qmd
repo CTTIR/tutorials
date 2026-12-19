@@ -1,0 +1,149 @@
+---
+title: "When touching the edge still counts as inside · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does a zero outside area agree with the containment rule?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - purrr
+---
+
+## Does a zero outside area agree with the containment rule?
+
+The permitted region is defined by a single square. A smaller three-by-three square moves across it in unit increments. Its vertical range always fits, so the portion outside can be computed without a polygon library. Each move creates a new project with a child layer that must lie inside its parent.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_check_containment()` to follow the example. The first minimum of Findings is 0 at Start 2. The maximum is 1 at Start 0. The top value occurs 5 times. AreaOutside ranges from 0 to 9. The first rows attaining those limits have Start values 2 and 8, respectively.
+
+Use **Show changes** to subtract the values for Start 0 from every row. At 8 the change in Findings is 0, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Compare the starts where the boundaries coincide with the positions just beyond them. A finding records a rule violation. Its count does not say whether a sliver or the entire smaller square fell outside. Retaining both area and finding count makes the distinction visible.
+
+## Two kinds of error records
+
+A geometry check can flag the same object more than once. Keep a table with one row per finding and a second with one row per inspected object, including objects with no findings. Join them on the image and object keys before computing a fraction affected. An empty issue table has several possible explanations. The project may be clean, the intended layer may be empty, or an earlier operation may have changed the geometry. A test case containing a known violation alongside a known valid example distinguishes these situations.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `x`, `width`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_check_containment() with hyperannotatR">
+<h3>Explore at_check_containment() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-check-containment/comparison.png" alt="AreaOutside, Findings by Start. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="AreaOutside, Findings by Start"><thead><tr><th scope="col">Start</th><th scope="col">AreaOutside</th><th scope="col">Findings</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>6</td><td>1</td></tr>
+<tr><th scope="row">1</th><td>3</td><td>1</td></tr>
+<tr><th scope="row">2</th><td>0</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>0</td></tr>
+<tr><th scope="row">4</th><td>0</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>0</td></tr>
+<tr><th scope="row">6</th><td>3</td><td>1</td></tr>
+<tr><th scope="row">7</th><td>6</td><td>1</td></tr>
+<tr><th scope="row">8</th><td>9</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-check-containment/example.R" download="hyperannotatr-at-check-containment-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-check-containment/observations.csv" download="hyperannotatr-at-check-containment-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-check-containment/comparison.csv" download="hyperannotatr-at-check-containment-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-check-containment/comparison.png" download="hyperannotatr-at-check-containment-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(x=0:8, width=3)
+outer <- at_layer_add(at_layer("frame",labels="box"),
+                  at_roi_rect(2,2,8,8,label="box"))
+tab <- purrr::map_dfr(dat$x,function(x) {
+  inner <- at_layer("part",labels="piece",
+                    within=list(layer="frame",label="box"))
+  inner <- at_layer_add(inner,at_roi_rect(x,3,x+3,6,label="piece"))
+  project <- at_project(at_example_image("cube"),list(outer,inner))
+  issues <- at_check_containment(project)
+  outside <- 9-3*max(0,min(8,x+3)-max(x,2))
+  data.frame(Start=x,AreaOutside=outside,Findings=nrow(issues))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count the positions where the small square has no area outside and the package reports no finding.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$AreaOutside==0 & x$Findings==0)
+```
+
+The result from the supplied file is **4**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Containment in the annotation model
+
+### `at_check_containment()`
+
+The report identifies ROIs in a constrained layer that extend outside the region intended to contain them. The constraint is defined in the layer metadata, e.g. `at_layer("state", within = list(layer = "anatomy", label = "wound"))`, in which case every ROI in `state` must be spatially covered by the union of the `anatomy` layer's `wound` ROIs. This enforces the annotation rule that a class is painted only within its region of interest. The report has the same structure as that returned by `at_check_geometry()`.
+
+### The object hierarchy
+
+The four classes used to organise annotations are nested in the order `annot_roi` -> `annot_layer` -> `annot_project` -> `annot_session`.
+
+A single region of interest is represented by an **`annot_roi`**, which stores an `sf` geometry (a point, polygon, ellipse, and so on) in pixel coordinates at a specified pyramid level, together with a label, a unique identifier and provenance.
+
+An **`annot_layer`** groups ROIs that share a controlled label vocabulary and a drawing style. Visibility, locking and z-order are specified for the layer as a whole. Adding an ROI returns an extended copy and never changes the original object.
+
+An **`annot_project`** associates one image with a named set of layers and records their provenance. The project is used for queries, validation, rasterisation and export. `at_rois()` returns a tidy table expressing coordinates, areas and centroids at level 0. Consequently, the `level` column always contains 0, whereas `source_level` records the level at which each ROI was originally defined. As older query tables used `level` for this purpose, code that requires the stored level must now use `source_level`. Empty tables retain the same schema. A query never changes the stored ROI.
+
+Finally, an **`annot_session`** combines a queue of images with a manifest, a cursor and shared label and layer templates, so that a project can be materialised, annotated and saved for each image in turn.
+
+## Further reading
+
+- [Bounding the displacement from grid snapping](../spectral-imaging/hyperannotatr-at-snap.qmd)
+- [Finding a boundary error in a batch of annotations](../spectral-imaging/hyperannotatr-at-batch-check-geometry.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)
+- hyperannotatR documentation · [`at_check_containment()`](https://github.com/CTTIR/hyperannotatR/blob/b13ea3b8d2e2171915b83c896c25d6bb1f95c532/man/at_check_containment.Rd) · [The object hierarchy](https://github.com/CTTIR/hyperannotatR/blob/c31b7443000ece885524f13f2d27ad6eb5564978/vignettes/annotation-model.Rmd)

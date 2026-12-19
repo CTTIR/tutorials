@@ -1,0 +1,139 @@
+---
+title: "Filling gaps against an explicit registry · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Which cells may receive a zero when a table is completed?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## Which cells may receive a zero when a table is completed?
+
+Twelve bins are specified in the design. Eight have a row in the observation table, but two of those rows carry a missing measurement. Bringing all twelve bins into the output creates four new rows. The example changes only the value given to those four rows.
+
+## Inspect the comparison
+
+Use `phenoscapR::CompleteRegisteredValues()` to follow the example. Look for Fill 0 and 1 in the table. These give the low and high values of Positive, respectively 6 and 10. The top value occurs 5 times. The first minimum of Mean is 2.4 at Fill 0. The maximum is 4.4 at Fill 5.
+
+Follow Positive and Mean together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Fill before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Two unavailable readings remain missing at every setting. This leaves ten values in the mean, four of which depend on the chosen fill. Changes to the mean therefore have a known slope. If the absent bins could also represent failed measurements, treating them as zeros needs a separate justification.
+
+## A reference table for the sampling frame
+
+For each position, keep the parent field, the local index and the coordinate units together. After a selection, compare the keys with the original set using a join in each direction. The first direction finds requested positions with no match. The second finds positions removed by the selection. They have different interpretations. A point outside a declared window was ineligible by design. A point whose coordinates failed to join has unknown eligibility. Combining both cases in one count makes a geometry problem look like a change in the underlying distribution.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `bin`, `value`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore CompleteRegisteredValues() with phenoscapR">
+<h3>Explore CompleteRegisteredValues() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-completeregisteredvalues/comparison.png" alt="Mean, Positive by Fill. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Positive by Fill"><thead><tr><th scope="col">Fill</th><th scope="col">Mean</th><th scope="col">Positive</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>2.4</td><td>6</td></tr>
+<tr><th scope="row">1</th><td>2.8</td><td>10</td></tr>
+<tr><th scope="row">2</th><td>3.2</td><td>10</td></tr>
+<tr><th scope="row">3</th><td>3.6</td><td>10</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>10</td></tr>
+<tr><th scope="row">5</th><td>4.4</td><td>10</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-completeregisteredvalues/example.R" download="phenoscapr-completeregisteredvalues-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-completeregisteredvalues/observations.csv" download="phenoscapr-completeregisteredvalues-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-completeregisteredvalues/comparison.csv" download="phenoscapr-completeregisteredvalues-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-completeregisteredvalues/comparison.png" download="phenoscapr-completeregisteredvalues-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+registry <- data.frame(bin=letters[1:12])
+dat <- data.frame(bin=letters[c(1,2,4,5,7,9,10,12)],value=c(2,NA,6,3,NA,5,1,7))
+tab <- purrr::map_dfr(0:5,function(fill) {
+  x <- CompleteRegisteredValues(dat,registry,"bin","value",absent_value=fill)
+  stopifnot(sum(is.na(x$value))==2,length(x$value)==12)
+  data.frame(Fill=fill,Mean=mean(x$value,na.rm=TRUE),Positive=sum(x$value>0,na.rm=TRUE))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Estimate the fraction of the mean determined by the four added bins from a one-unit change in fill.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Mean[2]-x$Mean[1]
+```
+
+The result from the supplied file is **0.4**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Keys and missing observations
+
+### `CompleteRegisteredValues()`
+
+Each composite key supplied in the registry is matched to one numeric observation. The registry determines which rows appear in the result and in what order. The function infers neither a Cartesian product nor an observed group, an eligibility rule or a biological absence. The required absent_value applies only when the row is absent and never replaces an observed NA.
+
+Both tables require a unique composite key for each row. An unregistered key in the data causes an error instead of being silently discarded. The registry supplies the authoritative metadata, which are retained unchanged, and any additional data columns are ignored. Both inputs remain unchanged. The values are converted to double precision without arithmetic or aggregation.
+
+**`LookupNestedRows()`**
+
+A result for an individual cell is often available only within two nested subsets of the sample, for example a neighbourhood label for a defined cell among the cells counted. For a record referring to a row of the complete sample table, the result is the stored value or `missing` if the row falls outside the subsets.
+
+**`CompareTables()`**
+
+The two tables are joined on the specified key columns, which must identify unique rows in both tables, and the selected values are compared within an absolute tolerance for numbers and exactly for all other entries (text and logical values). Missing values match only missing values. The comparison identifies keys present in only one of the tables.
+
+## Further reading
+
+- [Joining spatial positions with a two-part key](../spatial-imaging/phenoscapr-cellpositionsfor.qmd)
+- [Gamma and overlap in a two-channel image](../spatial-imaging/phenoscapr-compositefields.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`CompleteRegisteredValues()`](https://github.com/CTTIR/phenoscapR/blob/3ff17f14cb4e82aef7a8a5cb8eb7d71dc456311c/man/CompleteRegisteredValues.Rd) · [`LookupNestedRows()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/LookupNestedRows.Rd) · [`CompareTables()`](https://github.com/CTTIR/phenoscapR/blob/97c0a64e3cb82bdcf4685914505ffddbf2f6facb/man/CompareTables.Rd)

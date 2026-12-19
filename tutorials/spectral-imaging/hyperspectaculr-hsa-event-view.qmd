@@ -1,0 +1,142 @@
+---
+title: "Drawing a time series across short and long gaps · hyperspectaculR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How much time is actually connected by the lines on the plot?"
+categories:
+  - "Spectral Imaging"
+  - hyperspectaculR
+  - purrr
+---
+
+## How much time is actually connected by the lines on the plot?
+
+The eight readings cover an interval of ten time units. One reading is explicitly unusable. A second problem occurs where the interval between consecutive samples grows. The example draws values on a fixed scale and computes a companion measure of how much time a chosen gap rule admits.
+
+![Drawing a time series across short and long gaps](../../examples/hyperspectaculr-hsa-event-view/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `hyperspectaculR::hsa_event_view()` to follow the example. Look for Gap 1 and 3 in the table. These give the low and high values of Links, respectively 3 and 5. The top value occurs 3 times. The first minimum of Duration is 3 at Gap 1. The maximum is 8 at Gap 3. The top value occurs 3 times.
+
+Use **Show changes** to subtract the values for Gap 1 from every row. At 5 the change in Links is 2, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The companion calculation requires two valid adjacent rows before it considers their separation. Deleting the invalid reading first could join points across the hole. Compare the three links admitted at the strictest setting with the five that eventually pass. A count of links alone cannot give elapsed duration.
+
+## Keeping display decisions separate from numerical changes
+
+A pixel or a time interval can be present in a graphic for several reasons. It may have a measured value, it may be interpolated across a gap, or it may share the end colour of a scale with every value beyond a limit. Keep the eligibility indicator with the original value and record what the plot does with it. For a direct check, use ggplot2 to mark missing positions in a separate layer and to fix the scale explicitly across panels. Then ask someone to recover a row from the chart. If two different source values give the same displayed mark, the numerical table is essential for resolving the ambiguity.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `time`, `value`, `valid`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hsa_event_view() with hyperspectaculR">
+<h3>Explore hsa_event_view() with hyperspectaculR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectaculr-hsa-event-view/comparison.png" alt="Duration, Links by Gap. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Duration, Links by Gap"><thead><tr><th scope="col">Gap</th><th scope="col">Duration</th><th scope="col">Links</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>3</td></tr>
+<tr><th scope="row">2</th><td>5</td><td>4</td></tr>
+<tr><th scope="row">3</th><td>8</td><td>5</td></tr>
+<tr><th scope="row">4</th><td>8</td><td>5</td></tr>
+<tr><th scope="row">5</th><td>8</td><td>5</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectaculr-hsa-event-view/example.R" download="hyperspectaculr-hsa-event-view-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectaculr-hsa-event-view/observations.csv" download="hyperspectaculr-hsa-event-view-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperspectaculr-hsa-event-view/comparison.csv" download="hyperspectaculr-hsa-event-view-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectaculr-hsa-event-view/comparison.png" download="hyperspectaculr-hsa-event-view-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectaculR)
+set.seed(2026)
+dat <- data.frame(time=c(0,1,2,3,6,7,9,10), value=c(.1,.4,.7,.5,.9,.35,.55,.3),
+                  valid=c(TRUE, TRUE, FALSE, rep(TRUE,5)))
+spec <- hsa_display_spec(c(0,1), unit="fraction")
+fig <- hsa_event_view(dat, spec, max_gap=2)
+ok <- subset(dat,valid)
+tab <- purrr::map_dfr(1:5, function(g) {
+  p <- hsa_event_view(dat,spec,max_gap=g)
+  stopifnot(length(attr(p,"hsa_provenance")$excluded)==1)
+  dt <- diff(dat$time)
+  keep <- head(dat$valid,-1) & tail(dat$valid,-1) & dt<=g
+  data.frame(Gap=g, Duration=sum(dt[keep]), Links=sum(keep))
+})
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Compute the fraction of the full ten-unit observation window represented by valid links at a gap limit of two.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Duration[x$Gap==2]/10
+```
+
+The result from the supplied file is **0.5**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Observation gaps and time windows
+
+### An example with a half-second gap limit
+
+A comparison between spectral bands measures a different change from a comparison between acquisitions. For a time trace, supply the elapsed time in seconds and an explicit validity flag for each observation. The synthetic example includes one invalid sample and a prolonged interval before the last pair of measurements.
+
+The half-second limit applies to this example. For recorded data, select the limit on the basis of the acquisition protocol. To display a recorded image, use `hsa_render_frame(block, spec, slot_id = 2L)` with the original slot identifier and a block containing that slot. Retain the same specification when comparing frames with compatible units and wavelengths.
+
+### `hsa_display_spec()`
+
+Use the same display specification for all frames included in a comparison. The band index identifies a column of the selected band table. Missing times remain missing. This interface performs neither calibration nor registration. The plot identifies conditional native readings. The provenance record retains the selected quality plane, the source evidence and the original frame warnings. Spectral flux measures the change across bands, whereas event curves refer to elapsed time. Reference calibration requires verification through hypervideoR. The selected plane of standard uncertainties is stored in the uncertainty field of the plot provenance, independently of the display limits.
+
+## Further reading
+
+- [Reconstructing a band index one strip at a time](../spectral-imaging/hyperannotatr-at-band-view.qmd)
+- [How a display limit changes a response map](../spectral-imaging/hyperspectaculr-hsa-response-view.qmd)
+- [hyperspectaculR in the package guide](../../methods.qmd#hyperspectaculr) · [source for the example version](https://github.com/CTTIR/hyperspectaculR/tree/25432a3b77fd869991bf0e9d9c39033104899fbd) · [R package versions](../../examples/packages.csv)
+- hyperspectaculR documentation · [Compare observations across time](https://github.com/CTTIR/hyperspectaculR/blob/ea3c253985b70ea09ea8ac9e94239ec2d8ffee92/vignettes/hyperspectaculR.Rmd) · [`hsa_display_spec()`](https://github.com/CTTIR/hyperspectaculR/blob/382d8c9ac856dbc80c2d36831448e4d3128d989d/man/hsa_display_spec.Rd)

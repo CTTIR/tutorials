@@ -1,0 +1,144 @@
+---
+title: "Preserving physical area across pyramid levels · segmantR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why do pixel counts fall by a factor of four per level?"
+categories:
+  - "Spatial Image Analysis"
+  - segmantR
+  - sf
+---
+
+## Why do pixel counts fall by a factor of four per level?
+
+On the finest grid, draw a rectangle measuring 100 by 50. Each move to a coarser level halves each coordinate, so the polygon covers one quarter as many square pixels. The R script rescales the geometry and then brings it back to the original level.
+
+## Inspect the comparison
+
+Use `segmantR::sg_roi_rescale()` to follow the example. Look for Level 6 and 0 in the table. These give the low and high values of Pixels, respectively 1.220703 and 5000. Select Level 3 to see how the values line up in a single case. Its readings are Pixels 78.125, WorldArea 5000.
+
+Open **Explore relationships** and select WorldArea vertically. Switch the horizontal choice between row number and Pixels. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+The result in original area units remains constant even when the coarse polygon covers a fractional pixel. A mask created by rounding coordinates could behave differently. Keep the continuous geometry until a raster is explicitly needed and state how boundary pixels were assigned.
+
+## Why area alone can miss a boundary change
+
+A translation leaves the area of a shape unchanged even if the overlap with its original position becomes tiny. In a separate experiment, keep a copy of the initial outline and bring the transformed result into the same coordinate system. Plot both boundaries together and measure the area of their symmetric difference. For objects with multiple components, also compare the number of pieces and any interior holes. These diagnostics distinguish a scale error from a shift and from a change of topology. Give the smallest meaningful error in physical units before choosing a tolerance.
+
+## Reproduce the result in R
+
+The accompanying extract contains 7 rows with the following fields in file order — `Level`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sg_roi_rescale() with segmantR">
+<h3>Explore sg_roi_rescale() with segmantR</h3>
+<img class="example-static" loading="lazy" src="../../examples/segmantr-sg-roi-rescale/comparison.png" alt="Pixels, WorldArea by Level. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Pixels, WorldArea by Level"><thead><tr><th scope="col">Level</th><th scope="col">Pixels</th><th scope="col">WorldArea</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>5000</td><td>5000</td></tr>
+<tr><th scope="row">1</th><td>1250</td><td>5000</td></tr>
+<tr><th scope="row">2</th><td>312.5</td><td>5000</td></tr>
+<tr><th scope="row">3</th><td>78.125</td><td>5000</td></tr>
+<tr><th scope="row">4</th><td>19.53125</td><td>5000</td></tr>
+<tr><th scope="row">5</th><td>4.882812</td><td>5000</td></tr>
+<tr><th scope="row">6</th><td>1.220703</td><td>5000</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/segmantr-sg-roi-rescale/example.R" download="segmantr-sg-roi-rescale-example.R" class="no-external-icon">R script</a><a href="../../examples/segmantr-sg-roi-rescale/observations.csv" download="segmantr-sg-roi-rescale-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/segmantr-sg-roi-rescale/comparison.csv" download="segmantr-sg-roi-rescale-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/segmantr-sg-roi-rescale/comparison.png" download="segmantr-sg-roi-rescale-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(segmantR)
+set.seed(2026)
+dat <- data.frame(Level=0:6)
+a <- sg_roi_rect(0,0,100,50,label="box")
+tab <- purrr::map_dfr(dat$Level,function(k) {
+  b <- sg_roi_rescale(a,from_level=0,to_level=k)
+  z <- sg_roi_rescale(b,k,0)
+  area <- function(x) as.numeric(sf::st_area(sf::st_geometry(x)))
+  stopifnot(abs(area(z)-area(a))<1e-8)
+  data.frame(Level=k,Pixels=area(b),WorldArea=area(b)*4^k)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Divide the pixel area at level zero by the pixel area at level six to recover the full area conversion.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+x$Pixels[1]/tail(x$Pixels,1)
+```
+
+The result from the supplied file is **4096**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Preserving units when exchanging regions
+
+**`sg_roi_rescale()`**
+
+Rescaling the coordinates of an ROI from one pyramid level to another assumes a power-of-two pyramid. For an exact transformation using the actual image pyramid, which need not follow a power-of-two sequence, use `sg_roi_transform()` with the sg_roi_frame.
+
+### `sg_roi_read_qupath()`
+
+The reader accepts QuPath 0.4+ exports (a FeatureCollection or a bare feature array) and the legacy annotatR 0.1 dialect. The ROI label is taken from `classification.name` (or the joined `names` of a derived class, e.g. `"Tumor: Positive"`), the layer style colour from the classification colour, and a feature with no classification receives the label `"unclassified"`. All remaining information is retained as supplied by QuPath and never inferred, with each ROI's `attributes$qupath` recording the object id and type, name, measurements with explicit `value_state`, image plane (zero-based `c`, `z`, `t`, with `c = NA` for all channels), metadata, nucleus geometry and, for polygonised ellipses, `roi_native = "ellipse"` with `geometry_fidelity = "approximated"`. A segmantR id stored in `metadata.annotatr_roi_id` is restored as the ROI id.
+
+**`sg_roi_write_qupath()`**
+
+QuPath keeps one colour per classification name, so identical labels with different layer colours collapse to the first colour QuPath sees.
+
+### `sg_export_qupath()`
+
+The QuPath program directory contains a declarative `run.json` (schema `segmantR-qupath-run-v1`), the readable Groovy templates, the resources they reference (a neutral interchange bundle or a hashed model copy), a `run_export.json` for the return transfer, `checksums.sha256` and a `README.md` with instructions for interactive and command-line use. segmantR itself never starts QuPath, Java or Groovy.
+
+## Further reading
+
+- [Convergence of an ellipse drawn with straight segments](../spatial-imaging/segmantr-sg-roi-ellipse.qmd)
+- [Catching a self-intersection before automatic repair](../spatial-imaging/segmantr-sg-roi-check-geometry.qmd)
+- [segmantR in the package guide](../../methods.qmd#segmantr) · [source for the example version](https://github.com/CTTIR/segmantR/tree/ff58eaa5cd82db73db9e3c03aa354a833a2e8138) · [R package versions](../../examples/packages.csv)
+- segmantR documentation · [`sg_roi_rescale()`](https://github.com/CTTIR/segmantR/blob/de141c6a6c6113f27d112c67d5ac0b5e9ae50445/man/sg_roi_rescale.Rd) · [`sg_roi_read_qupath()`](https://github.com/CTTIR/segmantR/blob/570691289524acbc5d7c8ce1061f3f2dd3dd031e/man/sg_roi_read_qupath.Rd) · [`sg_roi_write_qupath()`](https://github.com/CTTIR/segmantR/blob/b950f1e143a878572367c94d48186137b0a6c9ed/man/sg_roi_write_qupath.Rd) · [`sg_export_qupath()`](https://github.com/CTTIR/segmantR/blob/2526badfc6caa78a0bbfd8f35930057aac52dee0/man/sg_export_qupath.Rd)

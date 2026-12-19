@@ -1,0 +1,145 @@
+---
+title: "Preserving local well identifiers when combining studies · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "What does a repeated label mean across two plates?"
+categories:
+  - "Spatial Image Analysis"
+  - cellreportR
+  - purrr
+---
+
+## What does a repeated label mean across two plates?
+
+The same 96 well names occur in both simulated experiments. The well names refer to different physical positions in different runs. A prefix is added to the second experiment in both the design and observation tables before the package combines them.
+
+## Inspect the comparison
+
+Use `cellreportR::cr_merge_experiments()` to follow the example. Rows ranges from 2268 to 4000. The first rows attaining those limits have Series values 1 and 5, respectively. The first minimum of SecondShare is 0.4708995 at Series 1. The maximum is 0.7 at Series 5. Select Series 3 to see how the values line up in a single case. Its readings are Shared 96, Rows 3105, SecondShare 0.6135266.
+
+Follow Rows and SecondShare together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Series before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+The combined row count must equal the sum of the two inputs. The proportion contributed by the second run changes as its number of measurements per well increases. A simple pooled mean would give that run greater influence. An analysis targeting a typical experiment might weight each run equally.
+
+## From readings to independent replicates
+
+A design table can assign the treatment to an entire well, while the measurement file contains many rows from each well. Draw the hierarchy on paper and mark the level at which treatment could have differed. In a sensitivity analysis, summarise each well first and combine those summaries with equal weights. Compare that estimate to one made by pooling all readings. If the estimates differ, inspect whether the number of readings is related to the measured quantity. Repeating a well label across batches introduces another grouping level and calls for a composite key.
+
+## Reproduce the result in R
+
+The accompanying extract contains 5 rows with the following fields in file order — `Series`, `Cells`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_merge_experiments() with cellreportR">
+<h3>Explore cr_merge_experiments() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-merge-experiments/comparison.png" alt="Shared, Rows, SecondShare by Series. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Shared, Rows, SecondShare by Series"><thead><tr><th scope="col">Series</th><th scope="col">Shared</th><th scope="col">Rows</th><th scope="col">SecondShare</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>96</td><td>2268</td><td>0.4708995</td></tr>
+<tr><th scope="row">2</th><td>96</td><td>2712</td><td>0.5575221</td></tr>
+<tr><th scope="row">3</th><td>96</td><td>3105</td><td>0.6135266</td></tr>
+<tr><th scope="row">4</th><td>96</td><td>3637</td><td>0.6700577</td></tr>
+<tr><th scope="row">5</th><td>96</td><td>4000</td><td>0.7</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-merge-experiments/example.R" download="cellreportr-cr-merge-experiments-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-merge-experiments/observations.csv" download="cellreportr-cr-merge-experiments-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-merge-experiments/comparison.csv" download="cellreportr-cr-merge-experiments-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-merge-experiments/comparison.png" download="cellreportr-cr-merge-experiments-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+dat <- data.frame(Series=1:5,Cells=seq(10,30,5))
+tab <- purrr::map_dfr(dat$Series,function(i) {
+  a <- cr_example_experiment(seed=10,n_cells_per_well=12)
+  b <- cr_example_experiment(seed=i,n_cells_per_well=dat$Cells[i])
+  shared <- length(intersect(a$design$well,b$design$well))
+  b$cells$well <- paste0("second_",b$cells$well)
+  b$design$well <- paste0("second_",b$design$well)
+  both <- cr_merge_experiments(a,b)
+  stopifnot(nrow(both$cells)==nrow(a$cells)+nrow(b$cells))
+  data.frame(Series=i,Shared=shared,Rows=nrow(both$cells),
+             SecondShare=nrow(b$cells)/nrow(both$cells))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Measure the change in contribution of the second run from the first to the last scenario in percentage points.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*diff(range(x$SecondShare))
+```
+
+The result from the supplied file is **22.91005**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Local names and merge rules
+
+**`cr_merge_experiments()`**
+
+The function combines two or more `cr_experiment` objects that share the same channel panel and spatial unit. This is useful when an experiment extends over several plates. Well or slide names must be unique across the inputs, so prefix them with a plate identifier if necessary.
+
+### `cr_merge_rules()`
+
+The replicate suffixes and marker flags specify when "these files are one unit" and when "these files are different units". Each rule is stated explicitly because errors in either direction go undetected.
+
+`merge_suffix` matches the replicate index of the file acquired during a second pass over the same unit. If the files remain separate, the unit receives a full allocation of cells twice and carries twice the weight in its batch.
+
+`merge_marker` names a logical column, typically generated by `cr_extract_markers()`, that must also be `TRUE` before files with a matching suffix are merged. The conservative default requires this marker because the suffix alone does not establish that the files belong to the same unit.
+
+`keep_separate` matches replicate indices that appear to belong to the same unit but refer to a different physical unit. It always takes precedence over `merge_suffix`. Use `cr_centroid_overlap()` to assess which interpretation the evidence supports for a given suffix.
+
+`reacquisition` names the logical column identifying a repeated read. With `merge_reacquisition = TRUE`, the file is merged with its unmarked counterpart, whereas the alternative appends `separate_suffix` and retains a separate unit.
+
+## Further reading
+
+- [Exact boundaries in a three-way classification](../spatial-imaging/cellreportr-cr-classify-result.qmd)
+- [Reading an effect-size forest alongside raw variation](../spatial-imaging/cellreportr-cr-plot-effect-sizes.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)
+- cellreportR documentation · [`cr_merge_experiments()`](https://github.com/CTTIR/cellreportR/blob/d0413b54303b549e6239cb57b8bc567f08c84c0f/man/cr_merge_experiments.Rd) · [`cr_merge_rules()`](https://github.com/CTTIR/cellreportR/blob/3d2c46d33d7704b8713f7f62b9f43d54f1272528/man/cr_merge_rules.Rd)

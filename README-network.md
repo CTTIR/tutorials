@@ -174,7 +174,9 @@ python scripts/build_pagefind.py
 
 5. Local HTML pages, fragments and referenced assets resolve within the rendered site.
 6. Lighthouse a11y ≥ 95 on `overview.html`.
-7. No counting pixels in source or rendered pages.
+7. Source, previews and the search index remain free of counting pixels.
+8. Complete builds check article metadata and canonical URLs. A configured
+   local release is staged separately after the checks described in [LEGAL.md](LEGAL.md).
 
 These gates run on pull requests and main. External URL availability is outside
 this internal-navigation gate and should be reviewed separately. Deployment is

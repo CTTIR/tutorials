@@ -1,0 +1,137 @@
+---
+title: "How many words make a useful cluster label? · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does a longer description separate groups more clearly?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - purrr
+---
+
+## Does a longer description separate groups more clearly?
+
+The three artificial collections concern painting, drawing and folding. All contain shared vocabulary about surveys and colour. The procedure ranks individual terms by their relative prominence within a cluster and runs six times with progressively longer labels.
+
+## Inspect the comparison
+
+Use `scimapR::sm_cluster_label()` to follow the example. Look for Terms 1 and 6 in the table. These give the low and high values of MeanLength, respectively 6.666667 and 49. Unique stays at 3 to the displayed precision across all 6 rows.
+
+Use **Show changes** to subtract the values for Terms 1 from every row. At 6 the change in MeanLength is 42.33333, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The number of distinct labels stays at three while their average length rises. Read the actual strings printed by R. Extra terms eventually describe several collections equally well. A short label should be checked against representative titles before it is treated as a faithful description of the group.
+
+## Accounting for missing information
+
+Begin with a list of eligible records and join the available evidence to that list. A missing field, a failed lookup and a checked record with no match answer different questions. Preserve the reason for each gap before grouping the records. Repeat the main calculation under two extreme assignments of the unknown cases to see how far the result could move. If the conclusion changes under plausible assignments, show the range together with the point estimate and report which kinds of records carry the most uncertainty.
+
+## Reproduce the result in R
+
+The accompanying extract contains 60 rows with the following fields in file order — `Cluster`, `Title`, `Abstract`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_cluster_label() with scimapR">
+<h3>Explore sm_cluster_label() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-cluster-label/comparison.png" alt="Unique, MeanLength by Terms. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Unique, MeanLength by Terms"><thead><tr><th scope="col">Terms</th><th scope="col">Unique</th><th scope="col">MeanLength</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>3</td><td>6.666667</td></tr>
+<tr><th scope="row">2</th><td>3</td><td>15</td></tr>
+<tr><th scope="row">3</th><td>3</td><td>23.66667</td></tr>
+<tr><th scope="row">4</th><td>3</td><td>32.33333</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>41</td></tr>
+<tr><th scope="row">6</th><td>3</td><td>49</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-cluster-label/example.R" download="scimapr-sm-cluster-label-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-cluster-label/observations.csv" download="scimapr-sm-cluster-label-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-cluster-label/comparison.csv" download="scimapr-sm-cluster-label-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-cluster-label/comparison.png" download="scimapr-sm-cluster-label-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=60,seed=10)
+g <- rep(1:3,each=20)
+a$works$cluster_id <- g
+a$works$title <- paste("survey",c("canvas","pencil","paper")[g],
+                       sample(c("texture","shape","contrast"),60,TRUE))
+a$works$abstract <- paste("colour survey",c("painting","drawing","folding")[g])
+dat <- data.frame(Cluster=g,Title=a$works$title,Abstract=a$works$abstract)
+tab <- purrr::map_dfr(1:6,function(n) {
+  b <- sm_cluster_label(a,method="tfidf",n_terms=n,ngram=1L)
+  terms <- unique(b$works$cluster_label)
+  print(terms)
+  data.frame(Terms=n,Unique=length(terms),MeanLength=mean(nchar(terms)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the smallest number of terms producing the maximum observed number of different labels.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+min(x$Terms[x$Unique==max(x$Unique)])
+```
+
+The result from the supplied file is **1**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Naming a cluster from its terms
+
+None of the methods assigns a label to works whose `cluster_id` is `NA` or `noise`, and both `"tfidf"` and `"keywords"` exclude these works when assessing how common a term is across the corpus. If the works in a cluster share no term, as in a cluster containing a single work, the cluster remains unlabelled and the function issues a message.
+
+For the TF-IDF method, the titles and abstracts of the individual works are split into terms of `ngram` words. To obtain the score for a term, multiply the proportion of works in the cluster containing that term by `log(N / n)`, where `N` is the number of clustered works and `n` the number of them that contain the term. As each work contributes only once to the score and the term must occur in at least `min_works` works within the cluster, repetition in a single paper cannot determine the cluster label. The `n_terms` terms with the highest scores form the label; ties go to the term that occurs more often in the cluster, then to the first in alphabetical order. A longer term takes the place of a shorter one it contains when it occurs in at least 40% of the shorter term's works ("cancer" gives way to "testicular cancer", and to "metastatic testicular cancer" only if that also occurs in 40% of the works with "cancer"), and a term contained in one already chosen is skipped. When a term overlaps one already chosen, as "kidney disease" overlaps "chronic kidney", the phrase they form ("chronic kidney disease") counts as a longer term that contains both, also beyond the lengths in `ngram`, if it occurs in enough of the cluster's works to be a term of the label; so one phrase does not fill two places of a label.
+
+Words with fewer than 3 characters, numbers and stop words are excluded, and no term extends across an excluded word or number, a sentence or clause boundary, or the transition from title to abstract. The stop words of every work are the English ones of `tidytext::stop_words`, plus the Snowball list of the `stopwords` package for the work's own language in `works$language`, given as a name such as `"German"`, an ISO 639-1 code such as `"de"` or an ISO 639-2 code such as `"ger"`. For works without a recorded language, only the English list is applied, and the lists for other languages are never pooled, so German stop words such as "war" or "die" stay in English text. Without the `stopwords` package, or for a language it has no list for, only the English list is used, with a message.
+
+## Further reading
+
+- [Counting overlap once per directed citation](../meta-analysis/scimapr-sm-self-citation.qmd)
+- [Geographic coverage with incomplete affiliations](../meta-analysis/scimapr-sm-audit-geographic.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_cluster_label()`](https://github.com/CTTIR/scimapR/blob/4451b1ac363745b58c1e88c0a1a70d4ede398128/man/sm_cluster_label.Rd)

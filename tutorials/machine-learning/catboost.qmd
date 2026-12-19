@@ -1,7 +1,7 @@
 ---
 title: CatBoost
 date: "2026-04-17"
-date-modified: "2026-12-18"
+date-modified: "2026-12-19"
 description: Gradient boosting with native categorical handling and ordered target encoding
 categories:
   - Machine Learning
@@ -12,62 +12,75 @@ categories:
 
 ## Introduction
 
-CatBoost (Prokhorenkova et al., 2018) focuses on principled handling of categorical features via ordered target encoding -- computing target statistics only from prior rows to avoid target leakage. It also uses **symmetric (oblivious) trees**: trees where every split at a given depth uses the same feature and threshold, yielding fast inference and natural regularisation.
+A model can learn from a category such as a product label. The difficulty is deciding what the label tells us about a new observation. In this example a label has five levels, and one is associated with a much higher chance of a positive response. A second label has three levels and adds no information. How well can a tree ensemble recover that distinction from a finite sample?
 
 ## Prerequisites
 
-Gradient boosting; categorical encoding basics.
+Use the [CatBoost R package](https://github.com/catboost/catboost/releases/tag/v1.2.10). The worked run used version 1.2.10. The four predictors live in a data frame. R factors identify the two categorical predictors and numeric vectors hold the two continuous ones.
 
 ## Theory
 
-**Ordered target encoding**: for a categorical feature, the encoding of row $i$ uses target statistics computed only over rows 1..i-1 (under a random permutation). This prevents target leakage present in ordinary mean-target encoding.
+Consider replacing each category by its mean outcome. If a level occurs once, the mean reveals the very answer the model is trying to predict. CatBoost can calculate ordered target statistics by permuting the training observations. For a given row it uses the preceding outcomes in that permutation and a prior that stabilises estimates for rare categories. CatBoost can also use one-hot splits for some categories. The encoding depends on the data and settings.
 
-**Ordered boosting**: each tree is trained on residuals computed using an independent prefix of data, reducing prediction-shift bias.
-
-**Symmetric trees**: fixed structure across layers; inference reduces to look-up tables, making CatBoost extremely fast at inference time.
+Ordered boosting addresses a related question about which rows enter the calculation of a gradient. It is a separate modelling choice. A symmetric tree uses the same split at all nodes at a given depth. These design choices are described by [Prokhorenkova and colleagues](https://arxiv.org/abs/1706.09516).
 
 ## Assumptions
 
-Categorical features are correctly flagged; data are reasonably uniform (no temporal drift within a training set).
+Each row here represents an independent draw. The script reserves 600 of the 1,800 draws for a single evaluation. The other 1,200 supply both the training observations and a simple reference prediction, the training proportion of positive responses. A reference fitted to the test set would already know something about the answers.
 
 ## R Implementation
 
 ```r
-# library(catboost)  # install from https://catboost.ai/en/docs/installation/r-installation-binary-installation
+library(catboost)
 
+# Simulate a binary outcome. Only cat1 and num1 enter its probability.
 set.seed(2026)
-n <- 500
-df <- data.frame(
-  cat1 = sample(letters[1:5], n, replace = TRUE),
-  cat2 = sample(c("a", "b", "c"), n, replace = TRUE),
-  num1 = rnorm(n), num2 = rnorm(n),
-  y    = factor(sample(c("0", "1"), n, replace = TRUE))
+n <- 1800L
+x <- data.frame(
+  cat1 = factor(sample(letters[1:5], n, replace = TRUE)),
+  cat2 = factor(sample(letters[1:3], n, replace = TRUE)),
+  num1 = rnorm(n), num2 = rnorm(n)
 )
+eta <- c(-1.6, -0.8, 0, 0.8, 1.6)[as.integer(x$cat1)] + 0.6 * x$num1
+y <- rbinom(n, 1L, plogis(eta))
+train <- sample.int(n, 1200L)
+test <- setdiff(seq_len(n), train)
+stopifnot(length(intersect(train, test)) == 0L)
 
-# pool <- catboost.load_pool(
-#   data = df[, -5], label = as.integer(df$y) - 1,
-#   cat_features = c(0, 1))
-#
-# model <- catboost.train(
-#   learn_pool = pool,
-#   params = list(iterations = 500, learning_rate = 0.05,
-#                 depth = 6, loss_function = "Logloss",
-#                 verbose = 0))
-#
-# importance <- catboost.get_feature_importance(model)
-# importance
+# The R interface reads the factor types from this data frame.
+learn <- catboost.load_pool(x[train, ], label = y[train], thread_count = 1L)
+hold <- catboost.load_pool(x[test, ], thread_count = 1L)
+model <- catboost.train(learn, params = list(
+  loss_function = "Logloss", iterations = 100L, learning_rate = 0.05,
+  depth = 4L, random_seed = 19L, thread_count = 1L,
+  logging_level = "Silent", allow_writing_files = FALSE
+))
+prob <- catboost.predict(model, hold, prediction_type = "Probability",
+                         thread_count = 1L)
+stopifnot(length(prob) == length(test), all(prob >= 0 & prob <= 1))
 
-# Run summary for illustration (the fit itself needs the package install)
-head(df)
+# Compare both predictions on the same held-out observations.
+log_loss <- function(truth, p) {
+  p <- pmin(1 - 1e-12, pmax(1e-12, p))
+  -mean(truth * log(p) + (1 - truth) * log1p(-p))
+}
+score <- c(baseline = log_loss(y[test], mean(y[train])),
+           catboost = log_loss(y[test], prob))
+print(round(score, 4))
+importance <- catboost.get_feature_importance(model, pool = learn,
+                                              thread_count = 1L)
+print(sort(setNames(as.numeric(importance), names(x)), decreasing = TRUE))
 ```
 
 ## Output & Results
 
-A trained CatBoost model with feature-importance scores; categorical features are ordered-target-encoded internally.
+On the 600 held-out observations the constant reference gave a mean log loss of 0.6931. The fitted model gave 0.5758. The score uses natural logarithms and rewards accurate probabilities. A confident mistake is expensive. For a positive outcome, a prediction of 0.10 contributes about 2.30 to the sum before averaging, while 0.90 contributes just 0.11.
+
+The first factor and the first numeric predictor received about 59.2 and 34.2 of the 100 importance points. They were the only predictors that entered the simulated probability. The noise variables received the remaining points because the fitted trees can still find useful-looking splits by chance.
 
 ## Interpretation
 
-"CatBoost achieved log-loss 0.36 on the held-out set. Feature importance ranked the categorical 'cat1' highest, leveraging ordered target encoding to extract signal that plain one-hot encoding misses."
+The loss difference of about 0.117 on this split compares a fitted ensemble with a constant probability. A claim about the advantage of target encoding would require a second fitted model with a different encoding, the same observations and a comparable tuning budget. If you tune the depth or number of trees, reserve a validation subset within the training sample and keep the final test rows separate.
 
 A repeated label can occur in many rows from one source. Even when the encoding for a row uses only earlier outcomes, another row from that source can reveal information unavailable for a new source. Compare a random split with a split that keeps each source together. Choose the latter when new sources are the intended prediction setting.
 
@@ -158,10 +171,18 @@ if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
 
 <!-- lab:end -->
 
+```{=html}
+<div class="practice-check" data-exclude-editorial="" data-pagefind-ignore="">
+<p><strong>Try a new case</strong></p>
+<p>A retailer fits CatBoost to order returns. A rare product appears once in training, and its only order was returned. Why can a conventional target mean for that product exaggerate predictive performance?</p>
+<details><summary>Show the worked answer</summary>
+<p>The product mean of one reveals the training outcome directly. Ordered target statistics use earlier observations in a permutation and a prior for sparse categories. Assess future orders on a separate time period to check how well the fitted model generalises.</p>
+</details>
+</div>
+```
+
 ## Practical Tips
 
-- Pass categorical columns as factor or integer; flag via `cat_features`.
-- CatBoost handles missing values natively; no imputation needed.
-- Symmetric trees are fast at inference; useful when deployment latency matters.
-- Default hyperparameters are already strong; tune learning rate and depth first.
-- On small data, CatBoost generally outperforms XGBoost/LightGBM on heavily categorical datasets.
+- Inspect the column types before loading the pool. Integer codes in a data frame can give nominal labels an artificial order.
+- Decide how missing categories will be represented and apply that rule to both samples.
+- Repeat the simulation with new seeds and compare paired differences in loss. To see the effect of sample size, change the training count while holding the evaluation sample fixed.

@@ -1,0 +1,145 @@
+---
+title: "Reading position patterns on a plate map · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Which row has the greatest variation among its wells?"
+categories:
+  - "Spatial Image Analysis"
+  - cellreportR
+  - dplyr
+---
+
+## Which row has the greatest variation among its wells?
+
+Each position on the plate is identified by a row letter and a column number. The map shows the median signal in each well. The companion calculation recomputes those values from the observations and then takes their range within each row.
+
+![Reading position patterns on a plate map](../../examples/cellreportr-cr-plot-plate/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `cellreportR::cr_plot_plate()` to follow the example. Look for Row F and H in the table. These give the low and high values of Median, respectively 832.6765 and 1331.731. Select Row D to see how the values line up in a single case. Its readings are Median 872.2223, Range 4777.223.
+
+Open **Explore relationships** and select Range vertically. Switch the horizontal choice between row number and Median. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+A wide row range can be caused by the layout of experimental groups. Compare positions holding the same condition before attributing a visible stripe to a plate effect. Repeat the plot with counts per well to see whether low-support positions coincide with unusual medians.
+
+## From readings to independent replicates
+
+A design table can assign the treatment to an entire well, while the measurement file contains many rows from each well. Draw the hierarchy on paper and mark the level at which treatment could have differed. In a sensitivity analysis, summarise each well first and combine those summaries with equal weights. Compare that estimate to one made by pooling all readings. If the estimates differ, inspect whether the number of readings is related to the measured quantity. Repeating a well label across batches introduces another grouping level and calls for a composite key.
+
+## Reproduce the result in R
+
+The extract has 2,407 rows and 11 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_plot_plate() with cellreportR">
+<h3>Explore cr_plot_plate() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-plot-plate/comparison.png" alt="Median, Range by Row. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Median, Range by Row"><thead><tr><th scope="col">Row</th><th scope="col">Median</th><th scope="col">Range</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>918.4576</td><td>5085.416</td></tr>
+<tr><th scope="row">B</th><td>925.5364</td><td>4657.642</td></tr>
+<tr><th scope="row">C</th><td>881.8498</td><td>4721.895</td></tr>
+<tr><th scope="row">D</th><td>872.2223</td><td>4777.223</td></tr>
+<tr><th scope="row">E</th><td>956.2906</td><td>5321.767</td></tr>
+<tr><th scope="row">F</th><td>832.6765</td><td>5822.559</td></tr>
+<tr><th scope="row">G</th><td>864.9019</td><td>6032.959</td></tr>
+<tr><th scope="row">H</th><td>1331.731</td><td>5024.625</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-plot-plate/example.R" download="cellreportr-cr-plot-plate-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-plot-plate/observations.csv" download="cellreportr-cr-plot-plate-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-plot-plate/comparison.csv" download="cellreportr-cr-plot-plate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-plot-plate/comparison.png" download="cellreportr-cr-plot-plate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+e <- cr_example_experiment(seed=2026,n_cells_per_well=24)
+dat <- merge(e$cells[c("cell_id","well","marker_1")],e$design,by="well")
+fig <- cr_plot_plate(e,"marker_1",metric="median")
+bywell <- aggregate(marker_1~well,dat,median)
+tab <- dplyr::summarise(dplyr::group_by(transform(bywell,Row=substr(well,1,1)),Row),
+                        Median=median(marker_1),Range=diff(range(marker_1)))
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the ratio of the broadest row range to the narrowest.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Range)/min(x$Range)
+```
+
+The result from the supplied file is **1.295282**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## From individual wells to the experimental design
+
+**`cr_plot_plate()`**
+
+The heatmap retains the layout of a 96 or 384-well plate and displays one summary value (median intensity, cell count, etc.) for each well.
+
+### `cr_summarize_wells()`
+
+For a given channel, the measurements of individual cells are summarised as one value per analysis unit. By default, this is the spatial unit of the experiment (`well` or `slide`), which is the unit of replication in most plate-based assays. Specify `unit` to summarise a merged analysis unit, for example when several files acquired from the same physical unit have been assigned a common identifier.
+
+### `cr_design()`
+
+A `cr_design` stores the design table with one row per analysis unit and records which column identifies the unit, which specifies the treatment, which treatment level serves as the reference and which columns together define a batch.
+
+Recording these roles alongside the table allows subsequent analyses to standardise each cell against the control of its own batch in place of one pooled reference. A batch normally depends on a combination of columns (compound, run, plate, experiment, pre-treatment interval) that a single batch variable cannot express.
+
+`data` may contain one row per unit or one row per cell or file, with the latter tables reduced to distinct rows. If the same unit has more than one combination of design values, the error identifies the columns responsible for the ambiguity, as retaining the first row would imply an experimental design that was never used.
+
+## Further reading
+
+- [Recovering fold change from a logarithmic plot](../spatial-imaging/cellreportr-cr-plot-foldchange.qmd)
+- [Looking at control groups with uneven support](../spatial-imaging/cellreportr-cr-plot-specificity.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)
+- cellreportR documentation · [`cr_plot_plate()`](https://github.com/CTTIR/cellreportR/blob/3d2c46d33d7704b8713f7f62b9f43d54f1272528/man/cr_plot_plate.Rd) · [`cr_summarize_wells()`](https://github.com/CTTIR/cellreportR/blob/a9997fc47801b426d1357d38e42f84bf8c2623d1/man/cr_summarize_wells.Rd) · [`cr_design()`](https://github.com/CTTIR/cellreportR/blob/3d2c46d33d7704b8713f7f62b9f43d54f1272528/man/cr_design.Rd)

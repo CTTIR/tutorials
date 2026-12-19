@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 from html.parser import HTMLParser
 import json
 import math
@@ -21,12 +22,20 @@ class Exercise(HTMLParser):
         self.links = []
         self.grids = []
         self.scenarios = []
+        self.checksums = []
+        self.exercises = 0
         self.table = []
         self.inside = False
         self.cell = None
 
     def handle_starttag(self, tag, attrs):
         info = dict(attrs)
+        if "practice-check" in info.get("class", "").split():
+            if "data-exclude-editorial" not in info:
+                raise ValueError("practice exercise lacks its separate text boundary")
+            self.exercises += 1
+        if "data-comparison-sha256" in info:
+            self.checksums.append(info["data-comparison-sha256"])
         if tag == 'figure' and 'example-lab' in info.get('class', '').split():
             self.inside = True
             self.count += 1
@@ -99,6 +108,10 @@ def check_one(page, source, docs):
         file.relative_to((docs / 'examples').resolve())
         if file.stat().st_size == 0:
             raise ValueError(f'empty download {file.name}')
+    if ex.exercises != source.read_text(encoding="utf-8").count('class="practice-check"') or ex.exercises > 1:
+        raise ValueError('missing or duplicate practice exercise')
+    if ex.checksums and ex.checksums != [hashlib.sha256(files['comparison.csv'].read_bytes()).hexdigest()]:
+        raise ValueError('recheck the worked answer against the changed comparison table')
     with files['comparison.png'].open('rb') as png:
         if png.read(8) != b'\x89PNG\r\n\x1a\n':
             raise ValueError('invalid figure format')

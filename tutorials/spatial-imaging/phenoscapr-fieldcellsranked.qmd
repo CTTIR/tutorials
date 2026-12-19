@@ -1,0 +1,141 @@
+---
+title: "Ranking points inside an expanding square · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How does a square field alter a ranking by Euclidean distance?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## How does a square field alter a ranking by Euclidean distance?
+
+A random grid of integers produces ties that would be obscured with continuous coordinates. The example takes one class of points within a square and ranks them by distance to its centre. Inclusion depends on each coordinate separately. Ranking depends on the distance along a straight line.
+
+## Inspect the comparison
+
+Use `phenoscapR::FieldCellsRanked()` to follow the example. Count ranges from 8 to 57. The first rows attaining those limits have HalfWidth values 4 and 10, respectively. Fourth stays at 2.236068 to the displayed precision across all 7 rows.
+
+Use **Show changes** to subtract the values for HalfWidth 4 from every row. At 10 the change in Count is 49, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+The fourth closest point stays at the same distance over the tested widths even as the number of eligible points rises. Repeat after changing the order of the input rows. When several points tie at the cutoff, a stable sort preserves their input order, which may have no scientific meaning.
+
+## A reference table for the sampling frame
+
+For each position, keep the parent field, the local index and the coordinate units together. After a selection, compare the keys with the original set using a join in each direction. The first direction finds requested positions with no match. The second finds positions removed by the selection. They have different interpretations. A point outside a declared window was ineligible by design. A point whose coordinates failed to join has unknown eligibility. Combining both cases in one count makes a geometry problem look like a change in the underlying distribution.
+
+## Reproduce the result in R
+
+The accompanying extract contains 90 rows with the following fields in file order — `row`, `x`, `y`, `label`, `dist`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore FieldCellsRanked() with phenoscapR">
+<h3>Explore FieldCellsRanked() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-fieldcellsranked/comparison.png" alt="Count, Fourth, Tied by HalfWidth. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Count, Fourth, Tied by HalfWidth"><thead><tr><th scope="col">HalfWidth</th><th scope="col">Count</th><th scope="col">Fourth</th><th scope="col">Tied</th></tr></thead><tbody>
+<tr><th scope="row">4</th><td>8</td><td>2.236068</td><td>1</td></tr>
+<tr><th scope="row">5</th><td>12</td><td>2.236068</td><td>3</td></tr>
+<tr><th scope="row">6</th><td>19</td><td>2.236068</td><td>5</td></tr>
+<tr><th scope="row">7</th><td>31</td><td>2.236068</td><td>11</td></tr>
+<tr><th scope="row">8</th><td>38</td><td>2.236068</td><td>14</td></tr>
+<tr><th scope="row">9</th><td>46</td><td>2.236068</td><td>17</td></tr>
+<tr><th scope="row">10</th><td>57</td><td>2.236068</td><td>20</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-fieldcellsranked/example.R" download="phenoscapr-fieldcellsranked-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-fieldcellsranked/observations.csv" download="phenoscapr-fieldcellsranked-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-fieldcellsranked/comparison.csv" download="phenoscapr-fieldcellsranked-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-fieldcellsranked/comparison.png" download="phenoscapr-fieldcellsranked-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(row=0:89,x=sample(1:20,90,TRUE),y=sample(1:20,90,TRUE),
+                  label=rep(c("a","b","a"),30))
+dat$dist <- with(dat,sqrt((x-10)^2+(y-10)^2))
+tab <- purrr::map_dfr(4:10,function(h) {
+  a <- FieldCellsRanked(dat,c(10,10),h,"a",order_by="dist")
+  stopifnot(!is.unsorted(a$dist))
+  data.frame(HalfWidth=h,Count=nrow(a),Fourth=a$dist[4],Tied=sum(duplicated(a$dist)))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the largest fraction of selected points whose distance duplicates an earlier distance.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Tied/x$Count)
+```
+
+The result from the supplied file is **0.3695652**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Window selection and spatial summaries
+
+**`FieldCellsRanked()`**
+
+To position arrows in a fluorescence field, the cells with the specified labels inside a square of half-width `half` around the centre are ordered by the selected column (for example the distance to the nearest tumour cell), and the first `n` cells are retained.
+
+**`DensestGridWindow()`**
+
+Cells are assigned to square windows of a regular grid with origin 0, and the centre of the most densely populated window is returned, with ties resolved by the smallest x index and then the smallest y index.
+
+### `SummarizeFixedGrid()`
+
+The annotations are matched to cells by sample and cell key, never by row position or coordinates. Only the supplied memberships are counted, separately for each sample. Unobserved grid bins and categories are not assigned a count of zero. Additional annotation rows outside the supplied memberships are permitted and ignored.
+
+For each logical indicator, the counts of TRUE, FALSE and unavailable (NA) values are retained. The fraction is reported only for complete bins, so a single unavailable value makes the fraction NA. Category NA is recorded separately, and its fraction measures the proportion of memberships with an unknown category without implying biological absence. The unit is the cell, and these fractions provide neither tissue densities nor patient-level replicates. The supplied annotations establish neither biological identity nor review authority.
+
+## Further reading
+
+- [Gamma and overlap in a two-channel image](../spatial-imaging/phenoscapr-compositefields.qmd)
+- [Field centre and point centroid](../spatial-imaging/phenoscapr-fieldcentre.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`FieldCellsRanked()`](https://github.com/CTTIR/phenoscapR/blob/1175d12ac40b920dc6d86d636795be97ff3358c3/man/FieldCellsRanked.Rd) · [`DensestGridWindow()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/DensestGridWindow.Rd) · [`SummarizeFixedGrid()`](https://github.com/CTTIR/phenoscapR/blob/3ff17f14cb4e82aef7a8a5cb8eb7d71dc456311c/man/SummarizeFixedGrid.Rd)

@@ -1,0 +1,144 @@
+---
+title: "When reported shares exceed one hundred percent · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can the remaining share be negative?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Can the remaining share be negative?
+
+For each of eight periods, two counts are divided by a specified total of ten. Some periods leave a positive remainder. One has six observations in the first category and five in the second. The example keeps this inconsistency visible by subtracting both percentages from one hundred.
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotDataShares()` to follow the example. Look for Period 1 and 7 in the table. These give the low and high values of A, respectively 10 and 80. Select Period 8 to see how the values line up in a single case. Its readings are A 40, B 40, Unassigned 20.
+
+Choose **Explore relationships** and put A on the horizontal axis and B on the vertical axis. Follow the row slider from 1 to 8. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+A negative remainder might indicate overlap between categories, a stale total or an accidental duplicate. If overlapping membership is intended, the remainder cannot be interpreted as the fraction in neither group without a separate intersection count. Avoid silently normalising the two percentages to force closure.
+
+## A denominator audit using a second table
+
+Build a compact cross-tabulation from the original rows and give every margin a name. In base R, table counts occurrences and prop.table can divide by a chosen margin. Check the counts before comparing proportions. If some rows are missing the grouping variable, decide whether they form a separate category or leave the denominator. A rounded percentage can hide one omitted record in a large group. Keep exact counts beside the rounded values and use those counts for any later aggregation.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `Period`, `a`, `b`, `n`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotDataShares() with phenoscapR">
+<h3>Explore PlotDataShares() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdatashares/comparison.png" alt="A, B, Unassigned by Period. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="A, B, Unassigned by Period"><thead><tr><th scope="col">Period</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Unassigned</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>10</td><td>90</td><td>0</td></tr>
+<tr><th scope="row">2</th><td>20</td><td>80</td><td>0</td></tr>
+<tr><th scope="row">3</th><td>40</td><td>20</td><td>40</td></tr>
+<tr><th scope="row">4</th><td>30</td><td>60</td><td>10</td></tr>
+<tr><th scope="row">5</th><td>60</td><td>50</td><td>-10</td></tr>
+<tr><th scope="row">6</th><td>20</td><td>50</td><td>30</td></tr>
+<tr><th scope="row">7</th><td>80</td><td>20</td><td>0</td></tr>
+<tr><th scope="row">8</th><td>40</td><td>40</td><td>20</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdatashares/example.R" download="phenoscapr-plotdatashares-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdatashares/observations.csv" download="phenoscapr-plotdatashares-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotdatashares/comparison.csv" download="phenoscapr-plotdatashares-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdatashares/comparison.png" download="phenoscapr-plotdatashares-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(Period=1:8,a=c(1,2,4,3,6,2,8,4),b=c(9,8,2,6,5,5,2,4),n=10)
+z <- PlotDataShares(dat,c("a","b"),"n")
+tab <- dplyr::transmute(z,Period,A=a,B=b,Unassigned=100-a-b)
+stopifnot(all(abs(tab$Unassigned-10*(10-dat$a-dat$b))<1e-8))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the number of excess category assignments in the period with the most negative remainder.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+-min(x$Unassigned)*10/100
+```
+
+The result from the supplied file is **1**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## From reported shares to a stacked chart
+
+**`PlotDataShares()`**
+
+Divide each selected count by the total in the same row, for example to express the counts of different types of excluded objects as percentages of all objects.
+
+**`CompositionPlot()`**
+
+Each segment of a stacked bar gives the proportion or count of one phenotype within a sample or another specified group. The display follows the stacked composition plots shown in the images.
+
+### `PlotStackedBars()`
+
+Each bar represents one category, for example a patient, and its segments represent the levels of a second variable (cell types, neighbourhoods or clinical groups) in a fixed order, separated by thin white lines. The bars can extend upwards or to the right. The category labels are rotated tick labels that can be coloured, for example by clinical group, and a short annotation above each bar (such as the tissue area) and a horizontal reference line can be added. With a single level to stack, the result is a plain bar for each category.
+
+**`PlotDataSummarise()`**
+
+Each selected column is summarised once per group or once overall, with one column per summarised column in the wide format and one row per group and column in the long format.
+
+**`PlotDataRatio()`**
+
+Adds `scale * (numerator + pseudocount) / (denominator + pseudocount)`, optionally on a logarithmic scale. Zero numerators give `-Inf` on a log scale; builders such as `PlotBandProfiles()` draw them at a floor.
+
+## Further reading
+
+- [Choosing a baseline for relative values](../spatial-imaging/phenoscapr-plotdatarelative.qmd)
+- [Removing one column from a composite ranking](../spatial-imaging/phenoscapr-plotdatarankrows.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`PlotDataShares()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataShares.Rd) · [`CompositionPlot()`](https://github.com/CTTIR/phenoscapR/blob/1c875bbb882b52299ac584e5974efcf64188f05e/man/CompositionPlot.Rd) · [`PlotStackedBars()`](https://github.com/CTTIR/phenoscapR/blob/d14e98cf2bf218685fe98af03c38c9565c2627bb/man/PlotStackedBars.Rd) · [`PlotDataSummarise()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataSummarise.Rd) · [`PlotDataRatio()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataRatio.Rd)

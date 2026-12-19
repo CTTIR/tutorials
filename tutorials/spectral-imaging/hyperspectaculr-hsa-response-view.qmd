@@ -1,0 +1,148 @@
+---
+title: "How a display limit changes a response map · hyperspectaculR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can a quiet-looking image contain a large amount of clipping?"
+categories:
+  - "Spectral Imaging"
+  - hyperspectaculR
+  - hypervideoR
+---
+
+## Can a quiet-looking image contain a large amount of clipping?
+
+A fixed grid of changes is provided by a short synthetic sequence. Start with one band and a common baseline, compute the response once, then vary only the symmetric colour limits. The figure uses the widest scale. The table counts eligible and clipped locations at all eight settings.
+
+![How a display limit changes a response map](../../examples/hyperspectaculr-hsa-response-view/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `hyperspectaculR::hsa_response_view()` to follow the example. Clipped ranges from 0 to 2022. The first rows attaining those limits have Limit values 250 and 1, respectively. Select Limit 10 to see how the values line up in a single case. Its readings are Eligible 6074, Clipped 1604.
+
+Open **Explore relationships** and select Eligible vertically. Switch the horizontal choice between row number and Clipped. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+At the narrowest limit 2,022 of 6,074 usable locations are clipped. Their numerical values are still available in the extract. Read the centre of the scale in the original unit before comparing maps. Recomputing a colour range for each frame could hide changes in amplitude.
+
+## Keeping display decisions separate from numerical changes
+
+A pixel or a time interval can be present in a graphic for several reasons. It may have a measured value, it may be interpolated across a gap, or it may share the end colour of a scale with every value beyond a limit. Keep the eligibility indicator with the original value and record what the plot does with it. For a direct check, use ggplot2 to mark missing positions in a separate layer and to fix the scale explicitly across panels. Then ask someone to recover a row from the chart. If two different source values give the same displayed mark, the numerical table is essential for resolving the ambiguity.
+
+## Reproduce the result in R
+
+The accompanying extract contains 6,144 rows with the following fields in file order — `Cell`, `Mean`, `Coverage`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hsa_response_view() with hyperspectaculR">
+<h3>Explore hsa_response_view() with hyperspectaculR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectaculr-hsa-response-view/comparison.png" alt="Eligible, Clipped by Limit. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Eligible, Clipped by Limit"><thead><tr><th scope="col">Limit</th><th scope="col">Eligible</th><th scope="col">Clipped</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>6074</td><td>2022</td></tr>
+<tr><th scope="row">2</th><td>6074</td><td>1880</td></tr>
+<tr><th scope="row">5</th><td>6074</td><td>1720</td></tr>
+<tr><th scope="row">10</th><td>6074</td><td>1604</td></tr>
+<tr><th scope="row">25</th><td>6074</td><td>1397</td></tr>
+<tr><th scope="row">50</th><td>6074</td><td>1124</td></tr>
+<tr><th scope="row">100</th><td>6074</td><td>640</td></tr>
+<tr><th scope="row">250</th><td>6074</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectaculr-hsa-response-view/example.R" download="hyperspectaculr-hsa-response-view-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectaculr-hsa-response-view/observations.csv" download="hyperspectaculr-hsa-response-view-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperspectaculr-hsa-response-view/comparison.csv" download="hyperspectaculr-hsa-response-view-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectaculr-hsa-response-view/comparison.png" download="hyperspectaculr-hsa-response-view-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectaculR)
+set.seed(2026)
+h <- hypervideoR::hv_open(hypervideoR::hv_example())
+b <- tryCatch(hypervideoR::hv_read_block(h,bands=7),
+              finally=hypervideoR::hv_close(h))
+response <- hypervideoR::hv_response_map(b,1,b$frames$time[c(1,3)],.25)
+dat <- data.frame(Cell=seq_along(response$mean), Mean=as.vector(response$mean),
+                  Coverage=as.vector(response$coverage))
+view <- function(limit) {
+  spec <- hsa_display_spec(c(-limit,limit),unit="native",wavelength=600)
+  hsa_response_view(response,spec)
+}
+fig <- view(250)
+tab <- purrr::map_dfr(c(1,2,5,10,25,50,100,250),function(limit){
+  meta <- attr(view(limit),"hsa_provenance")
+  data.frame(Limit=limit, Eligible=meta$usable, Clipped=meta$clipped)
+})
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Calculate the percentage of usable locations clipped when the allowed absolute change is 100.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+100*x$Clipped[x$Limit==100]/x$Eligible[x$Limit==100]
+```
+
+The result from the supplied file is **10.53671**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Reading the difference image
+
+### A moving target during a pulse
+
+In the synthetic example, the target moves during a pulse. At a fixed pixel, a large change in the mean can reflect either the pulse or the entry of the target into the field. Use the first three observed samples as the baseline. Each eligible pair contributes a trapezoid weighted by its measured duration. By default, every response interval is required. In the package example, the first map displays the mean change, with unsupported locations shown in magenta. The second map gives the fraction of the response time actually covered, including locations with zero support.
+
+Use a recent version of **hypervideoR** with `hv_response_map()`. For the area in this example, specify `unit = "native s"`. For the time of the peak, specify `unit = "s"`. An isolated maximum between unsupported intervals contributes neither to the area nor to the peak. Do not equate a fixed image coordinate with a tracked tissue location. To follow a region, apply `hsa_event_view()` to the intact proposed trajectory and assess the motion independently.
+
+### `hsa_response_view()`
+
+For compatible windows, keep the display range fixed and examine the support in a second panel. The original hypervideoR receipt is checked on every call. The top row corresponds to row one. Coordinates refer to the selected grid. The display performs neither registration nor calibration. Meeting a quality rule alone cannot establish tissue identity, calibration or uncertainty.
+
+## Further reading
+
+- [Drawing a time series across short and long gaps](../spectral-imaging/hyperspectaculr-hsa-event-view.qmd)
+- [Reconstructing a band index one strip at a time](../spectral-imaging/hyperannotatr-at-band-view.qmd)
+- [hyperspectaculR in the package guide](../../methods.qmd#hyperspectaculr) · [source for the example version](https://github.com/CTTIR/hyperspectaculR/tree/25432a3b77fd869991bf0e9d9c39033104899fbd) · [R package versions](../../examples/packages.csv)
+- hyperspectaculR documentation · [Read a change map alongside its time coverage](https://github.com/CTTIR/hyperspectaculR/blob/ea3c253985b70ea09ea8ac9e94239ec2d8ffee92/vignettes/hyperspectaculR.Rmd) · [`hsa_response_view()`](https://github.com/CTTIR/hyperspectaculR/blob/25432a3b77fd869991bf0e9d9c39033104899fbd/man/hsa_response_view.Rd)

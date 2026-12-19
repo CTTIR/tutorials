@@ -1,0 +1,145 @@
+---
+title: "Counting funded works and funding mentions (simulation) · scimapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Why can funder percentages add to more than one hundred?"
+categories:
+  - "Meta-Analysis"
+  - scimapR
+  - testthat
+---
+
+## Why can funder percentages add to more than one hundred?
+
+Among twenty-four fictional works, twenty-seven mentions of funding are distributed across fourteen distinct records. The script replaces the external lookup with a local test fixture, then runs the package aggregation. This allows several sources to support one record without requiring a network connection.
+
+## Inspect the comparison
+
+Use `scimapR::sm_audit_funding()` to follow the example. The first minimum of PerRecord is 33.33 at Source C. The maximum is 41.67 at Source A. Look for Source C and A in the table. These give the low and high values of PerMention, respectively 29.62963 and 37.03704.
+
+Follow PerRecord and PerMention together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected Source before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Each source receives one count per distinct work. Percentages relative to checked works can therefore sum to more than one hundred. The alternative column divides by all mentions and sums to one hundred here. The test fixture checks the aggregation only. It gives no evidence about external coverage or retrieval accuracy.
+
+## Accounting for missing information
+
+Begin with a list of eligible records and join the available evidence to that list. A missing field, a failed lookup and a checked record with no match answer different questions. Preserve the reason for each gap before grouping the records. Repeat the main calculation under two extreme assignments of the unknown cases to see how far the result could move. If the conclusion changes under plausible assignments, show the range together with the point estimate and report which kinds of records carry the most uncertainty.
+
+## Reproduce the result in R
+
+The accompanying extract contains 27 rows with the following fields in file order — `work_id`, `funder_name`, `funder_doi`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore sm_audit_funding() with scimapR">
+<h3>Explore sm_audit_funding() with scimapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/scimapr-sm-audit-funding/comparison.png" alt="Works, PerRecord, PerMention by Source. Values are listed in the following table.">
+<details><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Works, PerRecord, PerMention by Source"><thead><tr><th scope="col">Source</th><th scope="col">Works</th><th scope="col">PerRecord</th><th scope="col">PerMention</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>10</td><td>41.67</td><td>37.03704</td></tr>
+<tr><th scope="row">B</th><td>9</td><td>37.5</td><td>33.33333</td></tr>
+<tr><th scope="row">C</th><td>8</td><td>33.33</td><td>29.62963</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/scimapr-sm-audit-funding/example.R" download="scimapr-sm-audit-funding-example.R" class="no-external-icon">R script</a><a href="../../examples/scimapr-sm-audit-funding/observations.csv" download="scimapr-sm-audit-funding-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/scimapr-sm-audit-funding/comparison.csv" download="scimapr-sm-audit-funding-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/scimapr-sm-audit-funding/comparison.png" download="scimapr-sm-audit-funding-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(scimapR)
+set.seed(2026)
+a <- sm_example_corpus(n_works=24,seed=4)
+a$works$doi <- sprintf("10.0000/demo.%d",1:24)
+# Replace only the external lookup with an in-memory test fixture.
+dat <- data.frame(work_id=a$works$work_id[c(1:10,6:14,3:10)],
+                  funder_name=rep(c("A","B","C"),c(10,9,8)),funder_doi=NA_character_)
+fixture <- function(works,...) {
+  list(checked=works$work_id,failed=character(),funders=dat)
+}
+result <- testthat::with_mocked_bindings(
+  sm_audit_funding(a,source="crossref",mailto=""),
+  .fetch_funding_crossref=fixture,.package="scimapR")
+tab <- dplyr::transmute(result$funders,Source=funder_name,Works=n_works,
+                        PerRecord=pct,PerMention=100*n_works/nrow(dat))
+stopifnot(abs(result$coverage-length(unique(dat$work_id))/24)<.001)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Add the reported work-based percentages and subtract one hundred. The input percentages have already been rounded to two decimals.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$PerRecord)-100
+```
+
+The result from the supplied file is **12.5**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Coverage by source and field
+
+### `sm_audit_funding()`
+
+For the works in the corpus, we first assess how funding is distributed across sources. The audit extracts funding information from either the Crossref `funder` fields or the OpenAlex `funders` and `awards` fields (also accepting legacy `grants`), depending on the `source` parameter.
+
+Alongside the counts for each funder and the analysis of concentration, the audit reports the proportion of all works for which funding is known.
+
+### `sm_coverage_breakdowns()`
+
+To assess coverage separately for each dimension, extract the breakdowns from an `sm_coverage_audit()` result as a single flat (long) tibble, optionally restricting the result to one dimension.
+
+Under the package's stability contract for accessor return types (see scimapR-stability), the set of columns returned with `tidy = TRUE` is guaranteed and will change only through a `lifecycle` deprecation.
+
+### `sm_audit_summary()`
+
+For the same corpus, the function runs all available equity audits and summarises the findings on geography, gender, funding and OA status together. To avoid repeating an audit, its results can be supplied as `...` arguments, and any missing audits are run with default parameters, except that the gender audit uses `method = "manual"` and audits that send web requests run only when `online = TRUE`.
+
+## Further reading
+
+- [Geographic coverage with incomplete affiliations](../meta-analysis/scimapr-sm-audit-geographic.qmd)
+- [Open availability with an unknown denominator](../meta-analysis/scimapr-sm-audit-oa.qmd)
+- [scimapR in the package guide](../../methods.qmd#scimapr) · [source for the example version](https://github.com/CTTIR/scimapR/tree/55b36c3d9f4199c191fb8c71d7aec8a7a3886120) · [R package versions](../../examples/packages.csv)
+- scimapR documentation · [`sm_audit_funding()`](https://github.com/CTTIR/scimapR/blob/f591b7bdc995bff3ff20162a225d5bd8694d963b/man/sm_audit_funding.Rd) · [`sm_coverage_breakdowns()`](https://github.com/CTTIR/scimapR/blob/3115dc0ed0f4e69e8c29c8094483ba6fb0baa093/man/sm_coverage_breakdowns.Rd) · [`sm_audit_summary()`](https://github.com/CTTIR/scimapR/blob/0c7a9bd07c4bd758e2240f00e4f7340e74096977/man/sm_audit_summary.Rd)

@@ -1,0 +1,144 @@
+---
+title: "Removing one column from a composite ranking · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Which position depends most heavily on a single component?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Which position depends most heavily on a single component?
+
+Three component values are recorded for each of seven groups. Rank their row sums, then remove the third component and rebuild the ranking. The two outputs are linked by group identifier so the new order cannot put the wrong ranks beside one another.
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotDataRankRows()` to follow the example. The first minimum of Full is 1 at Group F. The maximum is 7 at Group C.
+
+Open **Explore relationships** and select Reduced vertically. Switch the horizontal choice between row number and Full. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Group A receives eleven units from its third component. Its position falls sharply when that column is omitted. Two groups have the same full total, so small rank differences also reflect the tie convention. Check the original units before giving each component one vote per numerical unit.
+
+## A useful perturbation of a ranking
+
+Preserve the original identifiers and make a second copy of the input with its rows shuffled. Change only the selected ordering or reference rule. Compare by identifier after each operation. In a carefully specified procedure, permuting storage order should have no effect unless the rule explicitly uses that order. Ties are where an unrecorded convention often becomes visible. Show the tied values in the final display and distinguish a numerical tie from two values that only look identical after rounding.
+
+## Reproduce the result in R
+
+The accompanying extract contains 7 rows with the following fields in file order — `group`, `x`, `y`, `z`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotDataRankRows() with phenoscapR">
+<h3>Explore PlotDataRankRows() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdatarankrows/comparison.png" alt="Total, Full, Reduced by Group. Values are listed in the following table.">
+<details><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Total, Full, Reduced by Group"><thead><tr><th scope="col">Group</th><th scope="col">Total</th><th scope="col">Full</th><th scope="col">Reduced</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>15</td><td>2</td><td>7</td></tr>
+<tr><th scope="row">B</th><td>12</td><td>6</td><td>3</td></tr>
+<tr><th scope="row">C</th><td>6</td><td>7</td><td>5</td></tr>
+<tr><th scope="row">D</th><td>13</td><td>5</td><td>6</td></tr>
+<tr><th scope="row">E</th><td>14</td><td>4</td><td>4</td></tr>
+<tr><th scope="row">F</th><td>20</td><td>1</td><td>1</td></tr>
+<tr><th scope="row">G</th><td>15</td><td>3</td><td>2</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdatarankrows/example.R" download="phenoscapr-plotdatarankrows-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdatarankrows/observations.csv" download="phenoscapr-plotdatarankrows-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotdatarankrows/comparison.csv" download="phenoscapr-plotdatarankrows-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdatarankrows/comparison.png" download="phenoscapr-plotdatarankrows-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(group=LETTERS[1:7],x=1:7,y=c(3,8,2,1,5,7,6),
+                  z=c(11,2,1,8,4,7,2))
+ranks <- function(cols) PlotDataRankRows(dat,"group",columns=cols)
+a <- ranks(c("x","y","z"))
+b <- ranks(c("x","y"))
+x <- merge(a,b,by="group")
+tab <- dplyr::transmute(x,Group=group,Total=value.x,Full=rank.x,Reduced=rank.y)
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Return the largest absolute movement in rank after removing the last component.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Full-x$Reduced))
+```
+
+The result from the supplied file is **5**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Comparing two sets of ranks
+
+**`PlotDataRankRows()`**
+
+For each row, sum the values in the columns specified by `columns` or matched by `pattern` and rank the rows by this sum, assigning rank 1 to the largest sum by default and retaining the original row order in a tie.
+
+### `CorrelateGroupedRanks()`
+
+The descriptive Spearman correlation is calculated from paired observations, with tied values assigned their average rank. Each observation must occur once within the complete group key. Include the independent sampling unit in `groups`, bearing in mind that the calculation establishes neither independence nor eligibility and supplies no causal interpretation or inferential p value. A pair is available only if both values in the row are known. By default, a single unavailable pair suppresses the correlation. If available-case analysis is selected explicitly, the counts of supplied and unavailable pairs are retained.
+
+### `ContrastGroupedRanks()`
+
+Descriptive Cliff's delta is the number of pairs in which A exceeds B minus the number in which A is less than B, divided by the total number of available cross-arm pairs. Ties contribute zero. The calculation provides no inferential p value and makes no claim of independence. Pairs are counted from sorted value frequencies without constructing a cross-product matrix or subtracting the observed values. All registered groups are retained, including those with an empty arm.
+
+Group keys and observation IDs must be dimensionless, nonmissing, nonblank character vectors. Factors and numeric IDs are not coerced. The reserved ASCII 28 separator (`intToUtf8(28)`) is rejected in keys. Column selections must be distinct, and group columns must not collide with output names. Registry keys must be unique. Every observation must belong to a registered group and have a unique ID within that complete group, including across arms. The same ID may occur in different groups. Arm values must be exactly `"A"` or `"B"`; no labels or population policy are inferred.
+
+Delta is positive when A tends to exceed B and negative when B tends to exceed A. It equals the proportion of available cross-arm pairs with A greater than B minus the proportion with A less than B. Equal values, including signed zeros, are ties. Comparisons use represented numeric values without a tolerance. No value subtraction, cross-pair matrix, rank test or resampling is performed. Pair counts above `2^53 - 1` are rejected before multiplication rather than rounded. Sorting distinct values and counting frequencies avoids allocating a Cartesian product, but input and distinct values must still fit in memory.
+
+In an available-case analysis, missing values are excluded separately within each arm without applying paired-observation deletion. Under propagation, a missing value in either supplied arm suppresses delta, although the available pair counts are still reported. If either arm has no available observations, the status is `UNAVAILABLE` under both policies. A group declared in the registry is retained even if it has no observations. Neither group membership nor the choice of missingness policy establishes independence or exchangeability. The effect reported here is descriptive only.
+
+## Further reading
+
+- [How tied shares determine category order](../spatial-imaging/phenoscapr-plotdatadominant.qmd)
+- [Choosing a baseline for relative values](../spatial-imaging/phenoscapr-plotdatarelative.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`PlotDataRankRows()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataRankRows.Rd) · [`CorrelateGroupedRanks()`](https://github.com/CTTIR/phenoscapR/blob/5427419f5205d836851d545744ccc08db88b36b5/man/CorrelateGroupedRanks.Rd) · [`ContrastGroupedRanks()`](https://github.com/CTTIR/phenoscapR/blob/5677065ccda725a880ee29a4df7c798a308f5031/man/ContrastGroupedRanks.Rd)

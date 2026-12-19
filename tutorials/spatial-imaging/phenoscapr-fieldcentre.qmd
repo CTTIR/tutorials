@@ -1,0 +1,146 @@
+---
+title: "Field centre and point centroid · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does choosing a point as the centre balance the other points?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - purrr
+---
+
+## Does choosing a point as the centre balance the other points?
+
+Within the same set of points, nine distinct anchors define windows of equal nominal size. Each window uses the coordinates of a specified point as its centre. The script calculates the mean horizontal and vertical displacement of the points that fall inside it.
+
+## Inspect the comparison
+
+Use `phenoscapR::FieldCentre()` to follow the example. OffsetY ranges from -1.666667 to 2. The first rows attaining those limits have Row values 60 and 0, respectively.
+
+Open **Explore relationships** and select Points vertically. Switch the horizontal choice between row number and OffsetY. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+A window near an edge loses potential neighbours on one side. Moving the anchor inwards can shrink the offset even if the underlying point distribution is unchanged. For a continuous surface, compare this unweighted centroid with one weighted by local intensity. They target different features.
+
+## A reference table for the sampling frame
+
+For each position, keep the parent field, the local index and the coordinate units together. After a selection, compare the keys with the original set using a join in each direction. The first direction finds requested positions with no match. The second finds positions removed by the selection. They have different interpretations. A point outside a declared window was ineligible by design. A point whose coordinates failed to join has unknown eligibility. Combining both cases in one count makes a geometry problem look like a change in the underlying distribution.
+
+## Before computing a network
+
+Distance calculations should use coordinates on a common scale. If horizontal and vertical units differ, an apparent circle in raw index space becomes an ellipse in physical space. A full matrix of pairwise distances also grows rapidly. It stores a diagonal and two copies of every symmetric distance. For a large point set, consider a radius query or a sparse edge list. Recheck a small field against the full matrix before scaling up. Use the same rule for equal distances, duplicated points and points on a boundary in both implementations.
+
+## Reproduce the result in R
+
+The accompanying extract contains 90 rows with the following fields in file order — `row`, `x`, `y`, `label`, `dist`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore FieldCentre() with phenoscapR">
+<h3>Explore FieldCentre() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-fieldcentre/comparison.png" alt="Points, OffsetX, OffsetY by Row. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Points, OffsetX, OffsetY by Row"><thead><tr><th scope="col">Row</th><th scope="col">Points</th><th scope="col">OffsetX</th><th scope="col">OffsetY</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>9</td><td>2.666667</td><td>2</td></tr>
+<tr><th scope="row">10</th><td>17</td><td>-1.647059</td><td>-0.3529412</td></tr>
+<tr><th scope="row">20</th><td>27</td><td>0.5925926</td><td>-0.1481481</td></tr>
+<tr><th scope="row">30</th><td>11</td><td>1.727273</td><td>1.636364</td></tr>
+<tr><th scope="row">40</th><td>25</td><td>-0.56</td><td>-0.08</td></tr>
+<tr><th scope="row">50</th><td>26</td><td>-0.1153846</td><td>-0.8461538</td></tr>
+<tr><th scope="row">60</th><td>15</td><td>0.2</td><td>-1.666667</td></tr>
+<tr><th scope="row">70</th><td>18</td><td>-1.5</td><td>-1.055556</td></tr>
+<tr><th scope="row">80</th><td>15</td><td>2.866667</td><td>0.8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-fieldcentre/example.R" download="phenoscapr-fieldcentre-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-fieldcentre/observations.csv" download="phenoscapr-fieldcentre-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-fieldcentre/comparison.csv" download="phenoscapr-fieldcentre-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-fieldcentre/comparison.png" download="phenoscapr-fieldcentre-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(row=0:89,x=sample(1:20,90,TRUE),y=sample(1:20,90,TRUE),
+                  label=rep(c("a","b","a"),30))
+dat$dist <- with(dat,sqrt((x-10)^2+(y-10)^2))
+tab <- purrr::map_dfr(seq(0,80,10),function(r) {
+  a <- FieldCentre(dat,centre_cell=r)
+  inside <- subset(dat,abs(x-a$x)<6 & abs(y-a$y)<6)
+  data.frame(Row=r,Points=nrow(inside),OffsetX=mean(inside$x)-a$x,
+             OffsetY=mean(inside$y)-a$y)
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Find the largest distance between a chosen anchor and the centroid of its selected points.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(sqrt(x$OffsetX^2+x$OffsetY^2))
+```
+
+The result from the supplied file is **3.333333**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## A fixed grid as a spatial reference
+
+### `AssignFixedGrid()`
+
+Each supplied cell is assigned independently in each setting. The bins are half-open intervals, so a cell exactly on a boundary belongs to the bin on its positive side. Negative coordinates are assigned by floor division. No rounding or tolerance is applied. Samples remain separate even if their coordinates overlap. Select eligible cells explicitly before assignment, as the function does not filter or classify cells or infer their review status.
+
+The result locates the detections without defining tissue regions. A square bin does not measure the area of tissue observed and its area must not be used to infer a tissue-density denominator. Frame identifiers associate coordinates that have already been calibrated, without converting units, origins, axes, crops or registrations.
+
+### `PlotCellMap()`
+
+The map shows cells as points in layers defined by a label or a condition on any column, with an optional tint for the interface zone, a frame, a scale bar, a field label, a title above the map and boxes. As in common scatter plots, `size` gives the area of the marker in square points, and larger markers have a thin outline. If no field size is specified, the map shows the entire section with the scale bar below it.
+
+A layer is a list with `column` (default `"label"`) and `values`, or `filter` (named list of column to values, all must match); `colour` (one colour, or a named list of value to colour for the layer's `column`); `size`; optional `edge_colour` (default white), `edge_width` (default 0.25 points for sizes above 4, else 0) and `z` (drawing order). Cells in no layer are drawn with `rest` (set `rest = NULL` to omit them).
+
+## Further reading
+
+- [Ranking points inside an expanding square](../spatial-imaging/phenoscapr-fieldcellsranked.qmd)
+- [Workspace planning for exact triangulation](../spatial-imaging/phenoscapr-planexactdelaunayworkspace.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`AssignFixedGrid()`](https://github.com/CTTIR/phenoscapR/blob/f689408720da4828730a893efb1e7200d6766f5c/man/AssignFixedGrid.Rd) · [`PlotCellMap()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotCellMap.Rd)

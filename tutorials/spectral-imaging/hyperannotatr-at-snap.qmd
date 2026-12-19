@@ -1,0 +1,138 @@
+---
+title: "Bounding the displacement from grid snapping · hyperannotatR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "How far can a vertex move when both coordinates are rounded?"
+categories:
+  - "Spectral Imaging"
+  - hyperannotatR
+  - sf
+---
+
+## How far can a vertex move when both coordinates are rounded?
+
+Forty simulated points are snapped to each of six square grids. A single coordinate can move by half a grid step. If both coordinates move by that much the displacement is the half diagonal of the grid square. The code checks this geometric bound for every grid.
+
+## Inspect the comparison
+
+Use `hyperannotatR::at_snap()` to follow the example. Look for Grid 0.25 and 8 in the table. These give the low and high values of Mean, respectively 0.1055254 and 3.02422. Select Grid 8 to see how the values line up in a single case. Its readings are Mean 3.02422, Peak 5.294801, Bound 5.656854.
+
+Choose **Explore relationships** and put Mean on the horizontal axis and Peak on the vertical axis. Follow the row slider from 0.25 to 8. Several observations may coincide at a single point in the figure. The row label identifies the respective observation.
+
+## Interpretation and a second experiment
+
+The observed maximum generally falls below the bound because a small random sample seldom includes a point exactly at a corner of the rounding cells. Add a point at a half step along both axes to test the limiting case. Keep adjacent vertices distinct when using snapping on narrow polygons.
+
+## An independent geometry check with sf
+
+For a rectangular test case keep the intended corners in a plain numeric table. Convert the result to coordinates with sf and calculate the distance from each original corner to its corresponding output corner. Polygon operations sometimes reverse winding or move the starting vertex. Match corners by their role or compare the full boundary as a set before subtracting rows. A closed ring contains a repeated endpoint. Including that endpoint twice in a mean gives one location extra weight. Point examples avoid the duplication and make a good first test of a proposed coordinate convention.
+
+## Reproduce the result in R
+
+The accompanying extract contains 40 rows with the following fields in file order — `x`, `y`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore at_snap() with hyperannotatR">
+<h3>Explore at_snap() with hyperannotatR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperannotatr-at-snap/comparison.png" alt="Mean, Peak, Bound by Grid. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Mean, Peak, Bound by Grid"><thead><tr><th scope="col">Grid</th><th scope="col">Mean</th><th scope="col">Peak</th><th scope="col">Bound</th></tr></thead><tbody>
+<tr><th scope="row">0.25</th><td>0.1055254</td><td>0.1609901</td><td>0.1767767</td></tr>
+<tr><th scope="row">0.5</th><td>0.1917853</td><td>0.299876</td><td>0.3535534</td></tr>
+<tr><th scope="row">1</th><td>0.3807824</td><td>0.6625933</td><td>0.7071068</td></tr>
+<tr><th scope="row">2</th><td>0.7647108</td><td>1.280325</td><td>1.414214</td></tr>
+<tr><th scope="row">4</th><td>1.557826</td><td>2.639718</td><td>2.828427</td></tr>
+<tr><th scope="row">8</th><td>3.02422</td><td>5.294801</td><td>5.656854</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperannotatr-at-snap/example.R" download="hyperannotatr-at-snap-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperannotatr-at-snap/observations.csv" download="hyperannotatr-at-snap-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperannotatr-at-snap/comparison.csv" download="hyperannotatr-at-snap-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperannotatr-at-snap/comparison.png" download="hyperannotatr-at-snap-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperannotatR)
+set.seed(2026)
+dat <- data.frame(x=runif(40,2,28), y=runif(40,2,28))
+tab <- purrr::map_dfr(c(.25,.5,1,2,4,8),function(grid) {
+  error <- apply(dat,1,function(v){
+    a <- at_roi_point(v[1],v[2],label="dot")
+    b <- at_snap(a,grid=grid)
+    sqrt(sum((sf::st_coordinates(b$geometry)[1,1:2]-v)^2))
+  })
+  stopifnot(max(error)<=grid/sqrt(2)+1e-8)
+  data.frame(Grid=grid,Mean=mean(error),Peak=max(error),Bound=grid/sqrt(2))
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Return the largest observed displacement as a fraction of its theoretical limit across the six grids.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(x$Peak/x$Bound)
+```
+
+The result from the supplied file is **0.9370484**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Precision across pyramid levels
+
+### Pyramid levels and coordinate transforms
+
+Whole-slide and multiplex images store the same scene at several resolutions in an image pyramid. Each ROI retains the level at which its coordinates were digitised in the `level` field, so that coordinates drawn on a low-resolution overview are never silently interpreted as full-resolution pixels. Retaining the declared level makes each coordinate unambiguous and each transformation reversible.
+
+Two functions transform coordinates between pyramid levels. `at_roi_rescale()` assumes an exact power-of-two pyramid and requires no image to transform coordinates, for example by dividing them by four when moving from level 0 to level 2.
+
+A transformation to another pyramid level and back can recover the original coordinates within floating-point precision (relative tolerance `1e-12`).
+
+A calculation that changes levels requires the actual dimensions of the image. Supply `image = img` for standalone masks, pixel-area measurements, set operations and distance/overlap measurements, or use a project that includes its image. The dimensions of an ROI alone do not establish the scale of the pyramid. Set operations and intersection predicates can be applied to standalone ROIs at the same stored level, whereas comparisons across levels require image metadata. When image metadata are available, the results of set operations are expressed at level 0. Distances and pairwise overlap areas are always expressed at level 0.
+
+## Further reading
+
+- [Changing the origin of image coordinates](../spectral-imaging/hyperannotatr-at-flip-y.qmd)
+- [When touching the edge still counts as inside](../spectral-imaging/hyperannotatr-at-check-containment.qmd)
+- [hyperannotatR in the package guide](../../methods.qmd#hyperannotatr) · [source for the example version](https://github.com/CTTIR/hyperannotatR/tree/d6346a3bc53dbbd44cce3acc5daf0e1f60dd814a) · [R package versions](../../examples/packages.csv)
+- hyperannotatR documentation · [Pyramid levels and coordinate transforms](https://github.com/CTTIR/hyperannotatR/blob/c31b7443000ece885524f13f2d27ad6eb5564978/vignettes/annotation-model.Rmd)

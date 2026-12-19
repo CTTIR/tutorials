@@ -1,0 +1,141 @@
+---
+title: "Choosing a baseline for relative values · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "When can the same observation be both one third and three times a reference?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## When can the same observation be both one third and three times a reference?
+
+In the decreasing series, the first row has a value of 60 and the fourth a value of 18. Two normalisations use those different rows as divisors. Each puts its own baseline at one. A guard checks for zero before the script permits a reference row to be used.
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotDataRelative()` to follow the example. FromFourth ranges from 0 to 3.333333. The first rows attaining those limits have k values 9 and 2, respectively. The first minimum of inertia is 0 at k 9. The maximum is 60 at k 2.
+
+Follow FromFourth and inertia together using the row slider. Each panel uses its own vertical range. Compare the numbers shown for the selected k before comparing heights across panels. In the relationship view, the small marginal bars count displayed rows in each interval.
+
+## Interpretation and a second experiment
+
+Zero is a valid numerator here. It cannot serve as a denominator. For the other rows the two relative series differ by a fixed multiplier, so changes in slope on a fixed vertical scale can be purely graphical. Use the same named baseline when combining results from separate tables.
+
+## A useful perturbation of a ranking
+
+Preserve the original identifiers and make a second copy of the input with its rows shuffled. Change only the selected ordering or reference rule. Compare by identifier after each operation. In a carefully specified procedure, permuting storage order should have no effect unless the rule explicitly uses that order. Ties are where an unrecorded convention often becomes visible. Show the tied values in the final display and distinguish a numerical tie from two values that only look identical after rounding.
+
+## Reproduce the result in R
+
+The accompanying extract contains 8 rows with the following fields in file order — `k`, `inertia`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotDataRelative() with phenoscapR">
+<h3>Explore PlotDataRelative() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdatarelative/comparison.png" alt="inertia, FromFirst, FromFourth by k. Values are listed in the following table.">
+<details><summary>Results table · 8 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="inertia, FromFirst, FromFourth by k"><thead><tr><th scope="col">k</th><th scope="col">inertia</th><th scope="col">FromFirst</th><th scope="col">FromFourth</th></tr></thead><tbody>
+<tr><th scope="row">2</th><td>60</td><td>1</td><td>3.333333</td></tr>
+<tr><th scope="row">3</th><td>40</td><td>0.6666667</td><td>2.222222</td></tr>
+<tr><th scope="row">4</th><td>22</td><td>0.3666667</td><td>1.222222</td></tr>
+<tr><th scope="row">5</th><td>18</td><td>0.3</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>16</td><td>0.2666667</td><td>0.8888889</td></tr>
+<tr><th scope="row">7</th><td>15</td><td>0.25</td><td>0.8333333</td></tr>
+<tr><th scope="row">8</th><td>12</td><td>0.2</td><td>0.6666667</td></tr>
+<tr><th scope="row">9</th><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdatarelative/example.R" download="phenoscapr-plotdatarelative-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdatarelative/observations.csv" download="phenoscapr-plotdatarelative-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotdatarelative/comparison.csv" download="phenoscapr-plotdatarelative-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdatarelative/comparison.png" download="phenoscapr-plotdatarelative-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- data.frame(k=2:9,inertia=c(60,40,22,18,16,15,12,0))
+index <- function(k) {
+  stopifnot(dat$inertia[dat$k==k]>0)
+  PlotDataRelative(dat,"inertia",at_column="k",at=k,into="ratio")$ratio
+}
+tab <- dplyr::mutate(dat,FromFirst=index(2),FromFourth=index(5))
+stopifnot(inherits(try(index(9),silent=TRUE),"try-error"))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the common scaling factor from rows whose first normalisation is positive.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+median(x$FromFourth[x$FromFirst>0]/x$FromFirst[x$FromFirst>0])
+```
+
+The result from the supplied file is **3.333333**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Baseline choice in a paired comparison
+
+**`PlotDataRelative()`**
+
+To express a curve relative to its first point, divide the entries of the column by the value in the reference row, which is the first row by default or the row in which `at_column` equals `at`.
+
+**`PlotDataPairRatio()`**
+
+Given one row for each combination of identifier and level (for example patient and cell set), the values at one level are divided by those at the reference level for the same identifier across one or more value columns, yielding one row per identifier and value column.
+
+### `AssemblePairedSummaries()`
+
+The scalar summaries already calculated are aligned with the explicit registry of expected groups. We report the value for the first side or the first minus the second without pooling observations or altering the supplied estimator. Select the value and count columns appropriate to the estimator, for example weighted_mean and n_weighted_available from SummarizeGroupedValues(). The assembly is descriptive and neither assesses independence nor provides an inferential test.
+
+An absent side retains NA values, zero counts and a false presence flag. If the side was observed but the count is NA, the count remains unknown. Optional weight totals document provenance only and are never used to reconstruct counts or recalculate the supplied values. Rows follow the order of the registry, and additional registry columns are ignored.
+
+## Further reading
+
+- [Removing one column from a composite ranking](../spatial-imaging/phenoscapr-plotdatarankrows.qmd)
+- [When reported shares exceed one hundred percent](../spatial-imaging/phenoscapr-plotdatashares.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`PlotDataRelative()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataRelative.Rd) · [`PlotDataPairRatio()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataPairRatio.Rd) · [`AssemblePairedSummaries()`](https://github.com/CTTIR/phenoscapR/blob/54e283de730d7d5db16c1f677c1f90d82ee210b5/man/AssemblePairedSummaries.Rd)

@@ -1,0 +1,162 @@
+---
+title: "Checking a reference correction against a known reflectance · hyperspectR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Can a valid looking number have the wrong reference history?"
+categories:
+  - "Spectral Imaging"
+  - hyperspectR
+  - purrr
+---
+
+## Can a valid looking number have the wrong reference history?
+
+For the first synthetic pixel, the signal ranges from 20 to 100. The dark reference for this pixel is 10, the bright reference is 110 and the panel reflects a fraction of 0.8. The second pixel is deliberately saturated. The simple linear correction for the first pixel supplies a numerical reference before any object checks are considered.
+
+## Inspect the comparison
+
+Use `hyperspectR::hs_reference_validate()` to follow the example. The first minimum of Reflectance is 0.08 at Signal 20. The maximum is 0.72 at Signal 100.
+
+Open **Explore relationships** and select Uncertainty vertically. Switch the horizontal choice between row number and Reflectance. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+After calibration the script changes one stored number and leaves the other fields alone. The check must reject the modified result. A separate comparison with the known linear relationship is essential because a consistently supplied but inappropriate panel value could still pass a structural check.
+
+## Where a spectrum gets its coordinates
+
+Store the original band centres next to the values before doing any matching. An integer band number makes sense only in the order in which the source array was read. A wavelength specifies a physical position. The response of the band describes the range of wavelengths that contributed to its value. Two instruments can agree on a nominal centre while giving different weight to either side. For a useful comparison, draw both responses over a sloped synthetic spectrum, integrate over their actual support and record the units of the horizontal axis. A flat reference is valuable as a second check because it separates normalisation errors from differences due to spectral shape.
+
+## Testing the failure path
+
+Change a single element of the result in a temporary copy and keep the original object for comparison. Check that the unaltered object passes first. If validation fails for both, a mismatch between package versions or a missing component can masquerade as a successful negative test. Inspect the error message, then repeat with the original input and a deliberately different reference. A useful record includes the settings used to produce the result as well as a copy of the numerical output.
+
+## Reproduce the result in R
+
+The accompanying extract contains 9 rows with the following fields in file order — `raw`, `dark`, `white`, `panel`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore hs_reference_validate() with hyperspectR">
+<h3>Explore hs_reference_validate() with hyperspectR</h3>
+<img class="example-static" loading="lazy" src="../../examples/hyperspectr-hs-reference-validate/comparison.png" alt="Reflectance, Uncertainty by Signal. Values are listed in the following table.">
+<details><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Reflectance, Uncertainty by Signal"><thead><tr><th scope="col">Signal</th><th scope="col">Reflectance</th><th scope="col">Uncertainty</th></tr></thead><tbody>
+<tr><th scope="row">20</th><td>0.08</td><td>0.01773697</td></tr>
+<tr><th scope="row">30</th><td>0.16</td><td>0.018</td></tr>
+<tr><th scope="row">40</th><td>0.24</td><td>0.01866012</td></tr>
+<tr><th scope="row">50</th><td>0.32</td><td>0.0196774</td></tr>
+<tr><th scope="row">60</th><td>0.4</td><td>0.021</td></tr>
+<tr><th scope="row">70</th><td>0.48</td><td>0.02257432</td></tr>
+<tr><th scope="row">80</th><td>0.56</td><td>0.02435159</td></tr>
+<tr><th scope="row">90</th><td>0.64</td><td>0.02629068</td></tr>
+<tr><th scope="row">100</th><td>0.72</td><td>0.02835842</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/hyperspectr-hs-reference-validate/example.R" download="hyperspectr-hs-reference-validate-example.R" class="no-external-icon">R script</a><a href="../../examples/hyperspectr-hs-reference-validate/observations.csv" download="hyperspectr-hs-reference-validate-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/hyperspectr-hs-reference-validate/comparison.csv" download="hyperspectr-hs-reference-validate-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/hyperspectr-hs-reference-validate/comparison.png" download="hyperspectr-hs-reference-validate-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperspectR)
+set.seed(2026)
+# Synthetic identities and thresholds illustrate the contract only.
+d <- c(1L, 2L, 1L)
+capture <- function(counts, role, key) {
+  ref <- list(role = role, source_sha256 = strrep(key, 64),
+    sensor_id = "demo", grid_id = "grid", response_id = "band",
+    setup_id = "bench", integration_time_ms = 25, gain = 1,
+    temperature_c = 20, linear = TRUE, verified = TRUE)
+  hsi_cube(array(counts, d), 550, mask = matrix(TRUE, 1, 2),
+    metadata = list(processing_mode = "raw", encoding = "linear",
+      sample_valid = array(TRUE, d), frame_flags = 0L, reference = ref))
+}
+u <- list(signal = array(2, d), dark = array(1, d),
+          white = array(3, d), panel = 0.01)
+rules <- list(id = "demo", evidence = "test design", panel_id = "P",
+  panel_evidence = "test fixture", independent = TRUE, min_span = 10,
+  min_snr = 5, saturation = 255, max_uncertainty = .05,
+  max_temperature_delta = 1)
+dat <- data.frame(raw = seq(20, 100, 10), dark = 10, white = 110, panel = .8)
+tab <- purrr::map_dfr(dat$raw, function(x) {
+  z <- hs_reference_calibrate(capture(c(x,255), "signal", "a"),
+    capture(10, "dark", "b"), capture(110, "white", "c"),
+    data.frame(wavelength = 550, reflectance = .8), u, rules)
+  stopifnot(hs_reference_validate(z))
+  swapped <- z
+  swapped$cube$data[1] <- z$cube$data[1] + .02
+  caught <- inherits(try(hs_reference_validate(swapped), silent = TRUE), "try-error")
+  stopifnot(caught, abs(z$cube$data[1] - .8*(x-10)/100) < 1e-8)
+  data.frame(Signal = x, Reflectance = z$cube$data[1], Uncertainty = z$uncertainty[1])
+})
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Recover the response per extra signal count from the two endpoints. It should equal the panel reflectance divided by the reference span.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+diff(range(x$Reflectance))/diff(range(x$Signal))
+```
+
+The result from the supplied file is **0.008**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Light and dark reference frames
+
+### `hs_reference_calibrate()`
+
+Use three independent, linear detector measurements on the same grid with one common dark acquisition. For signal S, dark D, white W and certified per-band panel factor P, the estimate is `P * (S - D) / (W - D)`. The same D enters both the numerator and the denominator. With B equal to W minus D and A equal to (S minus D) divided by B, the sensitivities to S, D, W and P are `P/B`, `P*(A-1)/B`, `-P*A/B` and `A`, respectively. Combine the products of these sensitivities and the corresponding standard uncertainties in quadrature. This first-order approximation assumes independent input errors at a given pixel and band. Shared panel or detector errors can induce correlations between outputs. Do not divide their uncertainty by the square root of the pixel count or use this interface when an input covariance model is required.
+
+A missing TIVITA frame flag remains missing. For `source = "TIVITA"`, require `acquisition_qc` with matched log status, `log_sha256`, `context = "ambient_clear"`, `ambient = FALSE` and `ambient_pixels = 0`. If a mode is supplied, it must be `raw_linear`. Each capture must include `external_qa`, a list of class `hs_external_qa` with `verified = TRUE`, `raw_linear = TRUE`, matching `source_sha256`, `certificate_sha256` and `qa_sha256`. These declarations require independent verification. Never substitute a zero flag. For Cubert, require a native quality plane and raw SDK mode. Stored reflectance does not meet these input requirements.
+
+A signal below the dark measurement is excluded and flagged. If the two measurements are equal and the other criteria are met, the result is retained as zero. Report the exclusions alongside any summaries, as this selection can bias estimates near the detection limit. Finite estimates above one are flagged and retained without clipping.
+
+## Further reading
+
+- [A wavelength grid with holes at both ends](../spectral-imaging/hyperspectr-hs-support.qmd)
+- [Two overlapping bands and a moving effective centre](../spectral-imaging/hyperspectr-hs-response-validate.qmd)
+- [hyperspectR in the package guide](../../methods.qmd#hyperspectr) · [source for the example version](https://github.com/CTTIR/hyperspectR/tree/4c58fe93b9dbd83edeb5d003f73a5f5b5d07b1ff) · [R package versions](../../examples/packages.csv)
+- hyperspectR documentation · [`hs_reference_calibrate()`](https://github.com/CTTIR/hyperspectR/blob/3ae75e6b98aa2dda43994d29ce6c971b81c0a878/man/hs_reference_calibrate.Rd)

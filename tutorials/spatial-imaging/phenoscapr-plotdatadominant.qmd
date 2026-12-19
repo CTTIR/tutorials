@@ -1,0 +1,144 @@
+---
+title: "How tied shares determine category order · phenoscapR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Does the order of candidate labels matter for a tie?"
+categories:
+  - "Spatial Image Analysis"
+  - phenoscapR
+  - dplyr
+---
+
+## Does the order of candidate labels matter for a tie?
+
+In two of the groups, the split is exactly fifty-fifty. Each of four other groups has a clear majority. The script keeps the priority used for arranging the final groups fixed and reverses the order in which the two candidate categories are considered.
+
+## Inspect the comparison
+
+Use `phenoscapR::PlotDataDominant()` to follow the example. Look for Group A and E in the table. These give the low and high values of First, respectively 1 and 6. Second ranges from 1 to 6. The first rows attaining those limits have Group values A and E, respectively. Select Group D to see how the values line up in a single case. Its readings are First 3, Second 5, Switched 1.
+
+Use **Show changes** to subtract the values for Group A from every row. At E the change in First is 5, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+Only a tie can change the winning label under this perturbation. An untied group can still move in the final display when tied groups move around it. Compare the switched indicator with the two rank columns. Write down a meaningful tie rule before sorting results for a report.
+
+## A useful perturbation of a ranking
+
+Preserve the original identifiers and make a second copy of the input with its rows shuffled. Change only the selected ordering or reference rule. Compare by identifier after each operation. In a carefully specified procedure, permuting storage order should have no effect unless the rule explicitly uses that order. Ties are where an unrecorded convention often becomes visible. Show the tied values in the final display and distinguish a numerical tie from two values that only look identical after rounding.
+
+## Reproduce the result in R
+
+The accompanying extract contains 12 rows with the following fields in file order — `group`, `type`, `share`. The full example is reconstructed in the script. This includes any settings that cannot be retained in the flat extract. Run the script in an empty directory to keep the exported files together.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore PlotDataDominant() with phenoscapR">
+<h3>Explore PlotDataDominant() with phenoscapR</h3>
+<img class="example-static" loading="lazy" src="../../examples/phenoscapr-plotdatadominant/comparison.png" alt="First, Second, Switched by Group. Values are listed in the following table.">
+<details><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="First, Second, Switched by Group"><thead><tr><th scope="col">Group</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Switched</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>1</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">B</th><td>2</td><td>3</td><td>1</td></tr>
+<tr><th scope="row">D</th><td>3</td><td>5</td><td>1</td></tr>
+<tr><th scope="row">F</th><td>4</td><td>2</td><td>0</td></tr>
+<tr><th scope="row">C</th><td>5</td><td>4</td><td>0</td></tr>
+<tr><th scope="row">E</th><td>6</td><td>6</td><td>0</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/phenoscapr-plotdatadominant/example.R" download="phenoscapr-plotdatadominant-example.R" class="no-external-icon">R script</a><a href="../../examples/phenoscapr-plotdatadominant/observations.csv" download="phenoscapr-plotdatadominant-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/phenoscapr-plotdatadominant/comparison.csv" download="phenoscapr-plotdatadominant-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/phenoscapr-plotdatadominant/comparison.png" download="phenoscapr-plotdatadominant-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(phenoscapR)
+set.seed(2026)
+dat <- expand.grid(group=LETTERS[1:6],type=c("a","b"))
+dat$share <- c(83,50,41,50,10,57,17,50,59,50,90,43)
+ranked <- function(first) {
+  PlotDataDominant(dat,"group","type","share",columns=first,priority=c("a","b"))
+}
+a <- ranked(c("a","b"))
+b <- ranked(c("b","a"))
+x <- dplyr::left_join(a,b,by="group")
+tab <- data.frame(Group=x$group,First=x$rank.x,Second=x$rank.y,
+                  Switched=as.integer(x$dominant.x!=x$dominant.y))
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Count the groups that change dominant category when the candidate order is reversed.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+sum(x$Switched)
+```
+
+The result from the supplied file is **2**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Ordering and recoding the categories
+
+### `PlotDataDominant()`
+
+For each row group in the share table obtained from `PlotDataCrossShares()`, identify the category with the largest share (the earlier category in `columns` takes precedence in a tie), then order the groups by the position of that category in `priority` and subsequently by the group value. Categories absent from `priority` are assigned position zero and precede the listed categories. If a group has no share among `columns`, its `dominant` category is missing and it also receives position zero.
+
+### `PlotDataRecode()`
+
+Recoding assigns new values to the entries of a column. Each entry is looked up first in an exact `map`, then by regular expression (`patterns`, using the first match) and finally by position in `index` (integer codes counted from `index_base`), with optional `extract` applied before lookup to select the relevant part of the entry. Unmatched entries are retained or replaced by `default`. Finally, `substitute` applies the specified regular-expression replacements in order to every value, for example to convert analysis names to display labels.
+
+The result is numeric when every replacement value is numeric and unmatched values are not kept (for example ordinal codes for reported categories); otherwise it is text.
+
+### `LegendKeys()`
+
+The compact, unframed legend is arranged in one row or several columns for placement with `FigureGrob()`. The text is measured when the legend is drawn. The available keys are points, open circles, crosses, squares, diamonds, patches (filled rectangles of the key width), lines or a combination of points and lines.
+
+The layout defaults suit short legends; legends of common plotting code are reproduced with a marker diameter (`marker_size`), the row pitch (`row_mm`), the gaps around the label and column-major filling (`byrow = FALSE`, earlier columns take the extra rows).
+
+## Further reading
+
+- [Changing the denominator of a cross-tabulation](../spatial-imaging/phenoscapr-plotdatacrossshares.qmd)
+- [Removing one column from a composite ranking](../spatial-imaging/phenoscapr-plotdatarankrows.qmd)
+- [phenoscapR in the package guide](../../methods.qmd#phenoscapr) · [source for the example version](https://github.com/CTTIR/phenoscapR/tree/1ec6449a5b6bc218ad470132bc1cf19e939bf961) · [R package versions](../../examples/packages.csv)
+- phenoscapR documentation · [`PlotDataDominant()`](https://github.com/CTTIR/phenoscapR/blob/6551f46824185f965506b86e3c728d1b1c5462b6/man/PlotDataDominant.Rd) · [`PlotDataRecode()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/PlotDataRecode.Rd) · [`LegendKeys()`](https://github.com/CTTIR/phenoscapR/blob/4b4b9ebbdf4ef9465d78366dd281856f73c040f7/man/LegendKeys.Rd)

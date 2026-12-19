@@ -1,0 +1,144 @@
+---
+title: "Recovering fold change from a logarithmic plot · cellreportR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "What ratio does a bar of height three represent?"
+categories:
+  - "Spatial Image Analysis"
+  - cellreportR
+  - dplyr
+---
+
+## What ratio does a bar of height three represent?
+
+In this example, the comparison with an untreated reference is made at the replicate level. The plotting function provides the median base-two log fold change for each group. The result table takes the values used by the plot and raises two to each of those powers.
+
+![Recovering fold change from a logarithmic plot](../../examples/cellreportr-cr-plot-foldchange/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `cellreportR::cr_plot_foldchange()` to follow the example. Look for Group CompoundB and PosControl in the table. These give the low and high values of Ratio, respectively 1.196436 and 9.024086. The first minimum of Log2 is 0.2587428 at Group CompoundB. The maximum is 3.173781 at Group PosControl.
+
+Use **Show changes** to subtract the values for Group PosControl from every row. At CompoundC the change in Ratio is -7.630442, computed before display rounding. The chart uses rounded entries, so its last digits may differ. Reset the view before reading absolute values.
+
+## Interpretation and a second experiment
+
+An increase of one axis unit means a doubling regardless of the starting value. A decrease of one means a halving. The median of replicate log ratios can differ from the log ratio of two pooled means. Check which summary was plotted before translating it into words.
+
+## From readings to independent replicates
+
+A design table can assign the treatment to an entire well, while the measurement file contains many rows from each well. Draw the hierarchy on paper and mark the level at which treatment could have differed. In a sensitivity analysis, summarise each well first and combine those summaries with equal weights. Compare that estimate to one made by pooling all readings. If the estimates differ, inspect whether the number of readings is related to the measured quantity. Repeating a well label across batches introduces another grouping level and calls for a composite key.
+
+## Reproduce the result in R
+
+The extract has 2,407 rows and 11 columns. For comparisons between positions, use the complete matrix provided in the R script. Reading only the first columns would restrict the data available for comparison without warning. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore cr_plot_foldchange() with cellreportR">
+<h3>Explore cr_plot_foldchange() with cellreportR</h3>
+<img class="example-static" loading="lazy" src="../../examples/cellreportr-cr-plot-foldchange/comparison.png" alt="Log2, Ratio by Group. Values are listed in the following table.">
+<details><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Log2, Ratio by Group"><thead><tr><th scope="col">Group</th><th scope="col">Log2</th><th scope="col">Ratio</th></tr></thead><tbody>
+<tr><th scope="row">PosControl</th><td>3.173781</td><td>9.024086</td></tr>
+<tr><th scope="row">CompoundA_low</th><td>0.7518167</td><td>1.683912</td></tr>
+<tr><th scope="row">CompoundA_high</th><td>2.833978</td><td>7.130374</td></tr>
+<tr><th scope="row">CompoundB</th><td>0.2587428</td><td>1.196436</td></tr>
+<tr><th scope="row">CompoundC</th><td>0.4788621</td><td>1.393644</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cellreportr-cr-plot-foldchange/example.R" download="cellreportr-cr-plot-foldchange-example.R" class="no-external-icon">R script</a><a href="../../examples/cellreportr-cr-plot-foldchange/observations.csv" download="cellreportr-cr-plot-foldchange-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/cellreportr-cr-plot-foldchange/comparison.csv" download="cellreportr-cr-plot-foldchange-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/cellreportr-cr-plot-foldchange/comparison.png" download="cellreportr-cr-plot-foldchange-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(cellreportR)
+set.seed(2026)
+e <- cr_example_experiment(seed=2026,n_cells_per_well=24)
+dat <- merge(e$cells[c("cell_id","well","marker_1")],e$design,by="well")
+res <- cr_test_all(e,"marker_1","Untreated",level="replicate")
+fig <- cr_plot_foldchange(res)
+z <- fig$data
+tab <- dplyr::transmute(z,Group=treatment,Log2=median_log2_fc,Ratio=2^median_log2_fc)
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Use the span on the log scale to recover the ratio of the largest displayed fold change to the smallest.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+2^diff(range(x$Log2))
+```
+
+The result from the supplied file is **7.542475**. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## Fold changes and the normalisation step
+
+### `cr_fold_change()`
+
+For individual cells and for analysis units, we calculate log2 fold changes relative to one pooled reference value obtained from the control group.
+
+The calculation pools the controls across the entire experiment. If control values differ systematically between plates, runs or acquisition days, standardise each cell against the control of its own batch, as pooling combines the different batches in a single reference.
+
+### `cr_normalize()`
+
+Normalisation is performed separately for each channel. The normalised values replace the original channel column in `cells`.
+
+With `"background"`, the background is subtracted separately for each well using `cr_background_subtract()` and the percentile method (5th percentile).
+
+`"control"` divides each cell's intensity by the median intensity of cells assigned to `control_group`, then takes the log2 ratio.
+
+With `"quantile"`, the empirical distribution of each well is mapped to the global quantile distribution. Missing values remain missing and do not enter the denominator used to determine the empirical ranks within that well.
+
+All five methods use a single, pooled reference for the whole experiment and overwrite the channel in place. When the reference has to be the control of each cell's own batch -- the usual situation once several plates, runs or acquisition days are involved -- use `cr_standardize_batch()` instead, which adds new columns rather than overwriting the measured signal.
+
+## Further reading
+
+- [Reading an effect-size forest alongside raw variation](../spatial-imaging/cellreportr-cr-plot-effect-sizes.qmd)
+- [Reading position patterns on a plate map](../spatial-imaging/cellreportr-cr-plot-plate.qmd)
+- [cellreportR in the package guide](../../methods.qmd#cellreportr) · [source for the example version](https://github.com/CTTIR/cellreportR/tree/8ae2f3ba87752903ccbc12aa6d1ce5bf38952ee5) · [R package versions](../../examples/packages.csv)
+- cellreportR documentation · [`cr_fold_change()`](https://github.com/CTTIR/cellreportR/blob/a9997fc47801b426d1357d38e42f84bf8c2623d1/man/cr_fold_change.Rd) · [`cr_normalize()`](https://github.com/CTTIR/cellreportR/blob/a9997fc47801b426d1357d38e42f84bf8c2623d1/man/cr_normalize.Rd)

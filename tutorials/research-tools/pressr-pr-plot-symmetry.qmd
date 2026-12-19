@@ -1,0 +1,149 @@
+---
+title: "Reversing the reference side in a symmetry index · pressR"
+date: "2026-12-18"
+date-modified: "2026-12-19"
+description: "Which feature of an asymmetry changes sign when the sides are swapped?"
+categories:
+  - "Research Tools in R"
+  - pressR
+  - purrr
+---
+
+## Which feature of an asymmetry changes sign when the sides are swapped?
+
+The paired bars represent four summaries of a single synthetic pressure trial. For each pair the script subtracts the first value from the second and divides by their average. Multiplication by one hundred expresses the signed difference as a percentage of that average.
+
+![Reversing the reference side in a symmetry index](../../examples/pressr-pr-plot-symmetry/detail.png){width=95%}
+
+## Inspect the comparison
+
+Use `pressR::pr_plot_symmetry()` to follow the example. The first minimum of Reverse is 2.079114 at Quantity contact area. The maximum is 13.22089 at Quantity force.
+
+Open **Explore relationships** and select Absolute vertically. Switch the horizontal choice between row number and Reverse. Row number preserves the order of the table, with equal space between entries. Selecting a measured variable instead places the points according to their numeric separation.
+
+## Interpretation and a second experiment
+
+Reversing side order flips the sign but preserves the magnitude. A large percentage may arise from a small denominator, so retain the two original bar heights as well. If the pair sums to zero the index is undefined. Display the raw pair in that case instead of forcing a percentage.
+
+## Comparing records of unequal duration
+
+A direct average of sampled values gives equal weight to samples. At a constant rate this approximates equal time weighting. With irregular time stamps, weight each segment by its duration and state how gaps were treated. For cycles of different lengths, first decide whether the target is a typical cycle or a typical second. Equal weighting of cycle summaries and pooling all samples give different answers when duration and amplitude vary together. Compare both summaries on a pair of cycles with deliberately unequal lengths.
+
+## Reproduce the result in R
+
+The accompanying extract contains 2 rows with the following fields in file order — `side`, `value`. When run in an empty directory, the R script also saves a separate view as detail.png. Retain both figures alongside the results table to compare the original display with its numerical summary.
+
+The data preparation, calculation and ggplot2 panel are provided in the downloadable R file. To verify the numerical results, compare the saved table with the values reported above, retaining the original row order. In an interactive R session with plotly installed, the final call provides a second view. Point labels appear on hover.
+
+<!-- lab:start -->
+
+## Figure, data and script {#example-comparison}
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Explore pr_plot_symmetry() with pressR">
+<h3>Explore pr_plot_symmetry() with pressR</h3>
+<img class="example-static" loading="lazy" src="../../examples/pressr-pr-plot-symmetry/comparison.png" alt="Forward, Reverse, Absolute by Quantity. Values are listed in the following table.">
+<details><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table aria-label="Forward, Reverse, Absolute by Quantity"><thead><tr><th scope="col">Quantity</th><th scope="col">Forward</th><th scope="col">Reverse</th><th scope="col">Absolute</th></tr></thead><tbody>
+<tr><th scope="row">peak</th><td>-11.58248</td><td>11.58248</td><td>11.58248</td></tr>
+<tr><th scope="row">mean</th><td>-11.14944</td><td>11.14944</td><td>11.14944</td></tr>
+<tr><th scope="row">force</th><td>-13.22089</td><td>13.22089</td><td>13.22089</td></tr>
+<tr><th scope="row">contact_area</th><td>-2.079114</td><td>2.079114</td><td>2.079114</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/pressr-pr-plot-symmetry/example.R" download="pressr-pr-plot-symmetry-example.R" class="no-external-icon">R script</a><a href="../../examples/pressr-pr-plot-symmetry/observations.csv" download="pressr-pr-plot-symmetry-observations.csv" class="no-external-icon">Example data CSV</a><a href="../../examples/pressr-pr-plot-symmetry/comparison.csv" download="pressr-pr-plot-symmetry-comparison.csv" class="no-external-icon">Results CSV</a><a href="../../examples/pressr-pr-plot-symmetry/comparison.png" download="pressr-pr-plot-symmetry-comparison.png" class="no-external-icon">Figure PNG</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(pressR)
+set.seed(2026)
+trial <- pr_example_trial("saddle_horse",seed=2026)
+fig <- pr_plot_symmetry(trial)
+dat <- as.data.frame(fig$data)
+tab <- purrr::map_dfr(c("peak_pressure","mean_pressure","force","contact_area"),function(p) {
+  v <- pr_plot_symmetry(trial,parameter=p)$data$value
+  delta <- 200*diff(v)/sum(v)
+  data.frame(Quantity=sub("_pressure","",p),Forward=delta,Reverse=-delta,Absolute=abs(delta))
+})
+ggplot2::ggsave("detail.png", fig, width = 8, height = 4.8, dpi = 130, bg = "white")
+
+# Preserve the coordinates used by the linked charts.
+stopifnot(is.data.frame(dat), nrow(dat) > 0, is.data.frame(tab),
+          nrow(tab) >= 2, nrow(tab) <= 64, ncol(tab) >= 3,
+          ncol(tab) <= 5, !anyDuplicated(tab[[1]]),
+          all(vapply(tab[-1], is.numeric, logical(1))),
+          all(is.finite(as.matrix(tab[-1]))))
+print(tab, row.names = FALSE, digits = 6)
+write.csv(dat, "observations.csv", row.names = FALSE)
+write.csv(tab, "comparison.csv", row.names = FALSE)
+
+# Keep the tabulated order even for discrete categories.
+panels <- utils::stack(tab[-1])
+panels$case <- rep(seq_len(nrow(tab)), ncol(tab) - 1L)
+at <- unique(round(seq(1, nrow(tab), length.out = min(7, nrow(tab)))))
+chart <- ggplot2::ggplot(panels, ggplot2::aes(x = case, y = values)) +
+  ggplot2::geom_segment(ggplot2::aes(xend = case, yend = 0),
+                        colour = "#93c3c4", linewidth = .85) +
+  ggplot2::geom_point(shape = 21, size = 3.2, stroke = .45,
+                      fill = "#00756f", colour = "#123942") +
+  ggplot2::scale_x_continuous(breaks = at, labels = tab[[1]][at]) +
+  ggplot2::facet_wrap(~ ind, scales = "free_y", ncol = 1) +
+  ggplot2::labs(x = names(tab)[1], y = NULL) +
+  ggplot2::theme_minimal(base_size = 12) +
+  ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, face = "bold"),
+                 panel.grid.major.x = ggplot2::element_blank(),
+                 panel.grid.minor = ggplot2::element_blank())
+ggplot2::ggsave("comparison.png", chart, width = 8.6,
+                height = 2.45 * (ncol(tab) - 1), dpi = 145, bg = "white")
+if (interactive() && requireNamespace("plotly", quietly = TRUE)) {
+  print(plotly::ggplotly(chart))
+}
+```
+
+:::
+
+<!-- lab:end -->
+
+## A check from the results file
+
+Check that forward and reverse percentages cancel for every quantity.
+
+```r
+x <- read.csv("comparison.csv", check.names = FALSE)
+max(abs(x$Forward+x$Reverse))
+```
+
+The result is zero to within a tolerance of one ten-billionth. Small differences in the last digits can arise when converting decimal text back to floating point numbers. Only the exported results are required to repeat this calculation in a fresh R session. Save the results CSV as `comparison.csv` in the working directory. The calculation uses the values in this file directly. With the rounded values shown above, the last digits may differ.
+
+## The reference side and symmetry maps
+
+**`pr_calc_symmetry_index()`**
+
+For a given parameter, the symmetry index (SI%) compares the values on the left and right sides of the layout. `SI = (L - R) / (0.5 * (L + R)) * 100`.
+
+### `pr_symmetry_sensitivity()`
+
+To assess how far the symmetry estimate depends on the boundaries of the region of interest, the function repeats `pr_calc_symmetry_map()` for each mask scheme in the list and returns one row per scheme, so this dependence can be reported alongside the estimate.
+
+The stability of a left/right comparison depends on the mask used to define the two regions. Excluding dead sensors, restricting to a band, or thresholding on contact frequency all change which cells are compared, and each of those choices can move the index by more than the effect being reported. Since the per-sensor map is calculated once and reused across schemes, reporting the spread of the estimates requires little additional computation and makes the choice of mask explicit.
+
+### `pr_calc_symmetry_map()`
+
+The classic asymmetry index `(L - R) / (0.5 * (L + R)) * 100` is calculated from the per-sensor map for the recording as a whole, without calculating a separate index for each frame. Negative values are right-biased, positive values left-biased, and zero is symmetric.
+
+`L` and `R` are the respective means of the per-sensor map across the left and right sensors within the region of interest. As the map is calculated first, the index describes the distribution of load over the entire recording and does not identify the location of the highest reading in a single frame, making it the counterpart of the frozen `pr_calc_symmetry_index()`, which averages within frames.
+
+`"loaded"` averages only the sensors whose map value is above zero. The resulting index describes the intensity of loading irrespective of the number of loaded cells and is usually much closer to zero because a side that loses contact area retains its loading intensity.
+
+The index is undefined when both sides are zero; that case returns `0`, as `pr_calc_symmetry_index()` does.
+
+The two sides need not contain the same number of sensors. If the numbers differ, the mask itself accounts for part of the index, as illustrated by `pr_mask_mirror_balance()` and `pr_symmetry_sensitivity()`.
+
+## Further reading
+
+- [Comparing pressure-centre paths across repeated cycles](../research-tools/pressr-pr-plot-cop-butterfly.qmd)
+- [Separating area during contact from time in contact](../research-tools/pressr-pr-plot-contact-area.qmd)
+- [pressR in the package guide](../../methods.qmd#pressr) · [source for the example version](https://github.com/CTTIR/pressR/tree/d20b840753697b3d8324fe8a73f2fbce3a31623d) · [R package versions](../../examples/packages.csv)
+- pressR documentation · [`pr_calc_symmetry_index()`](https://github.com/CTTIR/pressR/blob/ce204fc9c9621ad0c7f3309d933fbc47bb0fb67a/man/pr_calc_symmetry_index.Rd) · [`pr_symmetry_sensitivity()`](https://github.com/CTTIR/pressR/blob/3fe309ea5c112b9ceec4d503b036ab92fbedd030/man/pr_symmetry_sensitivity.Rd) · [`pr_calc_symmetry_map()`](https://github.com/CTTIR/pressR/blob/3fe309ea5c112b9ceec4d503b036ab92fbedd030/man/pr_calc_symmetry_map.Rd)
