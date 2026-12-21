@@ -1,0 +1,146 @@
+---
+title: "Drift in an independent series"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "What would a local shift in the spectrum do to an unchanged prediction rule?"
+categories:
+  - Spectral Imaging
+  - image-analysis
+  - workflow
+---
+
+## What would a local shift in the spectrum do to an unchanged prediction rule?
+
+Reconstruct the original model and its allocation before applying an offset. In the script the offsets refer to the measured log inverse reflectance scale. Each column of the error matrix refers to the same 15 samples in the same order. The first column must agree with the unmodified predictions.
+
+For each bootstrap draw, sample 15 identifiers with replacement. Keep the same identifiers across offsets within that draw. The two limits are percentiles of the resampled mean signed errors. They describe variation over the retained samples conditional on the fitted model and the particular imposed shift.
+
+## Reconstruct the comparison
+
+Start with four errors whose mean is zero. Add the same constant to every observation. The mean signed error increases by that constant. Squaring the errors also adds a term proportional to the square of the constant. Since the initial mean is zero, the cross term vanishes after averaging. The root mean square error consequently changes even though the ranking is preserved.
+
+```r
+e <- c(-.2,.1,.2,-.1)
+out <- data.frame(Offset = c(0,.1,.2,.4))
+out$Bias <- sapply(out$Offset, function(z) mean(e+z))
+out$RMSE <- sapply(out$Offset, function(z) sqrt(mean((e+z)^2)))
+print(out)
+```
+
+## Read the figure
+
+At the largest offset the mean error falls to about minus 1.74 octane units. In the map blue indicates a negative deviation and orange a positive one. The common range on either side of zero lets us compare the rows directly. A uniform blue shift is consistent with the direction of the imposed change. The horizontal pattern also shows which samples already had a relatively large deviation at baseline.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Drift in an independent series">
+<h3>Drift in an independent series</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/new-series-drift/comparison.png" alt="Sample errors at five imposed offsets and bootstrap limits for mean bias.">
+<details open><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Offset</th><th scope="col">Bias</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">RMSE</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>-0.06416201</td><td>-0.2109647</td><td>0.08243333</td><td>0.300336</td></tr>
+<tr><th scope="row">0.003</th><td>-0.273512</td><td>-0.4203147</td><td>-0.1269166</td><td>0.4011156</td></tr>
+<tr><th scope="row">0.006</th><td>-0.4828619</td><td>-0.6296647</td><td>-0.3362666</td><td>0.5650138</td></tr>
+<tr><th scope="row">0.012</th><td>-0.9015619</td><td>-1.048365</td><td>-0.7549665</td><td>0.9481027</td></tr>
+<tr><th scope="row">0.024</th><td>-1.738962</td><td>-1.885764</td><td>-1.592366</td><td>1.76354</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/new-series-drift/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/new-series-drift/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/new-series-drift/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/new-series-drift/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+data(gasoline, package = "pls")
+set.seed(714)
+id <- rep(1:60, each = 3)
+x <- gasoline$NIR[id, ] + matrix(rnorm(length(id)*401, sd = .0002), nrow = length(id))
+y <- gasoline$octane[id]
+fold <- rep(sample(rep(1:5, length.out = 45)), each = 3)
+development <- which(id <= 45)
+test <- which(id > 45)
+stopifnot(!length(intersect(id[test], id[development])))
+fit <- function(i) pls::plsr(y ~ X, data = list(y = y[i], X = x[i, ]),
+                              ncomp = 6, method = "simpls")
+loss <- matrix(NA_real_, 45, 6)
+for (f in 1:5) {
+  a <- development[fold != f]
+  b <- development[fold == f]
+  z <- predict(fit(a), newdata = list(X = x[b, ]), ncomp = 1:6)[,1,]
+  err <- rowsum(z - y[b], id[b]) / 3
+  loss[sort(unique(id[b])), ] <- err^2
+}
+k <- which.min(colMeans(loss))
+model <- fit(development)
+estimate <- function(X) {
+  z <- predict(model, newdata = list(X = X), ncomp = k)
+  drop(rowsum(matrix(z, ncol = 1), id[test]) / 3)
+}
+target <- gasoline$octane[46:60]
+pred <- estimate(x[test, ])
+
+wave <- seq(900,1700,2)
+delta <- c(0,.003,.006,.012,.024)
+pattern <- exp(-((wave - 1210)/25)^2)
+errors <- sapply(delta, function(d) {
+  estimate(sweep(x[test, ], 2, d*pattern, "+")) - target
+})
+obs <- data.frame(Sample = 46:60, errors)
+indices <- replicate(1000, sample.int(15, 15, replace = TRUE))
+bounds <- apply(errors, 2, function(e) {
+  quantile(colMeans(matrix(e[indices], 15)), c(.025,.975))
+})
+tab <- data.frame(Offset = delta, Bias = colMeans(errors),
+                  Low = bounds[1, ], High = bounds[2, ],
+                  RMSE = sqrt(colMeans(errors^2)))
+stopifnot(isTRUE(all.equal(errors[,1], pred-target)))
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 2), mar = c(4.5, 4.4, 3, 1))
+cap <- max(abs(errors))
+image(46:60, seq_along(delta), errors, zlim = c(-cap,cap),
+      col = colorRampPalette(c(ink[4], "#0c1930", ink[2]))(201),
+      yaxt = "n", xlab = "Sample", ylab = "Offset", main = "Signed error")
+axis(2, seq_along(delta), delta, cex.axis = .8)
+plot(delta, tab$Bias, ylim = range(bounds, 0), type = "b", pch = 19,
+     col = ink[1], xlab = "Peak offset", ylab = "Bias", main = "Sample bootstrap")
+segments(delta, tab$Low, delta, tab$High, col = ink[1], lwd = 2)
+abline(h = 0, col = "white", lty = 2)
+invisible(dev.off())
+```
+
+:::
+
+## Check whether the errors move in parallel
+
+Each assessment spectrum received the same additive perturbation. For a fixed linear rule the resulting difference in the prediction depends on the fitted coefficients and the perturbation alone. It should therefore be constant across samples. Subtract the baseline column from the last column of the error table. Report the range of these paired changes and compare it with the range of the original errors. A change in the spread after shifting all rows equally might indicate a nonlinear preprocessing step or a refit on the altered observations. Revisit the order of operations before interpreting such a result.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+change <- d[[ncol(d)]] - d[[2]]
+range(change)
+stopifnot(diff(range(change)) < 1e-8)
+```
+
+## Change one assumption
+
+Move the centre from 1210 to 1600 nm while retaining the amplitude and width. A different response identifies a region to investigate in a reference scan. It does not identify a defective component of the instrument. Retain the original predictions, the shift parameters and the sample allocation with the exported table. An adjustment learned from these outcomes would require further independent assessment.
+
+## Data and software
+
+J. H. Kalivas (1997), Two Data Sets of Near Infrared Spectra, Chemometrics and Intelligent Laboratory Systems 37, 255–259. K. H. Liland, B. H. Mevik and R. Wehrens provide the [gasoline data](https://search.r-project.org/CRAN/refmans/pls/html/gasoline.html) and the [pls implementation](https://doi.org/10.32614/CRAN.package.pls).
+
+[Chapter 12 of Hyperspectral Imaging in R](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-12-new-series-drift.html) gives the smaller calculation with a table you can explore.
+
+[Previous · Keeping repeated spectra together in validation](grouped-spectral-validation.qmd)

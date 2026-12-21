@@ -1,0 +1,126 @@
+---
+title: "Checking a cell table against a labelled mask"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "What is lost when we discard every object that touches the image border?"
+categories:
+  - Spatial Image Analysis
+  - segmantR
+  - image-analysis
+  - workflow
+---
+
+## What is lost when we discard every object that touches the image border?
+
+Use the first image and mask distributed with cytomapper. Extract the H3 channel and identify all labels present in the first and last rows and columns. For each positive label, retain its area, mean signal and border indicator. The independent threshold in segmantR uses the same H3 channel after division by its maximum. The minimum region size is five pixels.
+
+In the left panel the supplied object labels have different colours. The white contour outlines the threshold result. For each supplied label calculate the fraction of its pixels covered by this second mask. This fraction measures coverage of a labelled region by the thresholded signal. It gives no penalty for positive pixels outside the region.
+
+## Reconstruct the comparison
+
+In a row of seven pixels the first belongs to the background. Three pixels carry label 3, two carry label 8 and one carries label 11. Sum the intensities within each label before dividing by its pixel count. The background reading of 50 contributes to none of these means. The sum of the three areas is six. This equality is a simple way to detect inadvertent duplication after joining measurements to labels.
+
+```r
+id <- c(0,3,3,3,8,8,11)
+v <- c(50,6,9,6,7,9,2)
+out <- aggregate(cbind(Area = rep(1,6), Signal = v[-1]), list(ID = id[-1]), sum)
+out$Mean <- out$Signal/out$Area
+print(out)
+```
+
+## Read the figure
+
+Of the 113 objects, 37 touch the crop boundary. Their mean area is about 38 pixels, compared with about 65 in the interior. Mean H3 intensity follows the opposite ordering. Exclusion on geometric grounds can therefore affect the signal distribution used later for phenotyping.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Checking a cell table against a labelled mask">
+<h3>Checking a cell table against a labelled mask</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/mask-label-table/comparison.png" alt="Object labels and threshold outlines beside the area and overlap of individual objects.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">edge</th><th scope="col">area</th><th scope="col">meanH3</th><th scope="col">overlap</th><th scope="col">Objects</th></tr></thead><tbody>
+<tr><th scope="row">FALSE</th><td>64.56579</td><td>10.71465</td><td>0.02871561</td><td>76</td></tr>
+<tr><th scope="row">TRUE</th><td>37.94595</td><td>12.44201</td><td>0.04341818</td><td>37</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mask-label-table/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/mask-label-table/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/mask-label-table/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/mask-label-table/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+suppressPackageStartupMessages(library(cytomapper))
+data(pancreasImages, package = "cytomapper")
+data(pancreasMasks, package = "cytomapper")
+channels <- channelNames(pancreasImages)
+img <- as.array(pancreasImages[[1]])
+mask <- as.matrix(pancreasMasks[[1]])
+stopifnot(identical(dim(mask), dim(img)[1:2]), channels[1] == "H3")
+
+a <- img[, , 1]
+threshold <- segmantR::sg_segment_threshold(
+  segmantR::new_sg_image(a/max(a)), method = "otsu",
+  min_area = 5L, morphology = list(open = 1L, fill_holes = TRUE))$labels
+ids <- sort(unique(c(mask[mask > 0])))
+edge <- unique(c(mask[c(1,100), ], mask[, c(1,100)]))
+obs <- do.call(rbind, lapply(ids, function(id) {
+  take <- mask == id
+  data.frame(id, edge = id %in% edge, area = sum(take), meanH3 = mean(a[take]),
+             overlap = mean(threshold[take] > 0))
+}))
+tab <- aggregate(cbind(area, meanH3, overlap) ~ edge, obs, mean)
+tab$Objects <- as.integer(table(obs$edge))
+stopifnot(sum(obs$area) == sum(mask > 0))
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 2), mar = c(3, 2, 3, 1))
+z <- matrix(match(mask, ids, nomatch = 0), 100)
+image(z, axes = FALSE, asp = 1, main = "Object identities",
+      col = c("#08162c", hcl.colors(length(ids), "Dynamic")))
+contour(threshold > 0, levels = .5, drawlabels = FALSE, col = "white", add = TRUE)
+plot(obs$area, obs$overlap, pch = 21, bg = ink[1+obs$edge], col = NA,
+     main = "Fraction inside the threshold mask", xlab = "Pixels", ylab = "")
+legend("bottomright", c("Interior", "Border"), pch = 19, col = ink[1:2],
+       text.col = "white", bty = "n", bg = "#08162c")
+invisible(dev.off())
+```
+
+:::
+
+## Weight the measurements by area
+
+The mean of the cell means gives equal weight to all recorded labels. The mean over the labelled pixels gives larger objects more weight. To recover the latter from a cell table multiply each mean by the number of pixels entering it, add the products and divide by the total area. This operation is valid here because all the pixels entering a label have equal physical area and each recorded mean uses that full mask. If a feature excluded saturated pixels, the count for the feature would have to replace the object area.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+sapply(split(d, d$edge), function(x) {
+  c(equal = mean(x$meanH3), area = weighted.mean(x$meanH3, x$area))
+})
+```
+
+## Change one assumption
+
+Increase the minimum area and repeat the threshold calculation. The supplied labels and their areas should remain fixed. If the overlap falls to zero inspect the threshold mask before interpreting the result. A nuclear signal occupies only part of many labelled regions. Establish which compartment each mask is meant to represent before using one to evaluate the other.
+
+## Data and software
+
+[Damond et al. (2019)](https://doi.org/10.1016/j.cmet.2018.11.014) published the imaging mass cytometry study. [Eling, Damond, Hoch and Bodenmiller](https://doi.org/10.1093/bioinformatics/btaa1061) made a small, documented subset available through [cytomapper](https://bioconductor.org/packages/cytomapper/).
+
+[Pau et al. (2010)](https://doi.org/10.1093/bioinformatics/btq046) developed EBImage, the image infrastructure underlying these crops.
+
+[segmantR · R. Heller and contributors](https://github.com/CTTIR/segmantR/tree/6e707d8ab0111d1b10f2859c98ef88848e2b9752) provide the package interface used here.
+
+[Chapter 8 of Spatial Image Analysis in R](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-08-mask-label-table.html) gives the smaller calculation with a table you can explore.
+
+[Previous · Correcting a translated marker image](multiplex-channel-shift.qmd) · [Next · A protein assay in Seurat and SpatialExperiment](seurat-protein-assay.qmd)

@@ -1,0 +1,116 @@
+---
+title: "Review a Delphi round in delphyR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Read the study and panel views, distinguish saved ratings from submissions and reproduce a consensus decision."
+categories:
+  - Research Tools in R
+  - delphyr
+  - shiny
+  - consensus
+---
+
+## Who entered the denominator?
+
+A panel member has saved a rating for every statement. The study overview still shows an outstanding submission. Before asking the participant to repeat the work, compare the state of the individual responses with the state of the round. The application records these two events separately.
+
+## The study view
+
+Choose the synthetic study and inspect Setup. Check the version of the study information, the groups in the panel and the version of the questionnaire. In Protocol examine the scale anchors, the range counted as agreement, the required number of responses and the rule for combining groups. A later change of wording should remain distinguishable from the version used for an earlier round.
+
+![Study management in delphyR. The first demonstration round is open.](../examples/44-delphi-round/app.png){width=100%}
+
+[Open the study screenshot](../examples/44-delphi-round/app.png)
+
+In Rounds and analysis select the round before reviewing the instrument and enrolment. Compare its deadline with the intended observation period. The study team records a reason for each transition from preparation through review and opening to closure. Panel import and Invitations cover the composition of the panel. Communications lists the material prepared for the participants. The example uses fictional entries throughout.
+
+## The panel view
+
+Select the study under My participation, read the information and record a decision about participation. Load the open round. The twelve statements in this example occupy two blocks. Show block changes the set of visible questions. The scale runs from one to nine. Read the direction of the scale before selecting a rating.
+
+![The participant view of the same round. Each item has a response type and a rating.](../examples/44-delphi-round/panel.png){width=100%}
+
+[Open the panel screenshot](../examples/44-delphi-round/panel.png)
+
+Unable to judge, abstention and an unanswered item have separate meanings. A numerical zero would introduce an observation outside the scale. Wait for the confirmation below a changed field or use Save now. Reopen the previous block to check the stored answers. The last step submits the round explicitly. Ending participation is a different decision.
+
+## From closure to feedback
+
+After closure the study team freezes the round before requesting analysis. Check operation reports progress. In Editorial review compare the proposed wording and decision with the distribution, keeping a record of changes to the statement. A new round can use the released feedback. Compare like versions across rounds or state why the revised item remains comparable.
+
+Documentation describes the available records. In Exports select the purpose and the material needed for the comparison. History gives the sequence of changes. When the number of participants differs across rounds, compare those responding twice with all respondents in each round before attributing a shift to a change of opinion.
+
+## Repeat the decision in R
+
+The screenshots come from the same open demonstration round. For a numerical check we use a separate, completed example from the package. The following installation selects the illustrated revision. The calculation works in an ordinary R session. For the two Shiny views follow the [local demonstration instructions](https://github.com/CTTIR/delphyR/tree/19ebb4530cfdf68433469a86baa22fc2ce2ea89c#run-the-local-application). The study service and its worker support the separate manager and panel sessions.
+
+```r
+remotes::install_github("CTTIR/delphyR@19ebb4530cfdf68433469a86baa22fc2ce2ea89c", subdir = "packages/delphyr")
+```
+
+Ten valid responses enter the pooled calculation. Seven are at least seven, two lie in the middle range and one is in the disagreement range. The median is 7.5. The pooled decision is inclusion under the rule supplied with this example. All ten ratings come from one group. There is no information on the second group. A rule requiring sufficient observations in every designated group would leave the decision open.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="How do the ratings add up?">
+<h3>How do the ratings add up?</h3>
+<img class="example-static" loading="lazy" src="../examples/44-delphi-round/comparison.png" alt="Ratings from one to nine, their frequencies and the number at or above each score.">
+<details open><summary>Results table · 9 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">value</th><th scope="col">n</th><th scope="col">AtOrAbove</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>10</td></tr>
+<tr><th scope="row">2</th><td>0</td><td>9</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>9</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>9</td></tr>
+<tr><th scope="row">5</th><td>0</td><td>8</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>8</td></tr>
+<tr><th scope="row">7</th><td>2</td><td>7</td></tr>
+<tr><th scope="row">8</th><td>2</td><td>5</td></tr>
+<tr><th scope="row">9</th><td>3</td><td>3</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/44-delphi-round/example.R" download="44-delphi-round-example.R" class="no-external-icon">R script</a><a href="../examples/44-delphi-round/observations.csv" download="44-delphi-round-observations.csv" class="no-external-icon">Data</a><a href="../examples/44-delphi-round/comparison.csv" download="44-delphi-round-comparison.csv" class="no-external-icon">Results</a><a href="../examples/44-delphi-round/comparison.png" download="44-delphi-round-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+library(delphyr)
+snapshot <- demo_snapshot()
+a <- analyse_round(snapshot)
+obs <- snapshot$data[c("item_code","group_code","submitted","answer_status","value_integer")]
+tab <- subset(a$distributions, stratum == "overall", select = c(value, n))
+tab$AtOrAbove <- rev(cumsum(rev(tab$n)))
+stopifnot(sum(tab$n) == 10, tab$AtOrAbove[tab$value == 7] == 7)
+print(a$denominators)
+print(a$decisions)
+print(a$missingness)
+feedback <- prepare_feedback(a)
+validate_feedback(feedback)
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "How do the ratings add up?", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+R. Heller, [delphyr 0.2.0](https://github.com/CTTIR/delphyR/tree/19ebb4530cfdf68433469a86baa22fc2ce2ea89c/packages/delphyr), supplied the synthetic study and snapshot. [Shiny](https://shiny.posit.co/r/) provides the two interfaces. The frequency comparison uses [ggplot2](https://ggplot2.tidyverse.org/).
+
+[Analyse a completed round](../tutorials/research-tools/delphyr-analyse-round.qmd) · [All application guides](index.qmd)

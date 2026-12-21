@@ -1,0 +1,133 @@
+---
+title: "Seurat communities and a fixed marker rule"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "How often do cells in the same community cross the same marker threshold?"
+categories:
+  - Spatial Image Analysis
+  - gatekeepR
+  - Seurat
+  - image-analysis
+  - workflow
+---
+
+## How often do cells in the same community cross the same marker threshold?
+
+Scale the five transformed protein measurements across cells. Use three principal components and construct the nearest neighbour graph in Seurat with twelve candidate neighbours. Fix the resolution and the random seed for the community calculation. Keep the order of the cell identifiers through each operation. In a separate calculation apply gatekeepR to the transformed PIN values before scaling.
+
+The same component coordinates appear twice. The left panel colours points by community and the right panel by the fixed rule. Reading across the panels requires that each point keeps its position. The table gives the fraction called high and the mean transformed PIN intensity within each community.
+
+## Reconstruct the comparison
+
+Take six transformed intensities and move a strict cutoff from 0.75 to 1.50. The number above the boundary falls from five to one. Draw the observed intensities on a line and mark each boundary. An apparently substantial change in prevalence can come from several observations in a narrow interval. Inspect ties separately if any reading coincides with the proposed threshold.
+
+```r
+x <- c(0, .8, 1.1, 1.2, 1.3, 3)
+out <- data.frame(Cutoff = c(.75,1,1.25,1.5))
+out$High <- vapply(out$Cutoff, function(k) sum(x > k), 0L)
+print(out)
+```
+
+## Read the figure
+
+The largest high fraction is about 0.98 in a community of 64 cells. Another community of 38 cells contains a mixture of states with a high fraction around 0.61. Community numbers have no order. Even the numeric label of an otherwise similar group can change after a software update. Use the membership and the distribution of measurements when comparing two runs.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Seurat communities and a fixed marker rule">
+<h3>Seurat communities and a fixed marker rule</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/seurat-graph-marker-calls/comparison.png" alt="Identical component coordinates coloured by graph community and by a marker threshold.">
+<details open><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">cluster</th><th scope="col">PIN</th><th scope="col">high</th><th scope="col">Cells</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.3417224</td><td>0.03947368</td><td>76</td></tr>
+<tr><th scope="row">1</th><td>0.2237169</td><td>0.02739726</td><td>73</td></tr>
+<tr><th scope="row">2</th><td>2.838143</td><td>0.984375</td><td>64</td></tr>
+<tr><th scope="row">3</th><td>0.2316901</td><td>0.01754386</td><td>57</td></tr>
+<tr><th scope="row">4</th><td>0.157069</td><td>0</td><td>54</td></tr>
+<tr><th scope="row">5</th><td>1.305639</td><td>0.6052632</td><td>38</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/seurat-graph-marker-calls/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/seurat-graph-marker-calls/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/seurat-graph-marker-calls/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/seurat-graph-marker-calls/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+data(pancreasSCE, package = "cytomapper")
+m <- SummarizedExperiment::assay(pancreasSCE, "counts")
+d <- as.data.frame(SummarizedExperiment::colData(pancreasSCE))
+stopifnot(identical(colnames(m), rownames(d)), !anyDuplicated(colnames(m)))
+xy <- as.matrix(d[, c("Pos_X", "Pos_Y")])
+
+protein <- asinh(m)
+assay <- SeuratObject::CreateAssay5Object(data = protein)
+obj <- Seurat::CreateSeuratObject(counts = assay, assay = "Protein", meta.data = d)
+layer <- SeuratObject::LayerData(obj, assay = "Protein", layer = "data")
+stopifnot(identical(dimnames(layer), dimnames(m)),
+          max(abs(as.matrix(layer) - protein)) < 1e-8)
+
+obj <- Seurat::ScaleData(obj, features = rownames(m), verbose = FALSE)
+obj <- Seurat::RunPCA(obj, features = rownames(m), npcs = 3,
+                      approx = FALSE, verbose = FALSE)
+obj <- Seurat::FindNeighbors(obj, dims = 1:3, k.param = 12, verbose = FALSE)
+obj <- Seurat::FindClusters(obj, resolution = .4, random.seed = 23, verbose = FALSE)
+pc <- SeuratObject::Embeddings(obj, "pca")
+cluster <- SeuratObject::Idents(obj)
+p <- t(protein["PIN", , drop = FALSE])
+high <- gatekeepR::gk_fixed_threshold_calls(p, c(PIN = 1), c(PIN = TRUE))
+stopifnot(identical(rownames(pc), rownames(p)), identical(names(cluster), rownames(p)))
+obs <- data.frame(id = rownames(pc), pc, cluster, PIN = p[,1], high = c(high == "HIGH"))
+tab <- aggregate(cbind(PIN, high) ~ cluster, obs, mean)
+tab$Cells <- as.numeric(table(cluster))
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+cols <- hcl.colors(nlevels(cluster), "Dark 3")
+for (i in 1:2) {
+  bg <- if (i == 1) cols[cluster] else ink[1 + obs$high]
+  plot(pc[,1:2], pch = 21, col = "#ffffff55", bg = bg, cex = 1.25,
+       main = c("Seurat communities", "PIN above cutoff in orange")[i])
+  if (i == 1) legend("topright", levels(cluster), col = cols, pch = 19,
+                     bty = "n", text.col = "white", ncol = 2)
+}
+invisible(dev.off())
+```
+
+:::
+
+## Change the boundary without refitting the graph
+
+Freeze the community memberships. Move the decision point for PIN through three plausible values on the transformed scale and count the fraction above each boundary. An apparent pairing of one group with a single marker state may weaken substantially over a small range of cutoffs. The graph remains identical here. Only the criterion used to describe its membership changes. This distinction helps when explaining differences between an unsupervised partition and a set of prespecified marker rules.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+cuts <- c(.75,1,1.25)
+sapply(cuts, function(t) tapply(d$PIN > t, d$cluster, mean))
+```
+
+## Change one assumption
+
+Repeat the graph calculation after omitting PIN from scaling and principal component estimation. Leave the marker rule unchanged. A drop in agreement indicates how much the original comparison relied on the marker being present on both sides. The exercise assigns no biological meaning to the communities. Such an interpretation needs additional evidence from outside the fitted graph.
+
+## Data and software
+
+[Damond et al. (2019)](https://doi.org/10.1016/j.cmet.2018.11.014) published the imaging mass cytometry study. [Eling, Damond, Hoch and Bodenmiller](https://doi.org/10.1093/bioinformatics/btaa1061) made a small, documented subset available through [cytomapper](https://bioconductor.org/packages/cytomapper/).
+
+The Satija Lab and collaborators developed Seurat and its assay and graph infrastructure. Their work makes it possible to keep cell identity across several representations. See [Satija et al. (2015)](https://doi.org/10.1038/nbt.3192), [Hao et al. (2021)](https://doi.org/10.1016/j.cell.2021.04.048), [Hao et al. (2023)](https://doi.org/10.1038/s41587-023-01767-y) and the [Seurat guide to imaging data](https://satijalab.org/seurat/articles/spatial_vignette_2).
+
+[gatekeepR · R. Heller and contributors](https://github.com/CTTIR/gatekeepR/tree/4571cb8511365e27d15aa3d4f1f47e5cceb5a011) provide the package interface used here.
+
+[Chapter 10 of Spatial Image Analysis in R](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-10-seurat-graph-marker-calls.html) gives the smaller calculation with a table you can explore.
+
+[Previous · A protein assay in Seurat and SpatialExperiment](seurat-protein-assay.qmd) · [Next · A neighbourhood comparison within each field](spatial-neighbour-null.qmd)

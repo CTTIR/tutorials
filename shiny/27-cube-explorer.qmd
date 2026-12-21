@@ -1,0 +1,109 @@
+---
+title: "Read a cube through its spectra · hyperspectR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "View band images and compare extracted spectra."
+categories:
+  - Research Tools in R
+  - shiny
+  - hyperspectR
+---
+
+## The question
+
+A yellow area on a band image can reflect a high value, a narrow display range or simply a change of palette. Before interpreting the colour, locate the corresponding wavelength and read one value on its original scale. Keep that location fixed while changing the display.
+
+![hyperspectR. Read a cube through its spectra. Application view.](../examples/27-cube-explorer/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/27-cube-explorer/app.png)
+
+## Working in the application
+
+Viewer opens the synthetic cube with 30 rows, 30 columns and 61 bands. Load cube accepts source files. For TIFF data compare the wavelength list with the metadata and specify the type of input value. Check the first and last wavelength before selecting Single Band. For a composite assign the red, green and blue wavelengths separately and record their order.
+
+In Spectra compare the mean curve with individual examples. Adjust the number displayed and export the values as CSV. In Indices select the formula, check both band positions where applicable and set the display limits. Compute the image. A colour scale expressed as a percentage only has meaning in conjunction with the selected index.
+
+Processing applies the selected operation with its window settings. Use a short smoothing window first and compare the resulting peak height with the original. Analysis can calculate principal components. Set the number before starting and use Cancel to stop a calculation that is still running. In Export choose a viewer image or cube separately from the numerical data.
+
+## Interpreting the display
+
+A PNG preserves the current appearance. The mean spectrum preserves a numeric value for each band but loses spatial variation. A cube preserves the link between the two. Reopening a figure cannot recover the wavelength assigned to a colour unless that information accompanies it.
+
+## Run the application in R
+
+The screenshot shows [hyperspectR at revision 379bb2ef](https://github.com/CTTIR/hyperspectR/tree/379bb2efe67c9640c68f40a4ec9d4f4477a00a7f). Open a fresh R project. The [package instructions](https://github.com/CTTIR/hyperspectR/blob/379bb2efe67c9640c68f40a4ec9d4f4477a00a7f/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/hyperspectR@379bb2efe67c9640c68f40a4ec9d4f4477a00a7f")
+```
+
+```r
+set.seed(37)
+app <- hyperspectR::hs_run_app(hyperspectR::hs_example_cube())
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Spatial spread within a band
+
+The exercise extracts seven bands spanning the example cube. Each has 900 values. Check the first mean of about 0.050 against a single column in the extract. The final band has a much larger mean near 0.70. Compare the standard deviations before deciding whether the spatial contrast has changed to the same extent. Repeat with all 61 bands and mark the band with the largest spatial spread.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Spatial spread within a band">
+<h3>Spatial spread within a band</h3>
+<img class="example-static" loading="lazy" src="../examples/27-cube-explorer/comparison.png" alt="Spatial spread within a band. The plotted values are listed in the table.">
+<details open><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Band</th><th scope="col">Mean</th><th scope="col">SD</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.0496195</td><td>0.009807629</td></tr>
+<tr><th scope="row">11</th><td>0.4762164</td><td>0.0104105</td></tr>
+<tr><th scope="row">21</th><td>0.4688267</td><td>0.0160481</td></tr>
+<tr><th scope="row">31</th><td>0.5651722</td><td>0.01246398</td></tr>
+<tr><th scope="row">41</th><td>0.6140789</td><td>0.01154126</td></tr>
+<tr><th scope="row">51</th><td>0.6605302</td><td>0.01041689</td></tr>
+<tr><th scope="row">61</th><td>0.700459</td><td>0.01010045</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/27-cube-explorer/example.R" download="27-cube-explorer-example.R" class="no-external-icon">R script</a><a href="../examples/27-cube-explorer/observations.csv" download="27-cube-explorer-observations.csv" class="no-external-icon">Data</a><a href="../examples/27-cube-explorer/comparison.csv" download="27-cube-explorer-comparison.csv" class="no-external-icon">Results</a><a href="../examples/27-cube-explorer/comparison.png" download="27-cube-explorer-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+cube <- hyperspectR::hs_example_cube()
+idx <- round(seq(1, dim(cube$data)[3], length.out = 7))
+obs <- data.frame(Pixel = 1:prod(dim(cube$data)[1:2]),
+                  matrix(cube$data[,,idx], ncol = length(idx)))
+tab <- data.frame(Band = idx, Mean = colMeans(obs[-1]),
+                  SD = vapply(obs[-1], stats::sd, numeric(1)))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Spatial spread within a band", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [hyperspectR](https://github.com/CTTIR/hyperspectR/tree/379bb2efe67c9640c68f40a4ec9d4f4477a00a7f).
+
+[hyperspectR · R. Heller and contributors](https://github.com/CTTIR/hyperspectR/tree/379bb2efe67c9640c68f40a4ec9d4f4477a00a7f). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spectral workflow](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-07-cube-orientation.html)
+
+[All application guides](index.qmd)

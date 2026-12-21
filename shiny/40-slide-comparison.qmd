@@ -1,0 +1,109 @@
+---
+title: "Check the area beneath a slide summary · bloodspottR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect simulated colour patches, masks and regional measurements."
+categories:
+  - Research Tools in R
+  - shiny
+  - bloodspottR
+---
+
+## The question
+
+Each demonstration slide contains twelve candidate spots. A count alone makes the slides look identical. One image covers a single square millimetre and another covers twenty five. Comparing the number of spots per square millimetre gives quite a different impression.
+
+![bloodspottR. Check the area beneath a slide summary. Application view.](../examples/40-slide-comparison/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/40-slide-comparison/app.png)
+
+## Working in the application
+
+Choose Load demonstration or import a prepared slide table or result file. The tissue, quality stratum and slide text filters restrict the visible set. Use Export filtered CSV to retain the rows behind a comparison. Clear the filters before reconciling the total with the imported table.
+
+In Slide viewer choose a slide or step through the list with Previous and Next. Select an image layer. Fit image restores the overview after zooming into a small object. Show annotations adds the recorded outlines. Select an annotation and compare its details with the Measurements panel. Refresh saved data reads the current result. The watch option follows further saved changes. Keep the revision fixed during a comparison.
+
+Overview summarises the visible slides. Slides retains the individual rows. Compare places the relevant measurements together. Methods and provenance records how the displayed results were produced. Check which quantities are measured areas and which are counts of candidates or events.
+
+## Interpreting the display
+
+The demonstration uses synthetic measurements. On the first slide a red area of 0.1 square millimetres occupies one percent of a tissue area of ten. A count of twelve there corresponds to a density of 1.2 per square millimetre. A change of viewing magnification leaves these values unchanged.
+
+## Run the application in R
+
+The screenshot shows [bloodspottR at revision e75ca108](https://github.com/CTTIR/bloodspottR/tree/e75ca108b8a917361903bf0f314a14f2e09f0494). Open a fresh R project. The [package instructions](https://github.com/CTTIR/bloodspottR/blob/e75ca108b8a917361903bf0f314a14f2e09f0494/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/bloodspottR@e75ca108b8a917361903bf0f314a14f2e09f0494")
+```
+
+```r
+set.seed(37)
+demo <- bloodspottR::bs_viewer_example()
+app <- bloodspottR::bs_app(demo$results, images = demo$images, launch = FALSE)
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## A denominator for each slide
+
+One of the eight rows has no measured red area. The extract retains it with a flag. For a direct comparison of both quantities we restrict the table to the seven complete rows. All seven have a red fraction of one percent. Candidate density ranges from 0.48 to 12 per square millimetre. To describe density alone, repeat the calculation including the eighth row if its count and tissue area are available.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A denominator for each slide">
+<h3>A denominator for each slide</h3>
+<img class="example-static" loading="lazy" src="../examples/40-slide-comparison/comparison.png" alt="A denominator for each slide. The plotted values are listed in the table.">
+<details open><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Slide</th><th scope="col">Percent</th><th scope="col">Density</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>1</td><td>1.2</td></tr>
+<tr><th scope="row">2</th><td>1</td><td>0.6</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>0.8</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>12</td></tr>
+<tr><th scope="row">5</th><td>1</td><td>1</td></tr>
+<tr><th scope="row">6</th><td>1</td><td>0.6666667</td></tr>
+<tr><th scope="row">7</th><td>1</td><td>0.48</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/40-slide-comparison/example.R" download="40-slide-comparison-example.R" class="no-external-icon">R script</a><a href="../examples/40-slide-comparison/observations.csv" download="40-slide-comparison-observations.csv" class="no-external-icon">Data</a><a href="../examples/40-slide-comparison/comparison.csv" download="40-slide-comparison-comparison.csv" class="no-external-icon">Results</a><a href="../examples/40-slide-comparison/comparison.png" download="40-slide-comparison-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+x <- bloodspottR::bs_viewer_example()$results$slides
+obs <- x[c("tissue_area_mm2","red_area_mm2","candidate_spots")]
+stopifnot(all(obs$tissue_area_mm2 > 0))
+obs$Recorded <- is.finite(obs$red_area_mm2)
+i <- which(obs$Recorded)
+tab <- data.frame(Slide = i, Percent = 100*obs$red_area_mm2[i]/obs$tissue_area_mm2[i],
+                  Density = obs$candidate_spots[i]/obs$tissue_area_mm2[i])
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "A denominator for each slide", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [bloodspottR](https://github.com/CTTIR/bloodspottR/tree/e75ca108b8a917361903bf0f314a14f2e09f0494).
+
+[bloodspottR · R. Heller and contributors](https://github.com/CTTIR/bloodspottR/tree/e75ca108b8a917361903bf0f314a14f2e09f0494). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

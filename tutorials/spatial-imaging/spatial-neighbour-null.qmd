@@ -1,0 +1,131 @@
+---
+title: "A neighbourhood comparison within each field"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Can perfect local agreement occur when cell position carries no information?"
+categories:
+  - Spatial Image Analysis
+  - phenoscapR
+  - image-analysis
+  - workflow
+---
+
+## Can perfect local agreement occur when cell position carries no information?
+
+Use the supplied cell coordinates and split rows by image before calculating distances. Check the first neighbour distance returned by phenoscapR against the distance obtained from FNN. We then retain six neighbours per centre and calculate the proportion sharing its threshold state. The sixth distance records the physical extent of that local comparison in coordinate units.
+
+For two states the quantity twice the product of their local proportions measures diversity. It is zero when all six neighbours agree with each other and reaches one half for a three to three split. A centre can differ from all its neighbours while their diversity remains zero.
+
+## Reconstruct the comparison
+
+With four points, list all pairwise distances once. Exclude each point from its own neighbourhood. A radius of one joins only the first two points. Increasing the radius to 1.5 includes a third point. The distant fourth point remains isolated until the radius reaches its nearest neighbour. A fixed number of neighbours would always give this last point a connection even across a large gap.
+
+```r
+xy <- cbind(c(0,1,2,7), c(0,0,1,1))
+D <- as.matrix(dist(xy))
+diag(D) <- Inf
+out <- data.frame(Radius = c(1,1.5,2.5,5.5))
+out$Edges <- sapply(out$Radius, function(r) sum(D <= r)/2)
+out$Isolated <- sapply(out$Radius, function(r) sum(rowSums(D <= r)==0))
+print(out)
+```
+
+## Read the figure
+
+In the first field about 88 percent of directed neighbour pairs agree. The permutation mean is about 61 percent. In the third field both values equal one. This is the single state case described above. The figure colours each centre by the diversity of the surrounding six cells. Edges are drawn between centres and can overlap where the relation is reciprocal.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A neighbourhood comparison within each field">
+<h3>A neighbourhood comparison within each field</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/spatial-neighbour-null/comparison.png" alt="Neighbour links within three separate images, with brighter points denoting greater local diversity.">
+<details open><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">image</th><th scope="col">agreement</th><th scope="col">null</th><th scope="col">diversity</th><th scope="col">distance</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>0.880531</td><td>0.6075436</td><td>0.1204523</td><td>16.05186</td></tr>
+<tr><th scope="row">2</th><td>0.7759563</td><td>0.4970138</td><td>0.2522769</td><td>15.28204</td></tr>
+<tr><th scope="row">3</th><td>1</td><td>1</td><td>0</td><td>14.63023</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/spatial-neighbour-null/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/spatial-neighbour-null/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/spatial-neighbour-null/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/spatial-neighbour-null/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+data(pancreasSCE, package = "cytomapper")
+m <- SummarizedExperiment::assay(pancreasSCE, "counts")
+d <- as.data.frame(SummarizedExperiment::colData(pancreasSCE))
+stopifnot(identical(colnames(m), rownames(d)), !anyDuplicated(colnames(m)))
+xy <- as.matrix(d[, c("Pos_X", "Pos_Y")])
+
+set.seed(59)
+measure <- function(i) {
+  x <- xy[i, ]
+  v <- asinh(m["PIN", i]) > 1
+  f <- FNN::get.knn(x, k = 6)
+  obj <- phenoscapR::CreateSpatialObject(t(m[, i]), data.frame(x=x[,1], y=x[,2]))
+  near <- phenoscapR::FindNeighbours(obj, k = 1L)
+  stopifnot(max(abs(near@meta_data$nn_distance - f$nn.dist[,1])) < 1e-5)
+  share <- function(y) rowMeans(matrix(y[f$nn.index], ncol = 6) == y)
+  null <- replicate(199, mean(share(sample(v))))
+  freq <- rowMeans(matrix(v[f$nn.index], ncol = 6))
+  data.frame(id = rownames(x), image = d$ImageNb[i], x,
+             agreement = share(v), null = mean(null), diversity = 2*freq*(1-freq),
+             distance = f$nn.dist[,6])
+}
+obs <- do.call(rbind, lapply(split(seq_len(nrow(d)), d$ImageNb), measure))
+tab <- aggregate(cbind(agreement, null, diversity, distance) ~ image, obs, mean)
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 3), mar = c(2, 1, 3, 1))
+for (g in split(obs, obs$image)) {
+  x <- as.matrix(g[c("Pos_X","Pos_Y")])
+  plot(x, type = "n", asp = 1, axes = FALSE, ylim = rev(range(x[,2])),
+       main = paste("Field", g$image[1]))
+  j <- FNN::get.knn(x, k = 6)$nn.index
+  for (k in 1:6) segments(x[,1], x[,2], x[j[,k],1], x[j[,k],2], col = "#699dca52")
+  points(x, pch = 21, col = "#d5ffff80", cex = 1.45, bg = pal(101)[1+round(g$diversity*200)])
+}
+invisible(dev.off())
+```
+
+:::
+
+## Inspect the longest neighbourhoods
+
+An average distance can conceal a few links across an unobserved part of the field. Rank cells by the distance to the sixth neighbour within each image. Select the most distant tenth and compare their mean diversity with the remaining centres. These are exploratory subsets selected by geometry. Their comparison describes the sensitivity of the local summary to sparse surroundings. It cannot by itself distinguish an image boundary from an actual region of low density. Look up the selected coordinates on the image before discarding them.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+sapply(split(d, d$image), function(z) {
+  outer <- z$distance >= quantile(z$distance, .9)
+  tapply(z$diversity, outer, mean)
+})
+```
+
+## Change one assumption
+
+Repeat the search at three and twelve neighbours. Examine the longest distances near a boundary, where the observed window omits possible neighbours on one side. A permutation over the whole field also assumes that labels can exchange across its compartments. Restrict the permutations if the question concerns local organisation within a particular compartment.
+
+## Data and software
+
+[Damond et al. (2019)](https://doi.org/10.1016/j.cmet.2018.11.014) published the imaging mass cytometry study. [Eling, Damond, Hoch and Bodenmiller](https://doi.org/10.1093/bioinformatics/btaa1061) made a small, documented subset available through [cytomapper](https://bioconductor.org/packages/cytomapper/).
+
+[phenoscapR · R. Heller and contributors](https://github.com/CTTIR/phenoscapR/tree/752e9356506e937a584b3144745a9c86026a8c06) provide the package interface used here.
+
+[FNN](https://cran.r-project.org/package=FNN) supplies the search and the ordered distances to the neighbouring points. The permutation and diversity calculations are given in the script.
+
+[Chapter 11 of Spatial Image Analysis in R](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-11-spatial-neighbour-null.html) gives the smaller calculation with a table you can explore.
+
+[Previous · Seurat communities and a fixed marker rule](seurat-graph-marker-calls.qmd) · [Next · Unequal numbers of fields per specimen](field-specimen-comparison.qmd)

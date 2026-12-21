@@ -1,0 +1,116 @@
+---
+title: "Locate an emission line in a spectrum · libscanR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect laser-induced breakdown spectra and compare emission lines."
+categories:
+  - Research Tools in R
+  - shiny
+  - libscanR
+---
+
+## The question
+
+The largest reading in one spectrum need not identify the most stable line across a series. A local background, a broad feature and a single unusually strong observation can all move the apparent maximum. Inspect the line and its neighbours before recording a peak position.
+
+![libscanR. Locate an emission line in a spectrum. Application view.](../examples/31-line-spectra/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/31-line-spectra/app.png)
+
+## Working in the application
+
+In Import choose one of the supplied datasets or inspect the detected format of a local file. Compare the number of samples and wavelengths with the source table. Use the tissue example for spectra, the calibration example for a known reference and the spatial example for positions.
+
+In Preprocess set the crop limits, baseline method and iteration count. Choose normalisation and smoothing separately. Apply and compare with Reset. In Peaks adjust the signal to noise threshold, prominence and minimum separation in wavelength units. Run detection and inspect optional line annotations. A nearby label is a candidate assignment.
+
+Calibration relates a selected element and line to reference values. Examine which samples contribute before reading a fitted slope or a reported limit. In Chemometrics the PCA scores locate samples, loadings identify contributing wavelengths and the scree display shows how variation accumulates. PLS-DA uses class labels. Cluster examines grouping without that outcome. Export the processed values together with the settings used for detection.
+
+### Integrating a line
+
+If a line is slightly displaced from one recording to the next, the height at a single channel can vary even when the area changes little. Record the integration width in nanometres. Check the end points against nearby peaks. An internal standard introduces a second line. A low denominator can make a ratio unstable even when the target line is well measured.
+
+Choose the reference concentration column and inspect the range of standards used to build the calibration. For a labelled comparison, select the class column and specify cross validation. Repeated spectra of one standard belong in the same partition. The number of components is a modelling choice. For a k means comparison the requested number of clusters is a separate choice.
+
+Save the spectra archive with the peak, calibration and sample information tables. Verify that every spectrum cited in the peak table has a row in the sample information. This small join catches a problem that may be invisible in a plot of one line.
+
+## Interpreting the display
+
+An unavailable detection or quantification limit must remain missing in a summary. Similarly a good fit on the calibration standards provides little information about errors in a new series. Read the scale of the processed signal before comparing a line height with the original intensity.
+
+## Run the application in R
+
+The screenshot shows [libscanR at revision 06455780](https://github.com/CTTIR/libscanR/tree/0645578078e022bcd0e5cff42f13ed03b25cdd35). Open a fresh R project. The [package instructions](https://github.com/CTTIR/libscanR/blob/0645578078e022bcd0e5cff42f13ed03b25cdd35/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/libscanR@0645578078e022bcd0e5cff42f13ed03b25cdd35")
+```
+
+```r
+set.seed(37)
+app <- libscanR::ls_run_app(data = libscanR::ls_example_data('tissue'))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## A prominent line and its neighbours
+
+The exercise locates the highest column mean across fifty example spectra and displays the three neighbouring channels on either side. The selected line lies near 213.69 nm. The first spectrum has an intensity near 190 there while the column mean is about 119. Replace the first spectrum by the median across samples. Check whether the estimated position remains at the same sampled wavelength when the summary changes.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A prominent line and its neighbours">
+<h3>A prominent line and its neighbours</h3>
+<img class="example-static" loading="lazy" src="../examples/31-line-spectra/comparison.png" alt="A prominent line and its neighbours. The plotted values are listed in the table.">
+<details open><summary>Results table · 7 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">nm</th><th scope="col">Mean</th><th scope="col">First</th></tr></thead><tbody>
+<tr><th scope="row">211.632</th><td>99.58269</td><td>98.80358</td></tr>
+<tr><th scope="row">212.317</th><td>102.9871</td><td>113.6544</td></tr>
+<tr><th scope="row">213.001</th><td>112.6295</td><td>160.3641</td></tr>
+<tr><th scope="row">213.685</th><td>119.0419</td><td>190.442</td></tr>
+<tr><th scope="row">214.37</th><td>110.2521</td><td>153.6542</td></tr>
+<tr><th scope="row">215.054</th><td>101.0806</td><td>108.52</td></tr>
+<tr><th scope="row">215.738</th><td>98.69153</td><td>96.67578</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/31-line-spectra/example.R" download="31-line-spectra-example.R" class="no-external-icon">R script</a><a href="../examples/31-line-spectra/observations.csv" download="31-line-spectra-observations.csv" class="no-external-icon">Data</a><a href="../examples/31-line-spectra/comparison.csv" download="31-line-spectra-comparison.csv" class="no-external-icon">Results</a><a href="../examples/31-line-spectra/comparison.png" download="31-line-spectra-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+s <- libscanR::ls_example_data("tissue")
+x <- s$intensity_matrix
+stopifnot(ncol(x) == length(s$wavelength))
+obs <- data.frame(nm = s$wavelength, Mean = colMeans(x), First = x[1, ])
+peak <- which.max(obs$Mean)
+tab <- obs[intersect(peak + (-3:3), seq_len(nrow(obs))), ]
+tab$nm <- round(tab$nm, 3)
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "A prominent line and its neighbours", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [libscanR](https://github.com/CTTIR/libscanR/tree/0645578078e022bcd0e5cff42f13ed03b25cdd35).
+
+[libscanR · R. Heller and contributors](https://github.com/CTTIR/libscanR/tree/0645578078e022bcd0e5cff42f13ed03b25cdd35). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

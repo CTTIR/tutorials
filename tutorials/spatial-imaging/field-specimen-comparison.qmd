@@ -1,0 +1,122 @@
+---
+title: "Unequal numbers of fields per specimen"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Which mean describes a specimen when the number of available fields varies?"
+categories:
+  - Spatial Image Analysis
+  - image-analysis
+  - workflow
+---
+
+## Which mean describes a specimen when the number of available fields varies?
+
+Calculate one mean transformed PIN intensity per reference image and use the average of those means as a location parameter. Generate one random effect per simulated specimen. All its fields inherit this value. An additional error varies from field to field. The model includes an additive difference of 0.24 units between groups.
+
+Allocate specimens 1 to 24 to the development series and retain 25 to 36 for the second comparison. Average within specimen before fitting either model. The open circles show individual measurements. Each filled point gives the value that enters the linear model. The vertical line separates the two series.
+
+## Reconstruct the comparison
+
+Each of two groups contains two specimens. In the first group the high value of eight occurs in six fields and the low value of two in one. In the second group the high value of nine occurs in one field and the low value of three in six. With equal weight per specimen the means are five and six. Weighting by the number of fields reverses the order. Reproduce the two numerators before calculating the means.
+
+```r
+group <- c(1,1,2,2)
+fields <- c(6,1,1,6)
+score <- c(8,2,9,3)
+out <- data.frame(Group = 1:2, Equal = as.numeric(tapply(score,group,mean)),
+                  Pooled = as.numeric(tapply(score*fields,group,sum)/tapply(fields,group,sum)))
+print(out)
+```
+
+## Read the figure
+
+The estimated differences are about 0.22 and 0.16. Both intervals include zero. The second interval is wider, as might be expected with twelve independent units. The known value of 0.24 is a property of the simulation. The observed difference will vary with the particular sample, even when the calculation is correct.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Unequal numbers of fields per specimen">
+<h3>Unequal numbers of fields per specimen</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/field-specimen-comparison/comparison.png" alt="Simulated field measurements and specimen means in a development and a held-out series.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Series</th><th scope="col">Units</th><th scope="col">Difference</th><th scope="col">Lower</th><th scope="col">Upper</th></tr></thead><tbody>
+<tr><th scope="row">Development</th><td>24</td><td>0.2248376</td><td>-0.08399908</td><td>0.5336743</td></tr>
+<tr><th scope="row">Holdout</th><td>12</td><td>0.156642</td><td>-0.3208529</td><td>0.6341369</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/field-specimen-comparison/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/field-specimen-comparison/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/field-specimen-comparison/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/field-specimen-comparison/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+data(pancreasSCE, package = "cytomapper")
+m <- SummarizedExperiment::assay(pancreasSCE, "counts")
+d <- as.data.frame(SummarizedExperiment::colData(pancreasSCE))
+stopifnot(identical(colnames(m), rownames(d)), !anyDuplicated(colnames(m)))
+xy <- as.matrix(d[, c("Pos_X", "Pos_Y")])
+
+set.seed(235)
+centres <- tapply(asinh(m["PIN", ]), d$ImageNb, mean)
+person <- rep(1:36, 1 + (1:36 %% 5))
+obs <- data.frame(person, group = person %% 2, test = person > 24)
+u <- rnorm(36, mean(centres), .32)
+obs$value <- u[person] + .24*obs$group + rnorm(nrow(obs), sd = .19)
+avg <- aggregate(value ~ person + group + test, obs, mean)
+summarise <- function(z) {
+  model <- lm(value ~ group, z)
+  ci <- confint(model, "group")
+  data.frame(Series = if (z$test[1]) "Holdout" else "Development",
+             Units = nrow(z), Difference = unname(coef(model)[2]),
+             Lower = ci[1], Upper = ci[2])
+}
+tab <- rbind(summarise(subset(avg, !test)), summarise(subset(avg, test)))
+stopifnot(sum(tab$Units) == 36)
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+plot(obs$person, obs$value, col = "#aac9e077", pch = 1,
+     xlab = "Simulated specimen", ylab = "Mean transformed signal",
+     main = "Fields and specimen means")
+points(avg$person, avg$value, pch = 19, cex = 1.3, col = ink[avg$group+1])
+abline(v = 24.5, col = "white", lty = 2)
+legend("topright", c("Group 0", "Group 1"), col = ink[1:2], pch = 19,
+       text.col = "white", bty = "n")
+invisible(dev.off())
+```
+
+:::
+
+## Delete one specimen at a time
+
+Some specimens contribute many images while others contribute one. The fitted group difference can also depend strongly on an unusually high or low specimen mean. Estimate the difference repeatedly, dropping one whole specimen on each pass. Compare the largest and smallest estimates with the original difference. Excluding just one image would answer a different question because the other measurements on that specimen would remain in the analysis. Run the calculation in the development sample before opening the assessment series.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- subset(read.csv("observations.csv"), !test)
+m <- aggregate(value ~ person + group, d, mean)
+change <- vapply(m$person, function(id) {
+  unname(coef(lm(value ~ group, subset(m, person != id)))[2])
+}, 0.0)
+range(change)
+```
+
+## Change one assumption
+
+Repeat the analysis with each field as a separate row and compare the estimated standard errors. Such a model ignores the shared specimen effect. A mixed effects model can retain the individual fields while accounting for the grouping. State whether the target is an average specimen or an average field and describe how the fields were selected. Retain the allocation when reporting a second series.
+
+## Data and software
+
+[Damond et al. (2019)](https://doi.org/10.1016/j.cmet.2018.11.014) published the imaging mass cytometry study. [Eling, Damond, Hoch and Bodenmiller](https://doi.org/10.1093/bioinformatics/btaa1061) made a small, documented subset available through [cytomapper](https://bioconductor.org/packages/cytomapper/).
+
+[Chapter 12 of Spatial Image Analysis in R](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-12-field-specimen-comparison.html) gives the smaller calculation with a table you can explore.
+
+[Previous · A neighbourhood comparison within each field](spatial-neighbour-null.qmd)

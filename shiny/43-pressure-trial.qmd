@@ -1,0 +1,106 @@
+---
+title: "Compare a pressure frame with a peak map · pressR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect a pressure field over time and compare regions."
+categories:
+  - Research Tools in R
+  - shiny
+  - pressR
+---
+
+## The question
+
+The brightest point under the heel occurs early in a step. A second maximum under the forefoot may occur much later. A map that displays the largest reading at every sensor can therefore show a pattern that was never present in a single frame.
+
+![pressR. Compare a pressure frame with a peak map. Application view.](../examples/43-pressure-trial/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/43-pressure-trial/app.png)
+
+## Working in the application
+
+Import the insole example and read the layout, unit, frame count and sampling rate. A failed import clears the associated result. Confirm the recording name before moving on. Heatmap displays one frame or a selected summary. Change the palette, show the region boundaries and then switch back to a single frame at the original time.
+
+Regions applies a set of masks to the layout. Inspect the assignment of the border sensors before comparing compartments. In Dynamics select the parameter and compare its extrema with the time of the displayed frame. Temporal examines the structure of the series. Record the choice of correction and the length of the interval analysed.
+
+Compare accepts a second recording as trial B. Check its sampling rate, layout and units before interpreting a difference image. Report lets you choose a report type and output format. Save the summary, regional table and full pressure data separately when the result depends on the timing of individual sensors.
+
+## Interpreting the display
+
+At 50 frames per second the gap between adjacent observations is 0.02 seconds. The first and last of 250 measurements are 4.98 seconds apart. A sum of sensor pressures has no direct interpretation as force without the effective area of each sensor and the appropriate unit conversion.
+
+## Run the application in R
+
+The screenshot shows [pressR at revision 99b15ac2](https://github.com/CTTIR/pressR/tree/99b15ac2f618abfecef8db103020e29329abb884). Open a fresh R project. The [package instructions](https://github.com/CTTIR/pressR/blob/99b15ac2f618abfecef8db103020e29329abb884/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/pressR@99b15ac2f618abfecef8db103020e29329abb884")
+```
+
+```r
+set.seed(37)
+app <- pressR::pr_run_app(pressR::pr_example_trial('insole'))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## A single frame and the maximum map
+
+For each frame add the observed sensor readings and retain the largest sum. Then take the largest reading of each sensor over the recording and add those maxima. In this example the results are approximately 10,292 and 13,657. The second quantity cannot be smaller when the same complete sensor set contributes. With incomplete measurements check the common support first. Use the single frame for a statement about simultaneous loading.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A single frame and the maximum map">
+<h3>A single frame and the maximum map</h3>
+<img class="example-static" loading="lazy" src="../examples/43-pressure-trial/comparison.png" alt="A single frame and the maximum map. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Summary</th><th scope="col">Sum</th></tr></thead><tbody>
+<tr><th scope="row">One frame</th><td>10291.66</td></tr>
+<tr><th scope="row">All maxima</th><td>13656.76</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/43-pressure-trial/example.R" download="43-pressure-trial-example.R" class="no-external-icon">R script</a><a href="../examples/43-pressure-trial/observations.csv" download="43-pressure-trial-observations.csv" class="no-external-icon">Data</a><a href="../examples/43-pressure-trial/comparison.csv" download="43-pressure-trial-comparison.csv" class="no-external-icon">Results</a><a href="../examples/43-pressure-trial/comparison.png" download="43-pressure-trial-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+x <- pressR::pr_example_trial("insole")
+m <- x$pressure
+stopifnot(nrow(m) == length(x$time))
+obs <- data.frame(Time = x$time, Sum = rowSums(m, na.rm = TRUE))
+peaks <- apply(m, 2, max, na.rm = TRUE)
+tab <- data.frame(Summary = c("One frame","All maxima"),
+                  Sum = c(max(obs$Sum),sum(peaks)))
+stopifnot(tab$Sum[1] <= tab$Sum[2])
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "A single frame and the maximum map", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+For a recorded step see [Booth et al. (2018), CAD WALK](https://doi.org/10.5281/zenodo.1265420) and the [R analysis](https://github.com/CTTIR/pressure-analysis-in-r/tree/main/public-data).
+
+[pressR · R. Heller and contributors](https://github.com/CTTIR/pressR/tree/99b15ac2f618abfecef8db103020e29329abb884). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Regional pressure measurements](https://cttir.github.io/pressure-analysis-in-r/)
+
+[All application guides](index.qmd)

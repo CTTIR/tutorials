@@ -1,0 +1,106 @@
+---
+title: "Count people and samples separately · molpathR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Explore the molecular data example and compare representations."
+categories:
+  - Research Tools in R
+  - shiny
+  - molpathR
+---
+
+## The question
+
+The example database opens with fifty people and 116 samples. A selected participant may contribute several samples, each with several recorded variants. An apparent increase in the number of people after joining these tables generally calls for a check on the unit counted.
+
+![molpathR. Count people and samples separately. Application view.](../examples/41-molecular-viewer/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/41-molecular-viewer/app.png)
+
+## Working in the application
+
+In Database load the example with the stated seed. Compare the totals for people, samples, variants and reports. The import control accepts files for a separate database. Save the R object to retain the relationships among tables and use the summary CSV for an overview.
+
+Patients lets you select rows or clear the selection. Change the age range or category filters and decide whether rows with unavailable filter values remain eligible. In Variants compare the table with the landscape, mutation spectrum and allele fraction distribution. Restrict the search to one term and inspect the fraction range. Check whether several entries refer to one sample before interpreting a bar.
+
+Reports can be narrowed by identifier and date. Survival changes the endpoint, grouping and optional feature selection. Verify the time origin and availability of follow up before inspecting a curve. Save the plotted data with the PNG. In Export check the record type selected for each CSV and compare its row count with the corresponding panel.
+
+## Interpreting the display
+
+These are simulated records. They illustrate how the application relates entries and aggregates repeated observations. The displayed distributions describe this example only. A selected set of rows can change as a missing value option is switched, even when the visible range stays constant.
+
+## Run the application in R
+
+The screenshot shows [molpathR at revision 9d4042dc](https://github.com/CTTIR/molpathR/tree/9d4042dc2bd57478350bc39301a87ec86b74eae5). Open a fresh R project. The [package instructions](https://github.com/CTTIR/molpathR/blob/9d4042dc2bd57478350bc39301a87ec86b74eae5/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/molpathR@9d4042dc2bd57478350bc39301a87ec86b74eae5")
+```
+
+```r
+set.seed(37)
+app <- molpathR::mp_run_app(db = molpathR::mp_example_db(n_patients = 50, seed = 42))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Counting records at two levels
+
+Use the complete list of simulated participant identifiers as the levels of the frequency table. This would retain participants with zero samples. Six people have one sample each and 26 have two. Four people supply sixteen samples between them. The sum of the People column is fifty. Multiplying each count by its number of samples and adding the products gives 116. Retain both totals when checking an export after filtering.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Counting records at two levels">
+<h3>Counting records at two levels</h3>
+<img class="example-static" loading="lazy" src="../examples/41-molecular-viewer/comparison.png" alt="Counting records at two levels. The plotted values are listed in the table.">
+<details open><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">PerPerson</th><th scope="col">People</th><th scope="col">Samples</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>6</td><td>6</td></tr>
+<tr><th scope="row">2</th><td>26</td><td>52</td></tr>
+<tr><th scope="row">3</th><td>14</td><td>42</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>16</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/41-molecular-viewer/example.R" download="41-molecular-viewer-example.R" class="no-external-icon">R script</a><a href="../examples/41-molecular-viewer/observations.csv" download="41-molecular-viewer-observations.csv" class="no-external-icon">Data</a><a href="../examples/41-molecular-viewer/comparison.csv" download="41-molecular-viewer-comparison.csv" class="no-external-icon">Results</a><a href="../examples/41-molecular-viewer/comparison.png" download="41-molecular-viewer-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+s <- molpathR::mp_example_db(n_patients = 50, seed = 42)
+obs <- data.frame(Index = seq_len(nrow(s$patients)),
+                  Samples = as.integer(table(factor(s$samples$patient_id,
+                                                    levels = s$patients$patient_id))))
+tab <- as.data.frame(table(obs$Samples))
+names(tab) <- c("PerPerson", "People")
+tab$Samples <- as.numeric(as.character(tab$PerPerson)) * tab$People
+stopifnot(sum(tab$Samples) == nrow(s$samples))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Counting records at two levels", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [molpathR](https://github.com/CTTIR/molpathR/tree/9d4042dc2bd57478350bc39301a87ec86b74eae5).
+
+[molpathR · R. Heller and contributors](https://github.com/CTTIR/molpathR/tree/9d4042dc2bd57478350bc39301a87ec86b74eae5). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

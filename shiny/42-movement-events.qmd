@@ -1,0 +1,112 @@
+---
+title: "Compare detected events on a gait trace · gaitR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect movement, time and the recorded trajectories."
+categories:
+  - Research Tools in R
+  - shiny
+  - gaitR
+---
+
+## The question
+
+A foot strike can be marked on a camera trajectory and on a force recording. If the two clocks differ, an apparent detection error can arise even when both features have been located correctly. Begin with the original time axes and the side of the body before going to a normalised cycle.
+
+![gaitR. Compare detected events on a gait trace. Application view.](../examples/42-movement-events/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/42-movement-events/app.png)
+
+## Working in the application
+
+Choose the supplied trial. Overview places the events on the heel trajectories. In Signals inspect the original recording clock and download signal samples. Events lets you choose a detection rule and include the force plates when available. Check circles for strikes and triangles for foot off. Select a reference and read the sign of the time differences in milliseconds.
+
+Choose which events define cycles. In Gait curves select a variable and the sagittal, frontal or transverse component. Compare individual cycles with their mean and spread. A normative band describes another sample. Read its source before using it. Spatiotemporal gives the summary and cycle level values.
+
+Stick figure shows a cycle sequence or one frame. Select the cycle, plane and frame count, then inspect the same position in Interactive 3D. Filtering changes how the trajectory is processed. Recheck event times afterwards. Export provides event and cycle tables, spatiotemporal parameters, normalised curves, a processed trial and an R script. Keep the event definition with each export.
+
+### Align a second source
+
+When importing keypoints supply the frame rate of the original recording. A decimated export can have a lower rate than the source video. Check a known interval in frames and seconds. C3D, Nexus CSV, TRC and MOT inputs can carry different subsets of markers and signals. A second trajectory file used as a reference needs the same recording clock.
+
+In the simulation vary stance asymmetry and marker noise separately. Hold the random seed fixed for the initial comparison. Increase the permitted gap length in frames and examine a reconstructed section near foot strike. Interpolation near a rapid change can shift a velocity based event even when the position trace appears smooth.
+
+Compare residual analysis, a fixed cutoff and the unfiltered recording. Express the cutoff in hertz and preserve the original sampling rate. Repeat the event calculation after each change. A sensitivity table with one row per processing choice helps distinguish a shift caused by filtering from a difference between the two reference systems.
+
+## Interpreting the display
+
+A positive timing deviation in the event comparison indicates a later detection than the selected reference. Averaging signed deviations can hide equally large deviations in opposite directions. Inspect the absolute errors and unmatched events alongside the mean.
+
+## Run the application in R
+
+The screenshot shows [gaitR at revision c985dfde](https://github.com/CTTIR/gaitR/tree/c985dfdecad090de44bcaa6f51911f352ddef5cc). Open a fresh R project. The [package instructions](https://github.com/CTTIR/gaitR/blob/c985dfdecad090de44bcaa6f51911f352ddef5cc/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/gaitR@c985dfdecad090de44bcaa6f51911f352ddef5cc")
+```
+
+```r
+set.seed(37)
+app <- gaitR::gait_app_object(gaitR::gait_simulate(n_strides = 8))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Intervals between successive strikes
+
+The simulation retains the original event times. Extract successive foot strikes on each side and subtract their times in order. The eight strikes per side yield seven intervals with a mean near 1.09 seconds. The curve display places cycles on a common percentage scale. A difference of ten percentage points therefore corresponds to a different duration when the original cycle length changes.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Intervals between successive strikes">
+<h3>Intervals between successive strikes</h3>
+<img class="example-static" loading="lazy" src="../examples/42-movement-events/comparison.png" alt="Intervals between successive strikes. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Side</th><th scope="col">Intervals</th><th scope="col">Seconds</th></tr></thead><tbody>
+<tr><th scope="row">left</th><td>7</td><td>1.090909</td></tr>
+<tr><th scope="row">right</th><td>7</td><td>1.090909</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/42-movement-events/example.R" download="42-movement-events-example.R" class="no-external-icon">R script</a><a href="../examples/42-movement-events/observations.csv" download="42-movement-events-observations.csv" class="no-external-icon">Data</a><a href="../examples/42-movement-events/comparison.csv" download="42-movement-events-comparison.csv" class="no-external-icon">Results</a><a href="../examples/42-movement-events/comparison.png" download="42-movement-events-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+t <- gaitR::gait_simulate(n_strides = 8)
+obs <- subset(t$truth$events, type == "foot_strike")
+tab <- do.call(rbind, lapply(split(obs,obs$side), function(x) {
+  dt <- diff(sort(x$time))
+  data.frame(Side = x$side[1], Intervals = length(dt), Seconds = mean(dt))
+}))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Intervals between successive strikes", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The simulation supplies the event times. For an independent acquisition see [Van Criekinge et al. (2023)](https://doi.org/10.1038/s41597-023-02767-y).
+
+[gaitR · R. Heller and contributors](https://github.com/CTTIR/gaitR/tree/c985dfdecad090de44bcaa6f51911f352ddef5cc). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Movement and timing](https://cttir.github.io/gait-analysis-in-r/)
+
+[All application guides](index.qmd)

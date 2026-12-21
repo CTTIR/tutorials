@@ -1,0 +1,134 @@
+---
+title: "Keeping repeated spectra together in validation"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Can a second spectrum of the same sample serve as an independent test?"
+categories:
+  - Spectral Imaging
+  - image-analysis
+  - workflow
+---
+
+## Can a second spectrum of the same sample serve as an independent test?
+
+Assign the 45 development samples to five folds. A single assignment is repeated for all three measurements of each sample. Fit partial least squares on four folds at a time. For each of the six candidate model sizes, average the prediction errors for each omitted sample before squaring them. This order of operations corresponds to an average of three predictions on a future specimen.
+
+Select the smallest observed validation loss and fit the corresponding model to all development samples. The mean octane value of the development sample gives a second prediction rule. Both rules have access to the same training outcomes.
+
+## Reconstruct the comparison
+
+Three specimens supply two, one and three readings. Their errors are one, two and three respectively. Averaging over all six rows gives 13 divided by six. Giving equal weight to the three specimen means gives two. Decide which prediction is intended before comparing algorithms. In this example the reported value for a sample will be the average of its three predictions.
+
+```r
+id <- c(1,1,2,3,3,3)
+e <- c(1,1,2,3,3,3)
+out <- data.frame(Specimen = 1:3, Rows = as.numeric(table(id)),
+                  Error = as.numeric(tapply(e,id,mean)))
+out$Weight <- out$Rows / length(e)
+print(out)
+```
+
+## Read the figure
+
+The selected model contains six components. On the 15 retained samples its root mean square error is about 0.30 octane units. The constant rule gives about 1.48. The negative mean signed error indicates that predictions are slightly lower than the measurements on average. A point close to the identity line can still have an error that matters for a particular application.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Keeping repeated spectra together in validation">
+<h3>Keeping repeated spectra together in validation</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/grouped-spectral-validation/comparison.png" alt="Training fold errors by component count and predictions for fifteen held-out samples.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Model</th><th scope="col">RMSE</th><th scope="col">Bias</th></tr></thead><tbody>
+<tr><th scope="row">Training mean</th><td>1.478498</td><td>-0.3588889</td></tr>
+<tr><th scope="row">PLS</th><td>0.300336</td><td>-0.06416201</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/grouped-spectral-validation/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/grouped-spectral-validation/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/grouped-spectral-validation/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/grouped-spectral-validation/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+data(gasoline, package = "pls")
+set.seed(714)
+id <- rep(1:60, each = 3)
+x <- gasoline$NIR[id, ] + matrix(rnorm(length(id)*401, sd = .0002), nrow = length(id))
+y <- gasoline$octane[id]
+fold <- rep(sample(rep(1:5, length.out = 45)), each = 3)
+development <- which(id <= 45)
+test <- which(id > 45)
+stopifnot(!length(intersect(id[test], id[development])))
+fit <- function(i) pls::plsr(y ~ X, data = list(y = y[i], X = x[i, ]),
+                              ncomp = 6, method = "simpls")
+loss <- matrix(NA_real_, 45, 6)
+for (f in 1:5) {
+  a <- development[fold != f]
+  b <- development[fold == f]
+  z <- predict(fit(a), newdata = list(X = x[b, ]), ncomp = 1:6)[,1,]
+  err <- rowsum(z - y[b], id[b]) / 3
+  loss[sort(unique(id[b])), ] <- err^2
+}
+k <- which.min(colMeans(loss))
+model <- fit(development)
+estimate <- function(X) {
+  z <- predict(model, newdata = list(X = X), ncomp = k)
+  drop(rowsum(matrix(z, ncol = 1), id[test]) / 3)
+}
+target <- gasoline$octane[46:60]
+pred <- estimate(x[test, ])
+
+base <- mean(y[development])
+obs <- data.frame(Sample = 46:60, target, pred, base)
+tab <- data.frame(Model = c("Training mean", "PLS"),
+                  RMSE = sqrt(c(mean((base-target)^2), mean((pred-target)^2))),
+                  Bias = c(mean(base-target), mean(pred-target)))
+print(k)
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
+plot(1:6, sqrt(colMeans(loss)), type = "b", pch = 19, col = ink[4],
+     xlab = "Components", ylab = "RMSE", main = "Five training folds")
+points(k, sqrt(mean(loss[,k])), pch = 21, bg = ink[2], cex = 2)
+rng <- range(target, pred, base)
+plot(target, pred, col = ink[1], pch = 19, ylim = rng, xlim = rng,
+     main = "Fifteen held-out samples", xlab = "Octane", ylab = "Estimate")
+abline(a = 0, b = 1, col = "white", lty = 2)
+abline(h = base, col = ink[2])
+invisible(dev.off())
+```
+
+:::
+
+## Compare both rules on identical samples
+
+The aggregate error places considerable weight on a few large deviations. It is also possible to count the samples for which one rule is closer than the other. The rules must then be compared on the same measurement. Make a row for each of the fifteen held out samples. A positive gain below means the fitted value was closer than the training mean. Inspect both the largest gain and the largest loss. A mean improvement driven by one unusual reference value would lead to different follow up questions than a small consistent gain across the series.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+gain <- abs(d$base - d$target) - abs(d$pred - d$target)
+table(closer = sign(gain))
+d[c(which.min(gain), which.max(gain)), ]
+```
+
+## Change one assumption
+
+Six components also form the upper end of our search. Increasing this limit after viewing the assessment results would bring those outcomes into model development. Set a wider range in advance for a new experiment or use a further outer validation loop. Keep the sample identifiers with the exported predictions so the allocation can be reconstructed.
+
+## Data and software
+
+J. H. Kalivas (1997), Two Data Sets of Near Infrared Spectra, Chemometrics and Intelligent Laboratory Systems 37, 255–259. K. H. Liland, B. H. Mevik and R. Wehrens provide the [gasoline data](https://search.r-project.org/CRAN/refmans/pls/html/gasoline.html) and the [pls implementation](https://doi.org/10.32614/CRAN.package.pls).
+
+[Chapter 11 of Hyperspectral Imaging in R](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-11-grouped-spectral-validation.html) gives the smaller calculation with a table you can explore.
+
+[Previous · Time covered by a regional average](time-support-region.qmd) · [Next · Drift in an independent series](new-series-drift.qmd)

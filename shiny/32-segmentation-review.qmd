@@ -1,0 +1,107 @@
+---
+title: "Review a candidate segmentation · segmantR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect masks, object boundaries and edits."
+categories:
+  - Research Tools in R
+  - shiny
+  - segmantR
+---
+
+## The question
+
+A protocol can return a mask even when two adjacent objects have merged. The candidate then has an area and an identifier, yet its interpretation as one object is questionable. Inspect the reference image and the boundaries together before accepting a result.
+
+![segmantR. Review a candidate segmentation. Application view.](../examples/32-segmentation-review/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/32-segmentation-review/app.png)
+
+## Working in the application
+
+Under Image choose the fluorescence example, load it and inspect the channel. The global Otsu option works with the core package. Record the selected channel, minimum and maximum object areas, opening size and hole filling option. The two area limits refer to square pixels. Opening size is a length in pixels.
+
+Run the protocol and compare Mask overlay with Cell boundaries. Pan to a narrow bridge between bright regions. The annotation controls support review of individual objects. Use the measurements below the images to check one candidate. The preview shows the first rows of the latest run. A small preview is no indication that only a few objects were present.
+
+Mark candidate as reviewed only after checking both missed and merged objects. Discard candidate returns to the preceding review state. Replacing a reviewed mask requires a separate choice. Export the interchange bundle and note whether it contains the reviewed mask or the current candidate. With a reviewed result available the export favours it.
+
+## Interpreting the display
+
+A reduction in object count can mean that noise was removed, that narrow structures disappeared or that two regions joined. Record the total area and the individual areas along with the count. The same number of foreground pixels can be divided into different numbers of objects.
+
+## Run the application in R
+
+The screenshot shows [segmantR at revision 6e707d8a](https://github.com/CTTIR/segmantR/tree/6e707d8ab0111d1b10f2859c98ef88848e2b9752). Open a fresh R project. The [package instructions](https://github.com/CTTIR/segmantR/blob/6e707d8ab0111d1b10f2859c98ef88848e2b9752/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/segmantR@6e707d8ab0111d1b10f2859c98ef88848e2b9752")
+```
+
+```r
+set.seed(37)
+app <- segmantR::sg_app(list(image = segmantR::sg_example_image('fluorescence_nuclei')))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Foreground retained at different cutoffs
+
+The numerical example applies EBImage to the public elevation grid. It labels connected high ground at four thresholds, which makes the splitting of a region easy to inspect. At 125 there is one connected region with 2,639 pixels. At 170 there are three with only 547 pixels in total. The example isolates connectivity from the estimation of an automatic threshold. Check which islands survive an additional minimum area rule.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Foreground retained at different cutoffs">
+<h3>Foreground retained at different cutoffs</h3>
+<img class="example-static" loading="lazy" src="../examples/32-segmentation-review/comparison.png" alt="Foreground retained at different cutoffs. The plotted values are listed in the table.">
+<details open><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Level</th><th scope="col">Regions</th><th scope="col">Area</th></tr></thead><tbody>
+<tr><th scope="row">125</th><td>1</td><td>2639</td></tr>
+<tr><th scope="row">140</th><td>1</td><td>1867</td></tr>
+<tr><th scope="row">155</th><td>1</td><td>1085</td></tr>
+<tr><th scope="row">170</th><td>3</td><td>547</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/32-segmentation-review/example.R" download="32-segmentation-review-example.R" class="no-external-icon">R script</a><a href="../examples/32-segmentation-review/observations.csv" download="32-segmentation-review-observations.csv" class="no-external-icon">Data</a><a href="../examples/32-segmentation-review/comparison.csv" download="32-segmentation-review-comparison.csv" class="no-external-icon">Results</a><a href="../examples/32-segmentation-review/comparison.png" download="32-segmentation-review-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+z <- datasets::volcano
+obs <- data.frame(Height = c(z), Pixel = seq_along(z))
+levels <- c(125,140,155,170)
+tab <- do.call(rbind, lapply(levels, function(h) {
+  ids <- EBImage::bwlabel(z >= h)
+  data.frame(Level = h, Regions = max(ids), Area = sum(ids > 0))
+}))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Foreground retained at different cutoffs", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+[volcano · Maunga Whau, digitised by Ross Ihaka](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/volcano.html). [Pau et al. (2010)](https://doi.org/10.1093/bioinformatics/btq046) developed EBImage, the image infrastructure underlying these crops.
+
+[segmantR · R. Heller and contributors](https://github.com/CTTIR/segmantR/tree/6e707d8ab0111d1b10f2859c98ef88848e2b9752). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spatial workflow](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-07-multiplex-channel-shift.html)
+
+[All application guides](index.qmd)

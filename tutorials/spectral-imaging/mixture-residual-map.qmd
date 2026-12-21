@@ -1,0 +1,136 @@
+---
+title: "A residual map for a spectral mixture"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Which part of an image remains unexplained by its reference spectra?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - image-analysis
+  - workflow
+---
+
+## Which part of an image remains unexplained by its reference spectra?
+
+Keep every second position along each axis. That leaves an 88 by 88 grid. We add 0.22 to the reading at the eighteenth band, corresponding to 590 nm, inside a circle with a known centre. At each position fit nonnegative coefficients using the Lawson and Hanson algorithm implemented in nnls. Retain the fitted sum and the square root of the mean squared residual over 31 bands.
+
+The three upper and lower left panels use a common zero to one scale for coefficients. The fourth panel has its own limits. Read the ranges above the panels before interpreting a change in colour.
+
+## Reconstruct the comparison
+
+Use the two columns in the small matrix as reference spectra. At the third band both references have intensity 0.4. Any mixture with weights summing to one must therefore give 0.4 at that band. Our observation is 0.55. Ordinary least squares distributes some of the discrepancy across the first two bands. Check the last residual and add the two coefficients. This calculation also shows why the sum of coefficients should be reported.
+
+```r
+A <- rbind(c(.8,.2), c(.2,.8), c(.4,.4))
+y <- c(.65,.35,.55)
+fit <- qr.solve(A, y)
+out <- data.frame(Band = 1:3, Signal = y, Fitted = drop(A %*% fit))
+out$Residual <- out$Signal - out$Fitted
+print(out)
+```
+
+## Read the figure
+
+The root mean square residual averaged across altered pixels is about 0.039. Elsewhere the mean is close to 0.0039. The coefficient sum inside the circle rises only to about 1.02. Rescaling those weights to percentages would make their sums identical and hide one of the indications that the reference curves are incomplete.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A residual map for a spectral mixture">
+<h3>A residual map for a spectral mixture</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/mixture-residual-map/comparison.png" alt="Three nonnegative coefficient maps and an error map locating an altered circular area.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Patch</th><th scope="col">RMSE</th><th scope="col">Total</th></tr></thead><tbody>
+<tr><th scope="row">0</th><td>0.003890809</td><td>1.000016</td></tr>
+<tr><th scope="row">1</th><td>0.03900531</td><td>1.019824</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/mixture-residual-map/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/mixture-residual-map/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/mixture-residual-map/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/mixture-residual-map/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(41)
+axis <- seq(-1, 1, length.out = 176)
+xy <- expand.grid(x = axis, y = axis)
+u <- with(xy, x + .21 * sin(5*y + sin(x*6)) + .07 * cos(y*14))
+v <- with(xy, y + .17 * cos(5*x - cos(4*y)) + .06 * sin(x*19))
+r <- sqrt(u^2 + v^2)
+a <- atan2(v, u)
+s <- sin(34*r + 4*sin(5*a + r*13) + 1.1*cos(70*r))
+parts <- cbind(exp(1.7*s), exp(2*cos(7*a + 16*r)), exp(2*sin(12*u - 9*v)))
+parts <- parts / rowSums(parts)
+wave <- seq(420, 720, 10)
+ref <- sapply(c(460, 550, 660), function(w) .06 + .78*exp(-((wave-w)/41)^2))
+truth <- parts %*% t(ref)
+dark <- rep(26, length(wave))
+white <- 810 - (wave - 570)^2 / 160
+raw <- round(sweep(sweep(truth, 2, white-dark, "*"), 2, dark, "+") +
+             matrix(rnorm(length(truth), sd = 3), nrow(truth)))
+as_cube <- function(x) array(x, c(176, 176, length(wave)))
+input <- hyperspectR::hsi_cube(as_cube(raw), wave)
+field <- function(x) as_cube(rep(x, each = nrow(xy)))
+cal <- hyperspectR::hs_calibrate(input, dark = field(dark), white = field(white))
+m <- matrix(cal$data, ncol = length(wave))
+
+grid <- which(seq_len(nrow(m)) %% 2 == 1 & rep(1:176, each = 176) %% 2 == 1)
+observed <- m[grid, ]
+patch <- with(xy[grid, ], (x - .35)^2 + (y + .24)^2 < .055)
+observed[patch, 18] <- observed[patch, 18] + .22
+coef <- t(apply(observed, 1, function(y) nnls::nnls(ref, y)$x))
+res <- sqrt(rowMeans((observed - coef %*% t(ref))^2))
+obs <- data.frame(xy[grid, ], patch, coef, residual = res)
+tab <- aggregate(cbind(RMSE = res, Total = rowSums(coef)),
+                 list(Patch = as.integer(patch)), mean)
+stopifnot(tab$RMSE[2] > tab$RMSE[1])
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(2, 2), mar = c(.5, 1, 3.2, 1))
+for (i in 1:4) {
+  z <- if (i < 4) coef[, i] else res
+  image(matrix(z, 88), col = pal(180), axes = FALSE,
+        zlim = if (i < 4) c(0, 1) else range(res),
+        main = "")
+  title(main = c("460 nm", "550 nm", "660 nm", "Residual RMS")[i], line = 1.5)
+  mtext(cex = .68, sprintf("%.3f  to  %.3f", min(z), max(z)), col = ink[1], line = .1)
+}
+invisible(dev.off())
+```
+
+:::
+
+## Locate an unexplained area without its label
+
+Hide the column that identifies the modified pixels. Select positions with a residual above 0.02 and calculate the centre of their coordinates. Then compare the selection with the withheld indicator. The threshold is chosen here for a teaching example with a deliberately large separation. In a new series the distribution of residuals depends on spectral resolution, reference selection and measurement noise. A single high residual warrants inspection of one curve. A connected area may warrant inspection of the calibration assigned to the whole region. Smooth residuals before thresholding only if the spatial scale of interest has been specified.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+unusual <- d$residual > .02
+colMeans(d[unusual, c("x", "y")])
+table(observed = unusual, inserted = d$patch)
+```
+
+## Change one assumption
+
+Remove band 18 from both the observation matrix and the reference matrix. The local excess should largely disappear. A defect with a similar appearance in acquired images could also arise from misregistration, an omitted reference or a change in illumination. Inspect the signed residual spectrum inside and outside the area before assigning a cause.
+
+## Data and software
+
+[hyperspectR · R. Heller and contributors](https://github.com/CTTIR/hyperspectR/tree/379bb2efe67c9640c68f40a4ec9d4f4477a00a7f) provide the package interface used here.
+
+The [nnls implementation by Katharine M. Mullen and Ivo H. M. van Stokkum](https://cran.r-project.org/package=nnls) provides the nonnegative least squares algorithm of Lawson and Hanson.
+
+[Chapter 9 of Hyperspectral Imaging in R](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-09-mixture-residual-map.html) gives the smaller calculation with a table you can explore.
+
+[Previous · Choosing the width of a spectral filter](spectral-filter-width.qmd) · [Next · Time covered by a regional average](time-support-region.qmd)

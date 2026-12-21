@@ -1,0 +1,114 @@
+---
+title: "Review a marker threshold and its consequences · gatekeepR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Examine thresholds, marker distributions and label assignments."
+categories:
+  - Research Tools in R
+  - shiny
+  - gatekeepR
+---
+
+## The question
+
+Moving an identity threshold changes which objects can enter a later state assessment. Inspecting the second threshold in isolation can therefore give a misleading impression of stability. Select one image and follow a decision from the distribution of the identity marker through the cell selection to the final state calls.
+
+![gatekeepR. Review a marker threshold and its consequences. Application view.](../examples/34-threshold-review/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/34-threshold-review/app.png)
+
+## Working in the application
+
+The script prepares the example, estimates thresholds and constructs an initial review. In Overview choose the image and check the available results. Enter a reviewer label and a reason for a proposed change. In Thresholds select an identity marker and inspect the fitted curves, estimate and status. Record a revised threshold only when the distribution supports a decision.
+
+Structures limits a review to a named region or bounding box. Check both coordinates before recording the disposition. Cells selects an individual object. Inspect the identifier and current state before changing its inclusion. In States choose the state marker and the parent set. The proposed action determines whether a cut is needed.
+
+The Ledger records the sequence of changes. Reverting the last decision and starting a new review have different consequences. Read Rules to check how calls depend on earlier selections. Use Save and export to preserve a checkpoint and the tables used for a later comparison.
+
+## Interpreting the display
+
+The example includes markers for which an identity call is unavailable. A missing marker cannot support a negative call. Report how many observations were eligible for each threshold and how many could actually be assessed. A percentage based on the full table and the percentage among callable objects answer different questions.
+
+## Run the application in R
+
+The screenshot shows [gatekeepR at revision 4571cb85](https://github.com/CTTIR/gatekeepR/tree/4571cb8511365e27d15aa3d4f1f47e5cceb5a011). Open a fresh R project. The [package instructions](https://github.com/CTTIR/gatekeepR/blob/4571cb8511365e27d15aa3d4f1f47e5cceb5a011/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/gatekeepR@4571cb8511365e27d15aa3d4f1f47e5cceb5a011")
+```
+
+```r
+set.seed(37)
+library(gatekeepR)
+cfg <- gk_example_config()
+prep <- gk_prepare(gk_example_path('example-slide'), cfg, quiet = TRUE)
+thr <- gk_thresholds(prep, cfg, seed = 1L)
+cls <- gk_classify(prep, thr, cfg)
+states <- gk_state_calls(prep, thr, cls, cfg)
+shapes <- gk_structures(cls, prep)
+review <- gk_review(cls, states, shapes, thr, prep)
+app <- gatekeepR::gk_app(review = review, workdir = tempfile())
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## A threshold with an unavailable value
+
+Eight of nine example scores are observed. Increasing the cutoff from 0.3 to 1.1 reduces the number called high from six to one. The number unavailable remains one. Recalculate both fractions using eight as the denominator, then repeat after assigning zero to the absent score. The apparent proportion changes even though the number of observed high scores remains the same.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A threshold with an unavailable value">
+<h3>A threshold with an unavailable value</h3>
+<img class="example-static" loading="lazy" src="../examples/34-threshold-review/comparison.png" alt="A threshold with an unavailable value. The plotted values are listed in the table.">
+<details open><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Cut</th><th scope="col">High</th><th scope="col">Missing</th></tr></thead><tbody>
+<tr><th scope="row">0.3</th><td>6</td><td>1</td></tr>
+<tr><th scope="row">0.5</th><td>5</td><td>1</td></tr>
+<tr><th scope="row">0.8</th><td>3</td><td>1</td></tr>
+<tr><th scope="row">1.1</th><td>1</td><td>1</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/34-threshold-review/example.R" download="34-threshold-review-example.R" class="no-external-icon">R script</a><a href="../examples/34-threshold-review/observations.csv" download="34-threshold-review-observations.csv" class="no-external-icon">Data</a><a href="../examples/34-threshold-review/comparison.csv" download="34-threshold-review-comparison.csv" class="no-external-icon">Results</a><a href="../examples/34-threshold-review/comparison.png" download="34-threshold-review-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+obs <- data.frame(id = letters[1:9], score = c(0,.1,.4,.6,.7,.9,1,1.3,NA))
+x <- matrix(obs$score, ncol = 1, dimnames = list(obs$id, "signal"))
+tab <- do.call(rbind, lapply(c(.3,.5,.8,1.1), function(a) {
+  call <- gatekeepR::gk_fixed_threshold_calls(x, c(signal = a), c(signal = TRUE))
+  data.frame(Cut = a, High = sum(call == "HIGH"), Missing = sum(call == "UNAVAILABLE"))
+}))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "A threshold with an unavailable value", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+Constructed marker scores. The missing measurement is explicit.
+
+[gatekeepR · R. Heller and contributors](https://github.com/CTTIR/gatekeepR/tree/4571cb8511365e27d15aa3d4f1f47e5cceb5a011). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spatial workflow](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-07-multiplex-channel-shift.html)
+
+[All application guides](index.qmd)

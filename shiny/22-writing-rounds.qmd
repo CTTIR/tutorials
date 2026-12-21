@@ -1,0 +1,108 @@
+---
+title: "Follow one sheet through successive writing rounds · brainwritR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Set up a session, contribute an idea and review the results."
+categories:
+  - Research Tools in R
+  - shiny
+  - brainwritR
+---
+
+## The question
+
+In a writing round the number of people, the number of sheets and the number of new suggestions need not coincide. A participant may extend an existing idea or leave a field blank. Decide whether the eventual summary will count entries, sheets with at least one entry or distinct ideas after review.
+
+![brainwritR. Follow one sheet through successive writing rounds. Application view.](../examples/22-writing-rounds/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/22-writing-rounds/app.png)
+
+This is the participant view before a round begins. The moderator controls appear separately.
+
+## Working in the application
+
+In the moderator overview set the title, topics and questions. Enter the planned number of participants, groups, rounds and seconds per round. Read the format summary before saving. A second question on the same topic increases the amount of writing without increasing the time available.
+
+Open the lobby. The invitation includes a QR code. Check the live roster before starting the first round. Participants can change the language and display theme on the waiting page. Once the round starts, read the previous entries on the assigned sheet and enter a response for each question. Drafts are saved while writing. Submit the answers explicitly and check the displayed state. Responses can still change while the round is open.
+
+The moderator can extend the interval or finish it early. After rotation verify which sheet has arrived before adding text. The closing overview and exports retain the contributions for review. Keep an unedited copy when combining similar entries into broader themes.
+
+## Interpreting the display
+
+The waiting screen contains no responses because the moderator has yet to open the round. In a live exercise record any shortened or extended round. A high number of entries may partly reflect additional time or a greater number of participants in a particular group.
+
+## Run the application in R
+
+The screenshot shows [brainwritR at revision 04dae0f9](https://github.com/CTTIR/brainwritR/tree/04dae0f9e21e410b05cb3ec4c406a90d579690c7). Open a fresh R project. The [package instructions](https://github.com/CTTIR/brainwritR/blob/04dae0f9e21e410b05cb3ec4c406a90d579690c7/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/brainwritR@04dae0f9e21e410b05cb3ec4c406a90d579690c7")
+```
+
+```r
+set.seed(37)
+app <- brainwritR::run_app(db_path = tempfile(fileext = '.sqlite'))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## How many sheets have circulated?
+
+Use six simulated seats to follow a simple cyclic rotation by hand. The example deliberately fixes the order to make omissions easy to detect. The application can randomise group allocation. Each sheet here visits six seats. Yet the first receives seven entries and two other sheets receive thirteen each. Remove one round and examine which seat is missing from each sheet before comparing the totals.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="How many sheets have circulated?">
+<h3>How many sheets have circulated?</h3>
+<img class="example-static" loading="lazy" src="../examples/22-writing-rounds/comparison.png" alt="How many sheets have circulated?. The plotted values are listed in the table.">
+<details open><summary>Results table · 6 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Sheet</th><th scope="col">Entries</th><th scope="col">Seats</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>7</td><td>6</td></tr>
+<tr><th scope="row">2</th><td>12</td><td>6</td></tr>
+<tr><th scope="row">3</th><td>13</td><td>6</td></tr>
+<tr><th scope="row">4</th><td>13</td><td>6</td></tr>
+<tr><th scope="row">5</th><td>10</td><td>6</td></tr>
+<tr><th scope="row">6</th><td>9</td><td>6</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/22-writing-rounds/example.R" download="22-writing-rounds-example.R" class="no-external-icon">R script</a><a href="../examples/22-writing-rounds/observations.csv" download="22-writing-rounds-observations.csv" class="no-external-icon">Data</a><a href="../examples/22-writing-rounds/comparison.csv" download="22-writing-rounds-comparison.csv" class="no-external-icon">Results</a><a href="../examples/22-writing-rounds/comparison.png" download="22-writing-rounds-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+obs <- expand.grid(Seat = 1:6, Round = 1:6)
+obs$Sheet <- (obs$Seat - obs$Round) %% 6 + 1
+obs$Entries <- sample(0:3, nrow(obs), replace = TRUE)
+tab <- aggregate(Entries ~ Sheet, obs, sum)
+tab$Seats <- as.numeric(tapply(obs$Seat, obs$Sheet, function(s) length(unique(s))))
+stopifnot(all(tab$Seats == 6))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "How many sheets have circulated?", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+Six simulated seats and rounds. Entries are random counts with no text from participants.
+
+[brainwritR · R. Heller and contributors](https://github.com/CTTIR/brainwritR/tree/04dae0f9e21e410b05cb3ec4c406a90d579690c7). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

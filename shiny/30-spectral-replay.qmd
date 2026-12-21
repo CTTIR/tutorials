@@ -1,0 +1,106 @@
+---
+title: "Replay a series with a missing frame · hypervideoR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Review a sequence, select wavelengths and identify gaps."
+categories:
+  - Research Tools in R
+  - shiny
+  - hypervideoR
+---
+
+## The question
+
+On playback, the next available frame may replace a missing one so quickly that the gap escapes attention. The original slot number and clock time make that gap measurable. Use the supplied series with one missing position to examine how much time an average over consecutive frames can represent.
+
+![hypervideoR. Replay a series with a missing frame. Application view.](../examples/30-spectral-replay/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/30-spectral-replay/app.png)
+
+## Working in the application
+
+Start in pause and read the row count, column count and number of spectral bands. Previous and Next step through the series. Play changes the current position automatically. Pause again before reading a value. The original slot control lets you return to a scheduled position independently of playback speed.
+
+Select a native band. Note the reported wavelength and the two display limits supplied when the viewer was opened. Move to a second position in the field and check the row and column of the selected spectrum. The native value can exceed the colour limits. The spectrum and the colour scale then convey different information.
+
+Enable the quality overlay. Compare the area classified as eligible with the excluded and unknown positions. Observe both the selected pixel and the overall eligible count. Move across the gap with a fixed band. The state belongs to the original slot, while the eligibility of a pixel refers to one recorded frame.
+
+## Interpreting the display
+
+The viewer starts with 6,144 spatial positions in a frame. A count of eligible positions uses that frame as its denominator. It cannot answer how long a particular position contributed to the series. For that calculation retain the slot, recording time and an eligibility indicator for each selected location. The viewer is useful for inspection. Use the frame table for a reproducible export.
+
+## Run the application in R
+
+The screenshot shows [hypervideoR at revision 922728f3](https://github.com/CTTIR/hypervideoR/tree/922728f3708edff44fd7a1aa5983a11dc739d4c5). Open a fresh R project. The [package instructions](https://github.com/CTTIR/hypervideoR/blob/922728f3708edff44fd7a1aa5983a11dc739d4c5/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/hypervideoR@922728f3708edff44fd7a1aa5983a11dc739d4c5")
+```
+
+```r
+set.seed(37)
+h <- hypervideoR::hv_open(hypervideoR::hv_example(gap = TRUE))
+app <- hypervideoR::hv_viewer(h, c(0, 100))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## The number of usable intervals
+
+The example has seventeen scheduled positions and sixteen intervening intervals. We retain an interval only when both endpoint states are present. Fourteen remain, covering 2.8 of 3.2 seconds. Removing an empty row before differencing the time column would create a new interval over the gap. Compare the duration with a second run using a complete sequence and state how an unavailable pixel would affect the same rule.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="The number of usable intervals">
+<h3>The number of usable intervals</h3>
+<img class="example-static" loading="lazy" src="../examples/30-spectral-replay/comparison.png" alt="The number of usable intervals. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Intervals</th><th scope="col">Count</th><th scope="col">Duration</th></tr></thead><tbody>
+<tr><th scope="row">Scheduled</th><td>16</td><td>3.2</td></tr>
+<tr><th scope="row">Complete</th><td>14</td><td>2.8</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/30-spectral-replay/example.R" download="30-spectral-replay-example.R" class="no-external-icon">R script</a><a href="../examples/30-spectral-replay/observations.csv" download="30-spectral-replay-observations.csv" class="no-external-icon">Data</a><a href="../examples/30-spectral-replay/comparison.csv" download="30-spectral-replay-comparison.csv" class="no-external-icon">Results</a><a href="../examples/30-spectral-replay/comparison.png" download="30-spectral-replay-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+f <- hypervideoR::hv_example(gap = TRUE)$frames
+obs <- f[c("slot","state","time")]
+present <- obs$state == "present"
+use <- head(present,-1) & tail(present,-1)
+tab <- data.frame(Intervals = c("Scheduled","Complete"),
+                  Count = c(length(use),sum(use)),
+                  Duration = c(sum(diff(obs$time)),sum(diff(obs$time)[use])))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "The number of usable intervals", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [hypervideoR](https://github.com/CTTIR/hypervideoR/tree/922728f3708edff44fd7a1aa5983a11dc739d4c5).
+
+[hypervideoR · R. Heller and contributors](https://github.com/CTTIR/hypervideoR/tree/922728f3708edff44fd7a1aa5983a11dc739d4c5). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spectral workflow](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-07-cube-orientation.html)
+
+[All application guides](index.qmd)

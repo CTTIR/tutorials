@@ -12,7 +12,7 @@ The top-level navigation is organised around four pillars:
 - **Tutorials** — 23 topic areas, twelve workflows, a package directory and a full topic
   index at `tutorials.qmd`.
 - **Applications** — interactive resources: the decision tree
-  (wizard + static chart) and the 16 Shiny apps.
+  (wizard + static chart) and 16 teaching apps plus guides to 28 package interfaces.
 - **Overview** — `overview.qmd`: every tutorial in one place,
   filterable by topic and label, plus a tag-similarity network graph
   in which each node is a tutorial and edges link tutorials sharing
@@ -26,7 +26,7 @@ with a link back to the network graph for further exploration.
 
 ## What’s here
 
-- 1,886 method and workflow pages, 30 decision guides and 16 Shiny guides.
+- 1,898 method and workflow pages, 30 decision guides and 44 Shiny guides.
 - [Find a method by package](https://cttir.github.io/tutorials/methods.html) covers 43 public R packages, with worked examples and links to alternative approaches.
 - The 47 exercises labelled **(simulation)** check the R interface and analyse artificial observations locally. External applications, models and devices are outside those calculations.
 - [Twelve learning paths](https://cttir.github.io/tutorials/workflows.html) connect the methods and explain which checks belong at each stage.

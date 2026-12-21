@@ -1,0 +1,116 @@
+---
+title: "Trace a report entry to a source row · cellreportR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Review a prepared report and check its underlying tables."
+categories:
+  - Research Tools in R
+  - shiny
+  - cellreportR
+---
+
+## The question
+
+A report contains the value 1.25 for a selected measurement. How can a second reader tell whether this value came from the intended row after sorting the table? A row number alone would lose its meaning. The example uses a stable identifier and a named column to locate the source.
+
+![cellreportR. Trace a report entry to a source row. Application view.](../examples/37-evidence-review/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/37-evidence-review/app.png)
+
+## Working in the application
+
+The launch script makes a temporary directory, writes two rows and declares the column used as a key. The report specification supplies the title, displayed result label and limitation. Open the bound report review and check the title, version and draft state. This demonstration is deliberately incomplete and the application may issue a warning about the draft.
+
+Inspect the result, interpretation and limitations together. A field without supplied information should stay empty. Under source bound claims locate the first measurement. Expand the details to inspect the file, the row selected by the key and its unrounded value. Compare the row count with the source metadata. The figures area lists material attached to the report. This example declares none.
+
+Revalidate and refresh repeats the check against the available files. The viewer leaves the report unchanged. If a value needs correction, return to the source table and create a new report. The HTML and PDF controls produce reading copies when available. The two JSON exports retain the record of checks and the report specification for later inspection.
+
+## Interpreting the display
+
+A successful match establishes which stored entry was displayed. It cannot establish whether the measurement was appropriate for the question. In particular, a label such as first measurement must agree with the intended occasion, unit and source column. The example has no real case attached to it.
+
+## Run the application in R
+
+The screenshot shows [cellreportR at revision 8950b2b1](https://github.com/CTTIR/cellreportR/tree/8950b2b124ff47980a757ccdc5719fc3e13c1a09). Open a fresh R project. The [package instructions](https://github.com/CTTIR/cellreportR/blob/8950b2b124ff47980a757ccdc5719fc3e13c1a09/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/cellreportR@8950b2b124ff47980a757ccdc5719fc3e13c1a09")
+```
+
+```r
+set.seed(37)
+root <- tempfile()
+dir.create(root)
+tab <- data.frame(id = c('A', 'B'), value = c(1.25, 2.5))
+write.csv(tab, file.path(root, 'results.csv'), row.names = FALSE)
+evidence <- cellreportR::cr_report_evidence(root,
+  tables = list(results = list(path = 'results.csv', format = 'csv', key = 'id')),
+  claims = list(first = list(table = 'results', key = c(id = 'A'), column = 'value')))
+spec <- cellreportR::cr_report_spec(
+  report = list(report_id = 'example', title = 'Two reference measurements'),
+  result = list(display_value = 'First measurement'),
+  limitations = 'Illustrative data only.')
+report <- cellreportR::cr_lab_report_from_evidence(evidence, root, spec)
+app <- cellreportR::cr_report_review_app(report)
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Tracing a displayed number to its row
+
+The exercise deliberately reverses the order of the two displayed rows. Match on the identifier before comparing values. The reported value of 2.50 still belongs to B and 1.25 to A. Now replace the first identifier by a new letter in a copy. Inspect the unmatched position before comparing values. This small example separates a failure to locate a row from a difference caused by rounding.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Tracing a displayed number to its row">
+<h3>Tracing a displayed number to its row</h3>
+<img class="example-static" loading="lazy" src="../examples/37-evidence-review/comparison.png" alt="Tracing a displayed number to its row. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">ID</th><th scope="col">Shown</th><th scope="col">Stored</th></tr></thead><tbody>
+<tr><th scope="row">B</th><td>2.5</td><td>2.5</td></tr>
+<tr><th scope="row">A</th><td>1.25</td><td>1.25</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/37-evidence-review/example.R" download="37-evidence-review-example.R" class="no-external-icon">R script</a><a href="../examples/37-evidence-review/observations.csv" download="37-evidence-review-observations.csv" class="no-external-icon">Data</a><a href="../examples/37-evidence-review/comparison.csv" download="37-evidence-review-comparison.csv" class="no-external-icon">Results</a><a href="../examples/37-evidence-review/comparison.png" download="37-evidence-review-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+obs <- data.frame(id = c("A","B"), value = c(1.25,2.50))
+display <- data.frame(id = c("B","A"), shown = c(2.50,1.25))
+stopifnot(!anyDuplicated(obs$id))
+i <- match(display$id, obs$id)
+tab <- data.frame(ID = display$id, Shown = display$shown, Stored = obs$value[i])
+stopifnot(all(tab$Stored == tab$Shown))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Tracing a displayed number to its row", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+Two artificial measurements as used in the example report.
+
+[cellreportR · R. Heller and contributors](https://github.com/CTTIR/cellreportR/tree/8950b2b124ff47980a757ccdc5719fc3e13c1a09). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Prepare a report](36-cell-report.qmd)
+
+[All application guides](index.qmd)

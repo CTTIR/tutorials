@@ -1,0 +1,109 @@
+---
+title: "Inspect a table before export · harbouR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Browse a local table, select views and inspect a record."
+categories:
+  - Research Tools in R
+  - shiny
+  - harbouR
+---
+
+## The question
+
+The sample sheet displays two records. How many values will survive a spreadsheet export? A name, a number and a link to another table can occupy three adjacent cells on screen. The link needs more information than the visible text if another person is to recover the relationship.
+
+![harbouR. Inspect a table before export. Application view.](../examples/18-table-explorer/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/18-table-explorer/app.png)
+
+The illustration shows the table area. Use the example file supplied with the package.
+
+## Working in the application
+
+Open the bundled file in Source and inspect the list of tables. Select Samples, then Reference. In Data change the number of visible rows, use the general search to find a value anywhere on the page and narrow the result with a column filter. Clear each restriction before counting the original records. Move horizontally to inspect dates, multiple selections and references.
+
+Schema gives the type and definition of each column. Compare a formula with an ordinary numeric column. A current value may look identical even when only one updates after an edit. Query submits a table query to a configured service. This local file has no query engine, so use the R calculation below for the same inventory.
+
+Export offers the original table format, a workbook, a zip of text tables and a CSV of the selected table. Read the attachment notice before choosing a format. The supplied example contains references to files that are unavailable in the displayed copy.
+
+## Interpreting the display
+
+The sidebar counts user columns. The R reader also retains an identifier. Consequently a sheet with 27 displayed columns can produce 28 fields in R. Compare the field names before treating the difference as an import error. A list of names joined in a single cell also needs its own round trip check.
+
+## Run the application in R
+
+The screenshot shows [harbouR at revision d4736828](https://github.com/CTTIR/harbouR/tree/d47368288e2a894ddf16fa7e4fcfe75ebdf577ef). Open a fresh R project. The [package instructions](https://github.com/CTTIR/harbouR/blob/d47368288e2a894ddf16fa7e4fcfe75ebdf577ef/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/harbouR@d47368288e2a894ddf16fa7e4fcfe75ebdf577ef")
+```
+
+```r
+set.seed(37)
+file <- system.file('extdata', 'example.dtable', package = 'harbouR')
+app <- harbouR::hb_run_explorer(harbouR::hb_read_dtable(file))
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Fields and missing values in two sheets
+
+Read the two tables by name and count missing entries separately for each returned field. The Samples table contributes 14 missing entries in the example, Reference none. A blank string and a missing value have different representations. Examine the columns contributing to the total and repeat the count after exporting one sheet. Preserve a list of fields whose original type cannot be represented in a rectangular text file.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Fields and missing values in two sheets">
+<h3>Fields and missing values in two sheets</h3>
+<img class="example-static" loading="lazy" src="../examples/18-table-explorer/comparison.png" alt="Fields and missing values in two sheets. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Sheet</th><th scope="col">Missing</th><th scope="col">Fields</th></tr></thead><tbody>
+<tr><th scope="row">Reference</th><td>0</td><td>3</td></tr>
+<tr><th scope="row">Samples</th><td>14</td><td>28</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/18-table-explorer/example.R" download="18-table-explorer-example.R" class="no-external-icon">R script</a><a href="../examples/18-table-explorer/observations.csv" download="18-table-explorer-observations.csv" class="no-external-icon">Data</a><a href="../examples/18-table-explorer/comparison.csv" download="18-table-explorer-comparison.csv" class="no-external-icon">Results</a><a href="../examples/18-table-explorer/comparison.png" download="18-table-explorer-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+path <- system.file("extdata","example.dtable", package = "harbouR", mustWork = TRUE)
+base <- harbouR::hb_read_dtable(path)
+obs <- do.call(rbind, lapply(c("Samples", "Reference"), function(sheet) {
+  x <- harbouR::hb_read_table(base, sheet)
+  data.frame(Sheet = sheet, Field = names(x), Missing = vapply(x, function(col) {
+    sum(is.na(col))
+  }, numeric(1)))
+}))
+tab <- aggregate(Missing ~ Sheet, obs, sum)
+tab$Fields <- as.numeric(table(factor(obs$Sheet, levels = tab$Sheet)))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Fields and missing values in two sheets", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [harbouR](https://github.com/CTTIR/harbouR/tree/d47368288e2a894ddf16fa7e4fcfe75ebdf577ef).
+
+[harbouR · R. Heller and contributors](https://github.com/CTTIR/harbouR/tree/d47368288e2a894ddf16fa7e4fcfe75ebdf577ef). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

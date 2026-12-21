@@ -1,0 +1,103 @@
+---
+title: "Reconcile the plate view with replicate rows · qviewparsR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect exported measurements and their spatial coordinates."
+categories:
+  - Research Tools in R
+  - shiny
+  - qviewparsR
+---
+
+## The question
+
+The example project reports five well groups and three analytes. Its pixel table contains twenty replicate rows. Multiplying the two headline counts would give fifteen. The difference is worth investigating before assuming that every combination contributes one measured value.
+
+![qviewparsR. Reconcile the plate view with replicate rows. Application view.](../examples/39-plate-project/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/39-plate-project/app.png)
+
+Choose the example.Q-View file in the installed package and select Parse to reproduce the plate view.
+
+## Working in the application
+
+Select the example project with Browse and use Parse. Check whether prefixes were retained. Read the status and the software version recorded in Metadata. Overview combines the layout and several summaries. Save the overview as a high resolution PNG or a vector PDF when the plate and the labels agree.
+
+Open Analytes to inspect the names and units. Well groups describes the grouping and Plate layout shows the positions. Pixel intensities retains the individual readings and replicate numbers. Trace one position into Summaries and then into Concentrations. Check the dilution, flags and reporting unit before comparing an intensity with a reported concentration.
+
+Curve fit gives the recorded calibration information. Plate template describes the expected allocation of positions. The spreadsheet controls export the individual tables. In Visualise select the plot, width, height and resolution and save a separate figure. The About panel provides the package and project references.
+
+## Interpreting the display
+
+A row in the analyte catalogue can exist without a measured replicate in the pixel table. Conversely several rows can belong to the same well group. Check the keys in the extract before joining tables. Repeating a group level average on every replicate row would change its weight in a later analysis.
+
+## Run the application in R
+
+The screenshot shows [qviewparsR at revision ab47c829](https://github.com/CTTIR/qviewparsR/tree/ab47c8291817618d1472c8e4764e99d90ad15ae7). Open a fresh R project. The [package instructions](https://github.com/CTTIR/qviewparsR/blob/ab47c8291817618d1472c8e4764e99d90ad15ae7/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/qviewparsR@ab47c8291817618d1472c8e4764e99d90ad15ae7")
+```
+
+```r
+set.seed(37)
+app <- qviewparsR::qview_app()
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Replicate intensities by analyte
+
+The R parser reads the packaged project directly. Only Ba and Bb occur in the selected table, with ten rows each. Their median pixel intensities are 4,050 and 5,050 respectively. Confirm those values by ordering the ten readings and averaging the fifth and sixth. The rows may belong to different wells or concentrations. These medians describe the example table and have no interpretation as a common sample concentration.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Replicate intensities by analyte">
+<h3>Replicate intensities by analyte</h3>
+<img class="example-static" loading="lazy" src="../examples/39-plate-project/comparison.png" alt="Replicate intensities by analyte. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">analyte</th><th scope="col">pixel_intensity</th><th scope="col">Rows</th></tr></thead><tbody>
+<tr><th scope="row">Ba</th><td>4050</td><td>10</td></tr>
+<tr><th scope="row">Bb</th><td>5050</td><td>10</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/39-plate-project/example.R" download="39-plate-project-example.R" class="no-external-icon">R script</a><a href="../examples/39-plate-project/observations.csv" download="39-plate-project-observations.csv" class="no-external-icon">Data</a><a href="../examples/39-plate-project/comparison.csv" download="39-plate-project-comparison.csv" class="no-external-icon">Results</a><a href="../examples/39-plate-project/comparison.png" download="39-plate-project-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+p <- system.file("extdata","example.Q-View", package = "qviewparsR", mustWork = TRUE)
+x <- qviewparsR::read_qview(p)$pixel_intensities
+obs <- x[c("well","replicate","analyte","pixel_intensity")]
+tab <- aggregate(pixel_intensity ~ analyte, obs, median)
+tab$Rows <- as.numeric(table(factor(obs$analyte, levels = tab$analyte)))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Replicate intensities by analyte", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [qviewparsR](https://github.com/CTTIR/qviewparsR/tree/ab47c8291817618d1472c8e4764e99d90ad15ae7).
+
+[qviewparsR · R. Heller and M. Mannes](https://github.com/CTTIR/qviewparsR/tree/ab47c8291817618d1472c8e4764e99d90ad15ae7). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

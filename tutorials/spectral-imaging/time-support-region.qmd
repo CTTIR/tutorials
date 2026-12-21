@@ -1,0 +1,127 @@
+---
+title: "Time covered by a regional average"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "How long was a region actually observed?"
+categories:
+  - Spectral Imaging
+  - image-analysis
+  - workflow
+---
+
+## How long was a region actually observed?
+
+Average the channels from 998 to 1006 reciprocal centimetres at each of the 875 locations. Draw a vertical line halfway between the two middle columns used for the split. Assign the median column to the eastern region. This convention resolves the case of an odd number of columns and gives each position exactly one region.
+
+Within each frame calculate the mean signal for each region. The contribution of a complete interval is its duration multiplied by the average of its two endpoint means. Divide the sum of these contributions by the sum of the durations retained in that region.
+
+## Reconstruct the comparison
+
+List the consecutive intervals starting at zero, one, two and four seconds in the miniature series. An interval contributes only if the values at both ends are available. The first and last intervals contribute one and three seconds. Four seconds therefore enter the calculation out of the seven seconds between the first and last measurements. Counting the available frames would give another fraction.
+
+```r
+t <- c(0,1,2,4,7)
+y <- c(1,2,NA,5,6)
+ok <- is.finite(head(y,-1)) & is.finite(tail(y,-1))
+out <- data.frame(Start = head(t,-1), Duration = diff(t), Used = diff(t)*ok)
+print(out)
+```
+
+## Read the figure
+
+The missing observation at three seconds affects both the interval from two to three and the interval from three to five. Nine seconds remain. The simple average across available frames is smaller in each region than the corresponding time weighted average. Frequent sampling of the early part of the curve gives that part more influence in a frame average.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Time covered by a regional average">
+<h3>Time covered by a regional average</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/time-support-region/comparison.png" alt="A measured Raman field split into two regions and two simulated curves with a gap.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Region</th><th scope="col">Seconds</th><th scope="col">Mean</th><th scope="col">FrameMean</th></tr></thead><tbody>
+<tr><th scope="row">East</th><td>9</td><td>1029.766</td><td>1020.611</td></tr>
+<tr><th scope="row">West</th><td>9</td><td>1057.712</td><td>1048.308</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/time-support-region/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/time-support-region/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/time-support-region/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/time-support-region/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+library(hyperSpec)
+url <- paste0("https://raw.githubusercontent.com/r-hyperspec/hySpc.chondro/",
+              "252359d583ed482b8e741914ff1a589532a5c918/data/chondro.rda")
+file <- tempfile(fileext = ".rda")
+download.file(url, file, mode = "wb", quiet = TRUE)
+stopifnot(tools::md5sum(file) == "325099557f4545057958ec4e52764c4d")
+load(file)
+spectra <- chondro[[]]
+shift <- wl(chondro)
+stopifnot(all(diff(shift) == 4), nrow(spectra) == 875)
+
+band <- rowMeans(spectra[, shift >= 998 & shift <= 1006])
+roi <- ifelse(chondro$x < median(chondro$x), "West", "East")
+time <- c(0,1,2,3,5,6,9,10,12)
+gain <- c(1,1.08,1.13,NA,1.42,1.31,1.16,1.12,1.07)
+obs <- expand.grid(pixel = seq_along(band), frame = seq_along(time))
+obs$seconds <- time[obs$frame]
+obs$region <- roi[obs$pixel]
+obs$value <- band[obs$pixel] * gain[obs$frame]
+tab <- do.call(rbind, lapply(split(obs, obs$region), function(d) {
+  y <- tapply(d$value, d$frame, mean)
+  w <- diff(time)
+  z <- (head(y, -1) + tail(y, -1)) / 2
+  use <- is.finite(z)
+  data.frame(Region = d$region[1], Seconds = sum(w[use]),
+             Mean = weighted.mean(z[use], w[use]), FrameMean = mean(y, na.rm = TRUE))
+}))
+stopifnot(all(tab$Seconds == 9))
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+plot(chondro$x, chondro$y, asp = 1, pch = 15, cex = 1,
+     col = pal(100)[cut(band, 100, labels = FALSE)], xlab = "x (um)",
+     ylab = "y (um)", main = "Measured field")
+abline(v = median(chondro$x) - .5, col = "white", lty = 2)
+y <- with(obs, tapply(value, list(frame, region), mean))
+matplot(time, y, type = "o", lty = 1, lwd = 2, col = ink[1:2],
+        xlab = "Time (s)", ylab = "Intensity", main = "Simulated sequence")
+legend("topright", colnames(y), col = ink, text.col = "white", lwd = 2, bty = "n")
+invisible(dev.off())
+```
+
+:::
+
+## Compare complete and available pixels
+
+An average at each visit can be calculated from the pixels present at that particular time or from a fixed set present throughout. In the supplied series all pixels are absent at the same scheduled visit. Requiring completeness across every scheduled position would therefore leave no locations at all. Inspect the number observed at each visit before choosing a rule. Then distinguish a frame that was unavailable everywhere from a frame where a region was only partly observed. Removing a failed frame for a spatial completeness check must leave the empty position in the time axis for integration.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+n <- with(d, tapply(is.finite(value), list(seconds, region), sum))
+n
+rowSums(n) == 0
+```
+
+## Change one assumption
+
+Move the missing observation from three to nine seconds, restoring the former gain at three seconds first. Write down the intervals that will disappear before recalculating the means. With moving regions an additional question arises. Does a frame still cover the same coordinates? Keep the polygon, image orientation and frame number with the extract so that the spatial and temporal exclusions can be checked independently.
+
+## Data and software
+
+A. Bonifacio and C. Beleites supplied the [chondro Raman data](https://r-hyperspec.github.io/hySpc.chondro/). The script retrieves [this specific release of the data file](https://github.com/r-hyperspec/hySpc.chondro/tree/252359d583ed482b8e741914ff1a589532a5c918). The [hyperSpec authors](https://r-hyperspec.github.io/hyperSpec/) preserve the spectral axis alongside the spatial coordinates.
+
+[Chapter 10 of Hyperspectral Imaging in R](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-10-time-support-region.html) gives the smaller calculation with a table you can explore.
+
+[Previous · A residual map for a spectral mixture](mixture-residual-map.qmd) · [Next · Keeping repeated spectra together in validation](grouped-spectral-validation.qmd)

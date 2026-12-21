@@ -1,0 +1,117 @@
+---
+title: "Choose a design and check the sample size · inferguidR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Compare study designs, choose a test and examine the required sample size."
+categories:
+  - Research Tools in R
+  - shiny
+  - inferguidR
+---
+
+## The question
+
+Suppose that fifty observations per group are available. The expected difference is four tenths of a common standard deviation. Does this give the desired probability of detecting the difference? A frequent source of apparent disagreement between two programs is whether a field asks for the total or for the number in one group.
+
+![inferguidR. Choose a design and check the sample size. Application view.](../examples/19-planning-workbench/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/19-planning-workbench/app.png)
+
+## Working in the application
+
+In Plan a study select the test for two independent means. Choose the calculation that solves for power. Set the direction to two tails, the standardised difference to 0.4 and alpha to 0.05. Enter 100 when the field requests the total. Calculate and read the allocation. To solve for sample size exchange the unknown quantity for a target power of 0.8. Each method retains its own inputs. Recheck the fields after switching tests.
+
+Choose a method starts with the structure of the data. Repeat the selection with paired observations. Here the variation of the differences defines the standardised effect. Evaluate a classifier addresses a different question. Check which outcome is positive and whether the score or a fixed decision is available. The ROC display varies the threshold. Sensitivity refers to a particular operating point.
+
+Compare Wilson and Clopper–Pearson limits for a binomial proportion. DeLong concerns the area under a ROC curve. Freeze the results for the report after checking the method, assumptions and selected resources.
+
+### What happens to the denominator?
+
+A classifier identifies 18 of 20 positive cases and labels 12 of 80 negative cases as positive. Sensitivity is 18 divided by 20. The fraction of true positives among the thirty positive decisions is 18 divided by 30. Enter the table and identify the denominator for each quantity in the output.
+
+A confidence interval for the first proportion uses twenty cases. With so few cases the interval can be wide even though the displayed point estimate is 90 percent. Change the number of negative cases while holding the positive row fixed. The sensitivity interval should stay the same. A change there would be a reason to check the table orientation.
+
+A single table supplies one operating point. For an empirical ROC curve we also need the scores before applying a threshold. Check the direction in which a larger score indicates a positive result. An area computed in the opposite direction can make an otherwise useful score appear to perform poorly.
+
+## Interpreting the display
+
+Estimated power is about 0.51 for the initial design. Reducing the proposed effect to 0.25 lowers it to about 0.24. If the preliminary estimate is uncertain, report a range of plausible differences. A single favourable scenario can conceal an impractical recruitment requirement.
+
+## Run the application in R
+
+The screenshot shows [inferguidR at revision 3fad73b1](https://github.com/CTTIR/inferguidR/tree/3fad73b106f1c730647ef01d43da16701ef1f79c). Open a fresh R project. The [package instructions](https://github.com/CTTIR/inferguidR/blob/3fad73b106f1c730647ef01d43da16701ef1f79c/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/inferguidR@3fad73b106f1c730647ef01d43da16701ef1f79c")
+```
+
+```r
+set.seed(37)
+app <- inferguidR::workbench_app()
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Power at three proposed effects
+
+The R function uses a per group count and a two sided calculation including both rejection tails. At an effect of 0.4 the required number rounds up to 100 per group. Recalculate power at 99 and 100. Only after establishing the number of analysable observations should you account for any anticipated losses in recruitment.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Power at three proposed effects">
+<h3>Power at three proposed effects</h3>
+<img class="example-static" loading="lazy" src="../examples/19-planning-workbench/comparison.png" alt="Power at three proposed effects. The plotted values are listed in the table.">
+<details open><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Effect</th><th scope="col">Power</th><th scope="col">Required</th></tr></thead><tbody>
+<tr><th scope="row">0.25</th><td>0.2357797</td><td>253</td></tr>
+<tr><th scope="row">0.4</th><td>0.5081857</td><td>100</td></tr>
+<tr><th scope="row">0.6</th><td>0.8438754</td><td>45</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/19-planning-workbench/example.R" download="19-planning-workbench-example.R" class="no-external-icon">R script</a><a href="../examples/19-planning-workbench/observations.csv" download="19-planning-workbench-observations.csv" class="no-external-icon">Data</a><a href="../examples/19-planning-workbench/comparison.csv" download="19-planning-workbench-comparison.csv" class="no-external-icon">Results</a><a href="../examples/19-planning-workbench/comparison.png" download="19-planning-workbench-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+d <- c(.25, .4, .6)
+obs <- data.frame(Effect = d, PerGroup = 50, Alpha = .05)
+tab <- data.frame(Effect = d,
+  Power = vapply(d, function(x) stats::power.t.test(n = 50, delta = x,
+    sd = 1, sig.level = .05, strict = TRUE)$power, 0.0),
+  Required = vapply(d, function(x) ceiling(stats::power.t.test(delta = x,
+    sd = 1, power = .8, sig.level = .05, strict = TRUE)$n), 0.0))
+stopifnot(all(diff(tab$Required) < 0))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Power at three proposed effects", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+R Core Team, [power.t.test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/power.t.test.html). Inputs are hypothetical standardised effects.
+
+[Wilson (1927)](https://doi.org/10.1080/01621459.1927.10502953) and [DeLong, DeLong and Clarke-Pearson (1988)](https://doi.org/10.2307/2531595) describe the two interval calculations mentioned above.
+
+[inferguidR · R. Heller and contributors](https://github.com/CTTIR/inferguidR/tree/3fad73b106f1c730647ef01d43da16701ef1f79c). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Study design and power](https://cttir.github.io/methods-in-r/sec-ch-05-power.html)
+
+[All application guides](index.qmd)

@@ -1,0 +1,110 @@
+---
+title: "Compare cell maps with local neighbourhoods · phenoscapR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Explore cell phenotypes and their spatial distribution."
+categories:
+  - Research Tools in R
+  - shiny
+  - phenoscapR
+---
+
+## The question
+
+Two fields may have the same proportion of a phenotype and a different spatial distribution. Begin with the section boundary and the coordinates of the cells. A map of a reduced feature space can preserve similarities in measured markers while changing the distances seen in the section.
+
+![phenoscapR. Compare cell maps with local neighbourhoods. Application view.](../examples/35-phenotype-maps/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/35-phenotype-maps/app.png)
+
+## Working in the application
+
+In Data and maps choose one section. Inspect the normalisation, cell area limits and retained number of rows. Reset the filter before changing sections. Compare colouring by phenotype with the continuous feature view and read the composition table beside the map. A small group can remain visible on a map while occupying very little of a stacked bar.
+
+Spatial statistics uses a distance scale. Set the radius and inspect the border correction for Ripley calculations. For Moran statistics select the measured feature and the number of permutations. The meaning of the comparison depends on which observations can exchange places.
+
+In Niches and domains change the number of neighbours separately from the requested number of neighbourhood classes and domains. Inspect the resulting composition before assigning a name to a group. In Reductions and differential compare PCA and UMAP, choose the number of components and change the colour variable. Return to the original field to establish whether a feature group occupies one spatial region.
+
+## Interpreting the display
+
+Selecting the same number of neighbours everywhere gives different physical radii when cell density varies. A long link can cross a gap with no recorded cells. Near an edge the field may contain only one side of the intended neighbourhood. Both cases warrant inspection before interpreting a local contrast.
+
+## Run the application in R
+
+The screenshot shows [phenoscapR at revision 752e9356](https://github.com/CTTIR/phenoscapR/tree/752e9356506e937a584b3144745a9c86026a8c06). Open a fresh R project. The [package instructions](https://github.com/CTTIR/phenoscapR/blob/752e9356506e937a584b3144745a9c86026a8c06/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/phenoscapR@752e9356506e937a584b3144745a9c86026a8c06")
+```
+
+```r
+set.seed(37)
+app <- phenoscapR::run_app()
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Neighbour distances by field
+
+For each published image we recover the first and sixth neighbour distances with FNN. In the first field their medians are about 8.53 and 15.53 in coordinate units. Use the sixth distance as a local radius and compare its distribution across the three fields. Combining coordinates from separate images before the search could create neighbours that were never observed together.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Neighbour distances by field">
+<h3>Neighbour distances by field</h3>
+<img class="example-static" loading="lazy" src="../examples/35-phenotype-maps/comparison.png" alt="Neighbour distances by field. The plotted values are listed in the table.">
+<details open><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Field</th><th scope="col">First</th><th scope="col">Sixth</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>8.527845</td><td>15.53186</td></tr>
+<tr><th scope="row">2</th><td>7.893081</td><td>14.62054</td></tr>
+<tr><th scope="row">3</th><td>7.448871</td><td>14.11228</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/35-phenotype-maps/example.R" download="35-phenotype-maps-example.R" class="no-external-icon">R script</a><a href="../examples/35-phenotype-maps/observations.csv" download="35-phenotype-maps-observations.csv" class="no-external-icon">Data</a><a href="../examples/35-phenotype-maps/comparison.csv" download="35-phenotype-maps-comparison.csv" class="no-external-icon">Results</a><a href="../examples/35-phenotype-maps/comparison.png" download="35-phenotype-maps-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+data(pancreasSCE, package = "cytomapper")
+m <- SummarizedExperiment::assay(pancreasSCE, "counts")
+d <- as.data.frame(SummarizedExperiment::colData(pancreasSCE))
+stopifnot(identical(colnames(m), rownames(d)), !anyDuplicated(colnames(m)))
+xy <- as.matrix(d[, c("Pos_X", "Pos_Y")])
+
+obs <- data.frame(Field = d$ImageNb, xy)
+tab <- do.call(rbind, lapply(split(obs, obs$Field), function(z) {
+  a <- FNN::get.knn(as.matrix(z[-1]), k = 6)$nn.dist
+  data.frame(Field = z$Field[1], First = median(a[,1]), Sixth = median(a[,6]))
+}))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Neighbour distances by field", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+[Damond et al. (2019)](https://doi.org/10.1016/j.cmet.2018.11.014) published the imaging mass cytometry study. [Eling, Damond, Hoch and Bodenmiller](https://doi.org/10.1093/bioinformatics/btaa1061) made a small, documented subset available through [cytomapper](https://bioconductor.org/packages/cytomapper/). [FNN](https://cran.r-project.org/package=FNN) supplies the search and the ordered distances to the neighbouring points. The permutation and diversity calculations are given in the script.
+
+[phenoscapR · R. Heller and contributors](https://github.com/CTTIR/phenoscapR/tree/752e9356506e937a584b3144745a9c86026a8c06). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spatial workflow](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-07-multiplex-channel-shift.html)
+
+[All application guides](index.qmd)

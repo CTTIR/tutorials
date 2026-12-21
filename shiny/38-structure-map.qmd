@@ -1,0 +1,114 @@
+---
+title: "Read a structure map beside the source image · mssrscopR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Compare the input and reconstruction of a microscopy image."
+categories:
+  - Research Tools in R
+  - shiny
+  - mssrscopR
+---
+
+## The question
+
+Two bright points separated by three pixels can produce one broad maximum after blurring. A reconstructed image can make the two locations easier to see. That observation leaves open whether the recorded data support two distinguishable sources and what intensity should be assigned to each.
+
+![mssrscopR. Read a structure map beside the source image. Application view.](../examples/38-structure-map/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/38-structure-map/app.png)
+
+## Working in the application
+
+In Maps load the two source example. For a separate frame choose the channel and TIFF page where appropriate. Set the width of the point spread function in input pixels. Amplification changes the output grid and order changes the reconstruction. Inspect the options for intensity weighting, mesh compensation, kernel shape and grid extent before pressing Compute.
+
+Keep the input and result visible on the same display. Change the palette without recalculating. In Profile select a row or column and enter its position on the input grid. Compare peak locations with the source. Mask retains a selected fraction of pixels. Record the seed used to resolve ties before exporting the mask as CSV.
+
+Self-test checks the supplied computational example. About describes the implementation. Cancel stops an unfinished computation. Restore previous completed result returns to the preceding settings and output. A structure map, PNG figure and JSON run record can be downloaded for a completed calculation. Check the displayed dimensions before using any exported coordinates.
+
+### Matching positions on different grids
+
+The grid convention matters even when the amplification factor is the same. An extent preserving grid keeps the outside boundaries in place. An endpoint convention keeps the centres at the two ends in place. A position halfway between two output indices also needs a rounding convention. Compare the alternatives on a small object near a corner and record which centre you selected.
+
+The disk and square options include different neighbours at the same nominal radius. A diagonal structure can consequently change when the local support changes. Repeat the calculation with only this setting altered. A feature that appears in just one reconstruction warrants inspection on the original line profile.
+
+## Interpreting the display
+
+With amplification two the 31 by 41 input becomes a 62 by 82 map. A separation of six positions on that grid represents three original pixels. Quantify the signal on the original measurements. A narrow bright feature in the transformed display does not establish a corresponding increase in measured intensity.
+
+## Run the application in R
+
+The screenshot shows [mssrscopR at revision 30994f7f](https://github.com/CTTIR/mssrscopR/tree/30994f7f57df026d81001584783b813bc9569503). Open a fresh R project. The [package instructions](https://github.com/CTTIR/mssrscopR/blob/30994f7f57df026d81001584783b813bc9569503/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/mssrscopR@30994f7f57df026d81001584783b813bc9569503")
+```
+
+```r
+set.seed(37)
+app <- mssrscopR::mssr_app()
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Two peaks across a row of pixels
+
+The independent calculation adds two Gaussian profiles separated by three input pixels. With a standard deviation of 0.8 the centre lies well below the maximum. At 1.5 the centre reaches it. Move the sources apart while holding the width fixed. Comparing the central value with the peak gives a simple way to read a line profile before considering the effect of reconstruction.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Two peaks across a row of pixels">
+<h3>Two peaks across a row of pixels</h3>
+<img class="example-static" loading="lazy" src="../examples/38-structure-map/comparison.png" alt="Two peaks across a row of pixels. The plotted values are listed in the table.">
+<details open><summary>Results table · 4 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Sigma</th><th scope="col">Centre</th><th scope="col">Peak</th></tr></thead><tbody>
+<tr><th scope="row">0.8</th><td>0.1719657</td><td>0.4991186</td></tr>
+<tr><th scope="row">1.1</th><td>0.2862603</td><td>0.372406</td></tr>
+<tr><th scope="row">1.5</th><td>0.3226276</td><td>0.3226276</td></tr>
+<tr><th scope="row">2</th><td>0.3011374</td><td>0.3011374</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/38-structure-map/example.R" download="38-structure-map-example.R" class="no-external-icon">R script</a><a href="../examples/38-structure-map/observations.csv" download="38-structure-map-observations.csv" class="no-external-icon">Data</a><a href="../examples/38-structure-map/comparison.csv" download="38-structure-map-comparison.csv" class="no-external-icon">Results</a><a href="../examples/38-structure-map/comparison.png" download="38-structure-map-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+x <- seq(-6,6,.05)
+obs <- data.frame(x)
+widths <- c(.8,1.1,1.5,2)
+tab <- do.call(rbind, lapply(widths, function(w) {
+  y <- dnorm(x,-1.5,w) + dnorm(x,1.5,w)
+  data.frame(Sigma = w, Centre = y[which.min(abs(x))], Peak = max(y))
+}))
+obs <- cbind(obs,sapply(widths, function(w) dnorm(x,-1.5,w) + dnorm(x,1.5,w)))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Two peaks across a row of pixels", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+Two simulated Gaussian profiles at a separation of three input pixels.
+
+[Torres-García, Pinto-Cámara, Linares and colleagues (2022)](https://doi.org/10.1038/s41467-022-34693-9) developed the single frame method.
+
+[mssrscopR · R. Heller and contributors](https://github.com/CTTIR/mssrscopR/tree/30994f7f57df026d81001584783b813bc9569503). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

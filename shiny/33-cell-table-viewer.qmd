@@ -1,0 +1,106 @@
+---
+title: "Check the cell table and feature dictionary · cellspecR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect objects and their measured features."
+categories:
+  - Research Tools in R
+  - shiny
+  - cellspecR
+---
+
+## The question
+
+A column headed CD3e can describe several different measurements. A mean over the cell and a median over a smaller compartment can have the same marker label. Before plotting a distribution find the feature identifier and trace it to the original column and unit.
+
+![cellspecR. Check the cell table and feature dictionary. Application view.](../examples/33-cell-table-viewer/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/33-cell-table-viewer/app.png)
+
+## Working in the application
+
+The screenshot shows the dictionary after reading a simulated table. The launch example writes a simulated object to a new folder. Use Read to inspect the input. For an individual table choose CSV, TSV, a compressed file or RDS as appropriate and inspect the result of automatic detection. Status summarises what is available. Detection shows how the file was interpreted. If the separator or header was read incorrectly, choose the format explicitly and read the source again.
+
+Validation checks the structure and reports findings that can be downloaded. In Cells compare the image and cell identifiers with the corresponding coordinates. Dictionary assigns a feature identifier, measurement kind, marker, compartment, statistic and unit. Follow two entries for the same marker. Download the dictionary before shortening labels for a figure.
+
+Images gives the image level context. Compare the pixel coordinates with coordinates in the reported measurement units. Plot helps locate extreme values. Return to the corresponding rows to check whether they belong to the same image. About identifies the software in use.
+
+## Interpreting the display
+
+A successful validation means that the object follows the expected structure. It leaves the choice of measurement to the analyst. A missing compartment and a compartment with a recorded signal of zero have different meanings. Avoid turning either condition into a generic low value before reviewing the dictionary.
+
+## Run the application in R
+
+The screenshot shows [cellspecR at revision b63b4c3c](https://github.com/CTTIR/cellspecR/tree/b63b4c3ce68aaabf1b99aa10d2423475b31972c2). Open a fresh R project. The [package instructions](https://github.com/CTTIR/cellspecR/blob/b63b4c3ce68aaabf1b99aa10d2423475b31972c2/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/cellspecR@b63b4c3ce68aaabf1b99aa10d2423475b31972c2")
+```
+
+```r
+set.seed(37)
+folder <- tempfile('illustration')
+cellspecR::cs_write(cellspecR::cs_example(), folder, format = 'tsv.gz')
+app <- cellspecR::cs_app(path = folder)
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Cell identifiers within each image
+
+The reproducible table has 80 cells across two images. Check that the combination of image and cell identifier is unique and calculate the mean area separately within each image. The first contains 40 objects with a mean area near 65.7. Repeating the calculation after doubling the first row illustrates how one duplicated observation changes both the count and the mean. Retain the original table for the identity check.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Cell identifiers within each image">
+<h3>Cell identifiers within each image</h3>
+<img class="example-static" loading="lazy" src="../examples/33-cell-table-viewer/comparison.png" alt="Cell identifiers within each image. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">image_id</th><th scope="col">area</th><th scope="col">Cells</th></tr></thead><tbody>
+<tr><th scope="row">img1</th><td>65.73907</td><td>40</td></tr>
+<tr><th scope="row">img2</th><td>65.76254</td><td>40</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/33-cell-table-viewer/example.R" download="33-cell-table-viewer-example.R" class="no-external-icon">R script</a><a href="../examples/33-cell-table-viewer/observations.csv" download="33-cell-table-viewer-observations.csv" class="no-external-icon">Data</a><a href="../examples/33-cell-table-viewer/comparison.csv" download="33-cell-table-viewer-comparison.csv" class="no-external-icon">Results</a><a href="../examples/33-cell-table-viewer/comparison.png" download="33-cell-table-viewer-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+s <- cellspecR::cs_example()
+cellspecR::cs_assert_valid(s)
+obs <- s$cells[, c("image_id","cell_id","area")]
+stopifnot(!anyDuplicated(obs[1:2]))
+tab <- aggregate(area ~ image_id, obs, mean)
+tab$Cells <- as.numeric(table(obs$image_id))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Cell identifiers within each image", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [cellspecR](https://github.com/CTTIR/cellspecR/tree/b63b4c3ce68aaabf1b99aa10d2423475b31972c2).
+
+[cellspecR · R. Heller and contributors](https://github.com/CTTIR/cellspecR/tree/b63b4c3ce68aaabf1b99aa10d2423475b31972c2). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spatial workflow](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-07-multiplex-channel-shift.html)
+
+[All application guides](index.qmd)

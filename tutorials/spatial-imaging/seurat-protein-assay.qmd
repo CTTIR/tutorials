@@ -1,0 +1,136 @@
+---
+title: "A protein assay in Seurat and SpatialExperiment"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Do the same five measurements still belong to the same cell after transfer?"
+categories:
+  - Spatial Image Analysis
+  - Seurat
+  - image-analysis
+  - workflow
+---
+
+## Do the same five measurements still belong to the same cell after transfer?
+
+Read the original assay and compare its column names to the row names of the annotation table. Store transformed intensities in the data layer of a Seurat version 5 protein assay. Seurat may report that a counts layer is absent. We deliberately supplied a data layer and verify its values after construction. In SpatialExperiment we retain the untransformed assay and supply spatial coordinates separately.
+
+The field viewer uses the positions supplied in the cell table. A cropped raster can have a different origin. Before drawing these points on an image, recover the crop offset or verify the transformation with labelled landmarks. The rings indicate distances between centres in one field.
+
+## Reconstruct the comparison
+
+The new order of cell identifiers is 23, 18 and 30. A measurement vector stored in order 18, 30 and 23 must be rearranged before use. Matching the two lists gives positions three, one and two. A check on dimensions alone would accept either ordering. Also check for duplicate keys and for identifiers that remained unmatched.
+
+```r
+id <- c(23, 18, 30)
+source <- c(18,30,23)
+out <- data.frame(Cell = id, Position = match(id,source),
+                  Intensity = c(7,4,9)[match(id,source)])
+print(out)
+```
+
+## Read the figure
+
+For PIN, the mean of transformed values is approximately 0.816. Transforming the raw mean gives about 1.570. The two operations coincide for a constant signal but give markedly different answers here. The difference follows from the nonlinear transformation. It provides no evidence of a change introduced by the transfer.
+
+The full panel opens in a separate window. Change the display and follow the selected observation in the profile.
+
+```{=html}
+<p><a href="../../examples/seurat-protein-assay/atlas.html" target="_blank" rel="noopener">Explore the cell map in a separate window</a></p>
+<iframe title="Explore the cell map" src="../../examples/seurat-protein-assay/atlas.html" loading="lazy" style="border:0;border-radius:12px;width:100%;height:clamp(670px,85vh,890px)"></iframe>
+```
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A protein assay in Seurat and SpatialExperiment">
+<h3>A protein assay in Seurat and SpatialExperiment</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/seurat-protein-assay/comparison.png" alt="Cell centres in three separate fields with colour mapped to transformed PIN intensity.">
+<details open><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Marker</th><th scope="col">Raw</th><th scope="col">Transformed</th><th scope="col">After</th></tr></thead><tbody>
+<tr><th scope="row">H3</th><td>15.14317</td><td>3.212874</td><td>3.411786</td></tr>
+<tr><th scope="row">CD99</th><td>9.237928</td><td>2.308631</td><td>2.919382</td></tr>
+<tr><th scope="row">PIN</th><td>2.299165</td><td>0.8155959</td><td>1.569946</td></tr>
+<tr><th scope="row">CD8a</th><td>0.3461689</td><td>0.2656832</td><td>0.3396034</td></tr>
+<tr><th scope="row">CDH</th><td>5.410223</td><td>2.155941</td><td>2.389871</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/seurat-protein-assay/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/seurat-protein-assay/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/seurat-protein-assay/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/seurat-protein-assay/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+data(pancreasSCE, package = "cytomapper")
+m <- SummarizedExperiment::assay(pancreasSCE, "counts")
+d <- as.data.frame(SummarizedExperiment::colData(pancreasSCE))
+stopifnot(identical(colnames(m), rownames(d)), !anyDuplicated(colnames(m)))
+xy <- as.matrix(d[, c("Pos_X", "Pos_Y")])
+
+protein <- asinh(m)
+assay <- SeuratObject::CreateAssay5Object(data = protein)
+obj <- Seurat::CreateSeuratObject(counts = assay, assay = "Protein", meta.data = d)
+layer <- SeuratObject::LayerData(obj, assay = "Protein", layer = "data")
+stopifnot(identical(dimnames(layer), dimnames(m)),
+          max(abs(as.matrix(layer) - protein)) < 1e-8)
+
+spe <- SpatialExperiment::SpatialExperiment(
+  assays = list(intensity = m), spatialCoords = xy,
+  colData = S4Vectors::DataFrame(d))
+stopifnot(identical(colnames(spe), colnames(obj)),
+          all(SpatialExperiment::spatialCoords(spe) == xy))
+obs <- data.frame(id = colnames(m), image = d$ImageNb, xy, t(protein))
+tab <- data.frame(Marker = rownames(m), Raw = rowMeans(m),
+                  Transformed = rowMeans(protein), After = asinh(rowMeans(m)))
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 3), mar = c(3, 3, 3, .8))
+for (i in unique(d$ImageNb)) {
+  sel <- d$ImageNb == i
+  val <- protein["PIN", sel]
+  col <- pal(100)[cut(val, seq(-.001, max(protein["PIN", ])+.001, length.out = 101))]
+  plot(xy[sel, ], asp = 1, pch = 21, col = "#92dfff66", bg = col,
+       cex = sqrt(d$Area[sel])/5, ylim = rev(range(xy[sel, 2])),
+       main = paste("PIN  /  field", i), xlab = "x", ylab = "")
+}
+invisible(dev.off())
+```
+
+:::
+
+## Check the inverse transformation
+
+A small table can travel between programs without the full object that originally specified its transformation. Here we retain the five transformed intensities and the two coordinates. Invert the transformation on the marker columns only and compare the resulting means with the original assay. The identity requires a divisor of one. If the input had been divided by five before transformation, the inverse would also require multiplication by five. Record this parameter even when all other parts of the transfer are automatic.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+markers <- as.matrix(d[c("H3","CD99","PIN","CD8a","CDH")])
+means <- colMeans(sinh(markers))
+raw <- read.csv("comparison.csv")
+stopifnot(max(abs(means[raw$Marker] - raw$Raw)) < 1e-7)
+```
+
+## Change one assumption
+
+Reverse two annotation rows and run the first check again. Restore the original order by matching names before proceeding to the graphs. When sharing the result identify the assay, layer, transformation and coordinate units. The Seurat and Bioconductor teams have made these distinctions inspectable, which is essential when the next analyst works in another data structure.
+
+## Data and software
+
+[Damond et al. (2019)](https://doi.org/10.1016/j.cmet.2018.11.014) published the imaging mass cytometry study. [Eling, Damond, Hoch and Bodenmiller](https://doi.org/10.1093/bioinformatics/btaa1061) made a small, documented subset available through [cytomapper](https://bioconductor.org/packages/cytomapper/).
+
+The Satija Lab and collaborators developed Seurat and its assay and graph infrastructure. Their work makes it possible to keep cell identity across several representations. See [Satija et al. (2015)](https://doi.org/10.1038/nbt.3192), [Hao et al. (2021)](https://doi.org/10.1016/j.cell.2021.04.048), [Hao et al. (2023)](https://doi.org/10.1038/s41587-023-01767-y) and the [Seurat guide to imaging data](https://satijalab.org/seurat/articles/spatial_vignette_2).
+
+[Righelli et al. (2022)](https://doi.org/10.1093/bioinformatics/btac299) describe SpatialExperiment. The [SummarizedExperiment](https://bioconductor.org/packages/SummarizedExperiment/) and [S4Vectors](https://bioconductor.org/packages/S4Vectors/) teams provide the aligned assays and annotation tables.
+
+[Chapter 9 of Spatial Image Analysis in R](https://cttir.github.io/spatial-image-analysis-in-r/sec-ch-09-seurat-protein-assay.html) gives the smaller calculation with a table you can explore.
+
+[Previous · Checking a cell table against a labelled mask](mask-label-table.qmd) · [Next · Seurat communities and a fixed marker rule](seurat-graph-marker-calls.qmd)

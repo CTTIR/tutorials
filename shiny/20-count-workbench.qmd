@@ -1,0 +1,115 @@
+---
+title: "Read a count matrix before comparing groups · bambamR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect a public count matrix, compare groups and read the output plots."
+categories:
+  - Research Tools in R
+  - shiny
+  - bambamR
+---
+
+## The question
+
+Two samples can have the same number of measured features and very different totals. Check the raw matrix before looking at a volcano plot. A column with a low total, a column containing many zeroes and an incorrectly matched sample label require different follow up checks.
+
+![bambamR. Read a count matrix before comparing groups. Application view.](../examples/20-count-workbench/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/20-count-workbench/app.png)
+
+Select Data Input to see the file controls. The empty preview precedes the example import.
+
+## Working in the application
+
+Home describes the order of the analysis. In Data Input use Load Example Data and inspect the preview. For a separate import supply the count table and sample metadata. Match each sample name exactly once and check that the group labels describe the intended comparison. Counts must retain their original scale.
+
+In Pipeline decide whether to stop after normalisation or to estimate differences between groups. Check the method, normalisation choice, probability cutoff and minimum absolute log fold change. Record the direction of the contrast. Run Analysis after reviewing these settings.
+
+Open Results. PCA places samples according to their dominant variation. The heatmap orders selected features and samples. The MA plot places the estimated change against average abundance. The volcano plot shows how a change relates to its statistical evidence. In the results table inspect one feature by name and check the probability column used to colour the points.
+
+Export saves the tabular results as CSV or the complete object as RDS. Save the volcano plot and heatmap as PDF if the settings and feature selection are final.
+
+## Interpreting the display
+
+A separation on the first component can reflect a difference in library size or preparation. Read it alongside the sample metadata. If the two groups coincide exactly with two preparation batches the observed separation cannot tell us which explanation is responsible.
+
+## Run the application in R
+
+The screenshot shows [bambamR at revision 6ca82662](https://github.com/CTTIR/bambamR/tree/6ca82662d3041970380c4d4e283f4f46d26fe8a2). Open a fresh R project. The [package instructions](https://github.com/CTTIR/bambamR/blob/6ca82662d3041970380c4d4e283f4f46d26fe8a2/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/bambamR@6ca82662d3041970380c4d4e283f4f46d26fe8a2")
+```
+
+```r
+set.seed(37)
+app <- bambamR::bb_run_app()
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Column totals and detected features
+
+The package example supplies a matrix with 200 rows. Sum each column and count its positive entries. In the first sample all 200 features have positive counts, which sum to 99,303. Change one entry to zero in a copy of the input. The positive count decreases by one while the decrease in the total depends on the particular entry. This is a useful check on the orientation of a new import.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Column totals and detected features">
+<h3>Column totals and detected features</h3>
+<img class="example-static" loading="lazy" src="../examples/20-count-workbench/comparison.png" alt="Column totals and detected features. The plotted values are listed in the table.">
+<details open><summary>Results table · 10 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Sample</th><th scope="col">Total</th><th scope="col">Nonzero</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>99303</td><td>200</td></tr>
+<tr><th scope="row">2</th><td>99662</td><td>200</td></tr>
+<tr><th scope="row">3</th><td>99943</td><td>200</td></tr>
+<tr><th scope="row">4</th><td>99938</td><td>200</td></tr>
+<tr><th scope="row">5</th><td>99624</td><td>200</td></tr>
+<tr><th scope="row">6</th><td>106803</td><td>200</td></tr>
+<tr><th scope="row">7</th><td>106425</td><td>200</td></tr>
+<tr><th scope="row">8</th><td>106500</td><td>200</td></tr>
+<tr><th scope="row">9</th><td>106754</td><td>200</td></tr>
+<tr><th scope="row">10</th><td>106732</td><td>200</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/20-count-workbench/example.R" download="20-count-workbench-example.R" class="no-external-icon">R script</a><a href="../examples/20-count-workbench/observations.csv" download="20-count-workbench-observations.csv" class="no-external-icon">Data</a><a href="../examples/20-count-workbench/comparison.csv" download="20-count-workbench-comparison.csv" class="no-external-icon">Results</a><a href="../examples/20-count-workbench/comparison.png" download="20-count-workbench-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+x <- bambamR::bb_example_counts()$counts
+stopifnot(all(x >= 0))
+obs <- data.frame(Feature = seq_len(nrow(x)), x)
+tab <- data.frame(Sample = seq_len(ncol(x)), Total = colSums(x),
+                  Nonzero = colSums(x > 0))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Column totals and detected features", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+The data and the example functions are distributed with [bambamR](https://github.com/CTTIR/bambamR/tree/6ca82662d3041970380c4d4e283f4f46d26fe8a2).
+
+For count models, see [Love, Huber and Anders (2014)](https://doi.org/10.1186/s13059-014-0550-8) and [Robinson, McCarthy and Smyth (2010)](https://doi.org/10.1093/bioinformatics/btp616).
+
+[bambamR · R. Heller and contributors](https://github.com/CTTIR/bambamR/tree/6ca82662d3041970380c4d4e283f4f46d26fe8a2). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)

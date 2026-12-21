@@ -1,0 +1,145 @@
+---
+title: "A false colour map with a numerical check"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Can the colour at one position be traced to three detector readings?"
+categories:
+  - Spectral Imaging
+  - hyperspectR
+  - image-analysis
+  - workflow
+---
+
+## Can the colour at one position be traced to three detector readings?
+
+Start with one pixel in the lower left corner. In the numerical extract the first coordinate changes fastest. HyperspectR stores our two coordinates in the first two dimensions and the wavelength in the third. We use the first coordinate as the horizontal position, and transpose the colour matrix for display. A reversal of the second index then puts increasing vertical coordinates towards the top. With a camera file, record a marked corner before changing this convention.
+
+The portable map retains every second band of the original 31. Its initial green band is 540 nm. The printed composite uses 550 nm. This deliberate difference is easy to overlook when comparing two exports.
+
+## Reconstruct the comparison
+
+Subtract the dark reading from both the signal and the white reference. Compare the second and third bands. Their ratios are equal, although a change of one detector unit would move the third ratio by 0.5. We exclude spans below 30 in this small example. We also flag readings above white before deciding whether saturation, geometry or a different surface explains them. Either decision requires information about the acquisition.
+
+```r
+dark <- c(20, 20, 20, 20)
+white <- c(420, 220, 22, 420)
+signal <- c(120, 120, 21, 440)
+span <- white - dark
+out <- data.frame(Band = 1:4, Span = span, Ratio = (signal-dark)/span,
+                  Use = as.integer(span >= 30 & signal <= white))
+print(out)
+```
+
+## Read the figure
+
+Use the table to read the mean and root mean square deviation for each displayed band. The latter is about four thousandths of a reflectance unit. We can calculate it here because the simulated signal before rounding and noise is known for every pixel. The corresponding quantity would require repeated measurements or a suitable reference in an acquired series.
+
+The full panel opens in a separate window. Change the display and follow the selected observation in the profile.
+
+```{=html}
+<p><a href="../../examples/cube-orientation/atlas.html" target="_blank" rel="noopener">Explore the spectral cube in a separate window</a></p>
+<iframe title="Explore the spectral cube" src="../../examples/cube-orientation/atlas.html" loading="lazy" style="border:0;border-radius:12px;width:100%;height:clamp(670px,85vh,890px)"></iframe>
+```
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A false colour map with a numerical check">
+<h3>A false colour map with a numerical check</h3>
+<img class="example-static" style="display:block" loading="lazy" src="../../examples/cube-orientation/comparison.png" alt="Three positions on a simulated reflectance field and their wavelength profiles.">
+<details open><summary>Results table · 3 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">nm</th><th scope="col">Dark</th><th scope="col">White</th><th scope="col">Mean</th><th scope="col">RMSE</th></tr></thead><tbody>
+<tr><th scope="row">660</th><td>26</td><td>759.375</td><td>0.3430901</td><td>0.004112585</td></tr>
+<tr><th scope="row">550</th><td>26</td><td>807.5</td><td>0.3134377</td><td>0.003837513</td></tr>
+<tr><th scope="row">460</th><td>26</td><td>734.375</td><td>0.3079537</td><td>0.004259091</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../../examples/cube-orientation/example.R" download="example.R" class="no-external-icon">R script</a><a href="../../examples/cube-orientation/observations.csv" download="observations.csv" class="no-external-icon">Data</a><a href="../../examples/cube-orientation/comparison.csv" download="comparison.csv" class="no-external-icon">Results</a><a href="../../examples/cube-orientation/comparison.png" download="comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(41)
+axis <- seq(-1, 1, length.out = 176)
+xy <- expand.grid(x = axis, y = axis)
+u <- with(xy, x + .21 * sin(5*y + sin(x*6)) + .07 * cos(y*14))
+v <- with(xy, y + .17 * cos(5*x - cos(4*y)) + .06 * sin(x*19))
+r <- sqrt(u^2 + v^2)
+a <- atan2(v, u)
+s <- sin(34*r + 4*sin(5*a + r*13) + 1.1*cos(70*r))
+parts <- cbind(exp(1.7*s), exp(2*cos(7*a + 16*r)), exp(2*sin(12*u - 9*v)))
+parts <- parts / rowSums(parts)
+wave <- seq(420, 720, 10)
+ref <- sapply(c(460, 550, 660), function(w) .06 + .78*exp(-((wave-w)/41)^2))
+truth <- parts %*% t(ref)
+dark <- rep(26, length(wave))
+white <- 810 - (wave - 570)^2 / 160
+raw <- round(sweep(sweep(truth, 2, white-dark, "*"), 2, dark, "+") +
+             matrix(rnorm(length(truth), sd = 3), nrow(truth)))
+as_cube <- function(x) array(x, c(176, 176, length(wave)))
+input <- hyperspectR::hsi_cube(as_cube(raw), wave)
+field <- function(x) as_cube(rep(x, each = nrow(xy)))
+cal <- hyperspectR::hs_calibrate(input, dark = field(dark), white = field(white))
+m <- matrix(cal$data, ncol = length(wave))
+
+stopifnot(all(white - dark > 30))
+j <- c(25, 14, 5)
+obs <- data.frame(xy, raw[, j], m[, j])
+names(obs)[3:8] <- paste0(rep(c("raw", "ratio"), each = 3), rep(wave[j], 2))
+obs <- cbind(obs, setNames(as.data.frame(round(m[, seq(1,31,2)],4)),
+                           paste0("nm", wave[seq(1,31,2)])))
+tab <- data.frame(nm = wave[j], Dark = dark[j], White = white[j],
+                  Mean = colMeans(m[, j]),
+                  RMSE = sqrt(colMeans((m[, j] - truth[, j])^2)))
+stopifnot(max(tab$RMSE) < .01)
+
+stopifnot(nrow(obs) > 0, nrow(tab) >= 2, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv", row.names = FALSE)
+utils::write.csv(tab, "comparison.csv", row.names = FALSE)
+print(tab, digits = 5)
+png("comparison.png", width = 1960, height = 1250, res = 184,
+    bg = "#08162c", pointsize = 12)
+par(bg = "#08162c", fg = "#557899", col = "#d9effc", col.axis = "#b5d5e5",
+    col.lab = "#c6e7fa", col.main = "white", bty = "l", las = 1,
+    mar = c(4, 5, 3.4, 1.6), mgp = c(2.6, .6, 0))
+ink <- c("#55e6c1", "#ffac69", "#ab96ff", "#4bc8ff", "#fb689b")
+pal <- colorRampPalette(c("#08162c", "#433187", "#007f99", "#5de1b6", "#ffe4a0"))
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+cols <- rgb(m[, j[1]], m[, j[2]], m[, j[3]])
+plot.new()
+plot.window(c(-1, 1), c(-1, 1), asp = 1)
+rasterImage(t(matrix(cols, 176)) [176:1, ], -1, -1, 1, 1, interpolate = FALSE)
+title("660 / 550 / 460 nm")
+pick <- c(2030, 11500, 20200)
+points(xy[pick, ], pch = 21, bg = ink[1:3], cex = 1.6, col = "white")
+matplot(wave, t(m[pick, ]), type = "l", xlab = "Wavelength (nm)",
+        ylab = "Reflectance", main = "Three positions", lwd = 3, lty = 1,
+        col = ink[1:3], ylim = c(0, .9))
+invisible(dev.off())
+```
+
+:::
+
+## Transpose a square field
+
+A square array presents a particular problem. If the two spatial axes are exchanged, an inspection of the dimensions and an inspection of the spectral range will both pass. The distribution of any single band also stays fixed. Use an off diagonal location to expose the difference. In the numerical extract a horizontal step advances by one row. A vertical step advances by 176. Compare the readings at (21, 64) and (64, 21), counting from the lower left. The latter is the position that a transposed export would assign to the first point. The following check uses the full precision 660 nm channel.
+
+Save the input and result tables as `observations.csv` and `comparison.csv` in the working directory or run the complete script above.
+
+```r
+d <- read.csv("observations.csv")
+z <- matrix(d$ratio660, nrow = 176)
+stopifnot(all(sort(c(z)) == sort(c(t(z)))))
+c(original = z[21,64], transposed = z[64,21])
+```
+
+## Change one assumption
+
+Set all three controls to 660 nm. The image loses its colour, while the profile at the chosen location stays fixed. Next exchange the first and last controls. A different hue with unchanged coordinates and an unchanged curve is a display effect. As a further check, divide one unrounded corrected reading in the extract by the value obtained from the two references. Apart from rounding the quotient should be one.
+
+## Data and software
+
+[hyperspectR · R. Heller and contributors](https://github.com/CTTIR/hyperspectR/tree/379bb2efe67c9640c68f40a4ec9d4f4477a00a7f) provide the package interface used here.
+
+[Chapter 7 of Hyperspectral Imaging in R](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-07-cube-orientation.html) gives the smaller calculation with a table you can explore.
+
+[Next · Choosing the width of a spectral filter](spectral-filter-width.qmd)

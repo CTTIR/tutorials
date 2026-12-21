@@ -1,0 +1,109 @@
+---
+title: "Inspect a spectral model before running it · hypermodR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Inspect input spectra, model choices and predictions."
+categories:
+  - Research Tools in R
+  - shiny
+  - hypermodR
+---
+
+## The question
+
+An imported array contains spectra. A model also requires an outcome, a prediction unit and a rule for separating repeated readings. Identify all three before selecting a learning algorithm. The workbench displays these choices at successive stages so that a change in region can be traced into the model configuration.
+
+![hypermodR. Inspect a spectral model before running it. Application view.](../examples/29-spectral-workbench/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/29-spectral-workbench/app.png)
+
+## Working in the application
+
+Under Import open the synthetic example. For a saved R object inspect the source summary after import. Quality and geometry shows the dimensions and available information about the measurement. Check that the spectral axis corresponds to the supplied wavelengths and that all selected regions lie within the field.
+
+Regions and task defines the outcome type, reference column and independent grouping column. A group identifier should stay constant across repeated spectra of one specimen. In Model and runtime select a compatible engine, review its options, set the seed and choose a time limit. Validate the configuration. Additional components may be needed for a particular engine. The example can be inspected without installing them.
+
+Run displays the proposed calculation. Read the number of folds actually used before starting. Cancel stops the current job. Compare places available results alongside one another. Keep the assessment sample fixed for a comparison. Export the selected result together with the configuration and the group allocation.
+
+## Interpreting the display
+
+The illustrated configuration uses the first assessment fold of a three fold split without tuning. Its result describes that fold. Averaging over all three requires two further assessments with the original allocation. A value shown after an incomplete run should be checked against the last completed configuration.
+
+## Run the application in R
+
+The screenshot shows [hypermodR at revision a6ffe0da](https://github.com/CTTIR/hypermodR/tree/a6ffe0da7d912462c01f4d9915232a1fe044360e). Open a fresh R project. The [package instructions](https://github.com/CTTIR/hypermodR/blob/a6ffe0da7d912462c01f4d9915232a1fe044360e/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/hypermodR@a6ffe0da7d912462c01f4d9915232a1fe044360e")
+```
+
+```r
+set.seed(37)
+app <- hypermodR::hm_app(launch = FALSE)
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## A reference model for the independent sample
+
+As an independent check, use 45 measured gasoline spectra for fitting and 15 for assessment. Predict octane from the single reading at 1210 nm and compare with a constant prediction based on the fitting mean. The absolute error averages approximately 0.50 for the single band and 1.27 for the constant rule. The signed errors have different signs. The smaller absolute error does not imply a smaller absolute bias.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="A reference model for the independent sample">
+<h3>A reference model for the independent sample</h3>
+<img class="example-static" loading="lazy" src="../examples/29-spectral-workbench/comparison.png" alt="A reference model for the independent sample. The plotted values are listed in the table.">
+<details open><summary>Results table · 2 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Rule</th><th scope="col">Bias</th><th scope="col">MAE</th></tr></thead><tbody>
+<tr><th scope="row">Mean</th><td>-0.3588889</td><td>1.27237</td></tr>
+<tr><th scope="row">One band</th><td>0.4196771</td><td>0.5004641</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/29-spectral-workbench/example.R" download="29-spectral-workbench-example.R" class="no-external-icon">R script</a><a href="../examples/29-spectral-workbench/observations.csv" download="29-spectral-workbench-observations.csv" class="no-external-icon">Data</a><a href="../examples/29-spectral-workbench/comparison.csv" download="29-spectral-workbench-comparison.csv" class="no-external-icon">Results</a><a href="../examples/29-spectral-workbench/comparison.png" download="29-spectral-workbench-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+data(gasoline, package = "pls")
+obs <- data.frame(Octane = gasoline$octane, Signal = gasoline$NIR[,156],
+                  Set = rep(c("Fit","Test"),c(45,15)))
+train <- subset(obs, Set == "Fit")
+test <- subset(obs, Set == "Test")
+fit <- lm(Octane ~ Signal, train)
+error <- predict(fit, test) - test$Octane
+base <- mean(train$Octane) - test$Octane
+tab <- data.frame(Rule = c("Mean","One band"),
+                  Bias = c(mean(base),mean(error)),
+                  MAE = c(mean(abs(base)),mean(abs(error))))
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "A reference model for the independent sample", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+J. H. Kalivas (1997), Two Data Sets of Near Infrared Spectra, Chemometrics and Intelligent Laboratory Systems 37, 255–259. K. H. Liland, B. H. Mevik and R. Wehrens provide the [gasoline data](https://search.r-project.org/CRAN/refmans/pls/html/gasoline.html) and the [pls implementation](https://doi.org/10.32614/CRAN.package.pls).
+
+[hypermodR · R. Heller and contributors](https://github.com/CTTIR/hypermodR/tree/a6ffe0da7d912462c01f4d9915232a1fe044360e). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[Explore the spectral workflow](https://cttir.github.io/hyperspectral-imaging-in-r/sec-ch-07-cube-orientation.html)
+
+[All application guides](index.qmd)

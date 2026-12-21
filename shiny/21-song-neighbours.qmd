@@ -1,0 +1,115 @@
+---
+title: "Compare neighbours in three projections · songR"
+date: "2026-12-21"
+date-modified: "2026-12-21"
+description: "Compare neighbourhoods in SONG, t-SNE and UMAP."
+categories:
+  - Research Tools in R
+  - shiny
+  - songR
+---
+
+## The question
+
+A point can move from one side of a projection to the other without losing a single neighbour. Rotations, reflections and changes of scale make direct comparisons of map coordinates difficult. Start instead with a row identifier and ask which other observations lie closest to it.
+
+![songR. Compare neighbours in three projections. Application view.](../examples/21-song-neighbours/app.png){width=100%}
+
+[Open the screenshot at full resolution](../examples/21-song-neighbours/app.png)
+
+Select Compare and run the iris example to reproduce the three panels.
+
+## Working in the application
+
+Read About for the purpose of the example and Algorithm for the construction of the SONG representation. In Compare select Iris or provide a numeric CSV file. Keep any known group label outside the coordinates used to calculate distances. Decide how to handle columns measured on different scales.
+
+Set the neighbourhood size, spread, epochs and edge decay for SONG. The dispersion option affects how positions are laid out. Set the perplexity for t-SNE and the neighbour count for UMAP separately. These controls influence local structure in different ways. Identical numbers do not give them a common definition.
+
+Enter a seed and run the comparison. Look for an observation on the boundary of two groups in each display. SONG Details provides a closer view of the fitted result. Change the seed first, then a single neighbourhood setting. The theme control changes the display while preserving the numerical comparison.
+
+## Interpreting the display
+
+A visually compact group can contain several points that were distant in the original measurement space. Conversely, a group that splits across a display can retain many of its nearest neighbours. Record a numerical comparison using the same rows and the same distance convention.
+
+## Run the application in R
+
+The screenshot shows [songR at revision 9577de1d](https://github.com/CTTIR/songR/tree/9577de1d4a7a671963f5e3e005e3e04b4dbb4659). Open a fresh R project. The [package instructions](https://github.com/CTTIR/songR/blob/9577de1d4a7a671963f5e3e005e3e04b4dbb4659/README.md) list the requirements for this version. With pak installed, the first command selects the illustrated revision. Run it once per project.
+
+```r
+pak::pkg_install("CTTIR/songR@9577de1d4a7a671963f5e3e005e3e04b4dbb4659")
+```
+
+```r
+set.seed(37)
+app <- songR::run_songR_app()
+if (inherits(app, "shiny.appobj")) shiny::runApp(app)
+```
+
+## Neighbour retention after projection
+
+The exercise uses a two component principal component projection as a simple reference. Standardise the four iris measurements and compare neighbour lists in four and two dimensions. At three neighbours the average overlap is about 56 percent, but some observations retain none. At twenty neighbours the mean rises to about 85 percent. Larger sets have more overlap by chance. Compare algorithms at a fixed set size and examine how ties in the original measurements affect the result.
+
+```{=html}
+<figure class="example-lab" data-pagefind-ignore aria-label="Neighbour retention after projection">
+<h3>Neighbour retention after projection</h3>
+<img class="example-static" loading="lazy" src="../examples/21-song-neighbours/comparison.png" alt="Neighbour retention after projection. The plotted values are listed in the table.">
+<details open><summary>Results table · 5 rows</summary>
+<div class="example-table" tabindex="0" role="region" aria-label="Comparison values"><table><thead><tr><th scope="col">Neighbours</th><th scope="col">Mean</th><th scope="col">Minimum</th></tr></thead><tbody>
+<tr><th scope="row">3</th><td>0.5622222</td><td>0</td></tr>
+<tr><th scope="row">5</th><td>0.6373333</td><td>0</td></tr>
+<tr><th scope="row">10</th><td>0.7326667</td><td>0.3</td></tr>
+<tr><th scope="row">15</th><td>0.8004444</td><td>0.4</td></tr>
+<tr><th scope="row">20</th><td>0.847</td><td>0.55</td></tr>
+</tbody></table></div></details>
+<div class="example-links"><a href="../examples/21-song-neighbours/example.R" download="21-song-neighbours-example.R" class="no-external-icon">R script</a><a href="../examples/21-song-neighbours/observations.csv" download="21-song-neighbours-observations.csv" class="no-external-icon">Data</a><a href="../examples/21-song-neighbours/comparison.csv" download="21-song-neighbours-comparison.csv" class="no-external-icon">Results</a><a href="../examples/21-song-neighbours/comparison.png" download="21-song-neighbours-comparison.png" class="no-external-icon">Figure</a></div>
+</figure>
+```
+
+::: {.example-code .callout-note collapse="true" icon="false" title="Copy the complete R script"}
+
+```r
+set.seed(37)
+obs <- datasets::iris
+x <- scale(obs[1:4])
+y <- stats::prcomp(x)$x[,1:2]
+k <- c(3, 5, 10, 15, 20)
+score <- function(k) {
+  a <- FNN::get.knn(x, k = k)$nn.index
+  b <- FNN::get.knn(y, k = k)$nn.index
+  v <- vapply(1:nrow(x), function(i) length(intersect(a[i,], b[i,]))/k, 0.0)
+  c(mean(v), min(v))
+}
+tab <- data.frame(Neighbours = k, t(vapply(k, score, numeric(2))))
+names(tab)[2:3] <- c("Mean", "Minimum")
+stopifnot(nrow(obs)>0, nrow(tab)>1, all(is.finite(as.matrix(tab[-1]))))
+utils::write.csv(obs, "observations.csv",row.names=FALSE)
+utils::write.csv(tab, "comparison.csv",row.names=FALSE)
+print(tab, digits=5)
+values <- utils::stack(tab[-1])
+values$group <- rep(as.character(tab[[1]]), ncol(tab)-1)
+values$group <- factor(values$group, levels = as.character(tab[[1]]))
+library(ggplot2)
+fig <- ggplot(values, aes(x = group, y = values, colour = ind)) +
+  geom_segment(aes(xend = group, yend = 0), linewidth = 1) +
+  geom_point(size = 3.8) +
+  facet_wrap(~ind, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#107678", "#c3562f", "#544ba0")) +
+  labs(title = "Neighbour retention after projection", x = names(tab)[1], y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "none", strip.text = element_text(hjust = 0),
+        panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = if (nrow(tab)>8) 60 else 0))
+ggsave("comparison.png", fig, width = 10, height = 6.2, dpi = 155, bg = "white")
+```
+
+:::
+
+## Data and software
+
+[iris · Anderson, 1935. Fisher, 1936](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/iris.html). [FNN](https://cran.r-project.org/package=FNN) supplies the search and the ordered distances to the neighbouring points. The permutation and diversity calculations are given in the script.
+
+[Senanayake, Wang, Naik and Halgamuge (2021)](https://doi.org/10.1109/TNNLS.2020.3023941) introduced SONG. Compare [van der Maaten and Hinton (2008)](https://jmlr.org/papers/v9/vandermaaten08a.html) for t-SNE and [McInnes, Healy and Melville (2018)](https://arxiv.org/abs/1802.03426) for UMAP.
+
+[songR · R. Heller and contributors](https://github.com/CTTIR/songR/tree/9577de1d4a7a671963f5e3e005e3e04b4dbb4659). The illustration shows the package interface running in [Chang and colleagues, Shiny](https://shiny.posit.co/r/). The accompanying figure uses [Wickham and colleagues, ggplot2](https://ggplot2.tidyverse.org/).
+
+[All application guides](index.qmd)
