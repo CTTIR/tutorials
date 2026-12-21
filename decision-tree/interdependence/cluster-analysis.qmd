@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Cluster Analysis"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Hierarchical (Ward, single, complete, average), k-means, and two-step clustering with elbow and silhouette validation"
 categories:
   - cluster-analysis
@@ -32,7 +32,8 @@ Cluster analysis is exploratory; there is no formal null. Decisions about the nu
 ## R code
 
 ```r
-library(tidyverse); library(cluster); library(factoextra); library(NbClust)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 240 heart-failure patients, 6 standardised variables
@@ -46,39 +47,24 @@ hf <- tibble(
 )
 z <- scale(hf)
 
-# Hierarchical clustering with Ward's linkage
-d  <- dist(z, method = "euclidean")
+d <- dist(z)
 hc <- hclust(d, method = "ward.D2")
-plot(hc, labels = FALSE, main = "Dendrogram -- Ward's linkage")
-
-# Elbow: within-cluster sum of squares
-factoextra::fviz_nbclust(z, kmeans, method = "wss", k.max = 10)
-
-# Silhouette
-factoextra::fviz_nbclust(z, kmeans, method = "silhouette", k.max = 10)
-
-# k-means with chosen k = 3
+plot(hc, labels = FALSE)
+set.seed(42)
 km <- kmeans(z, centers = 3, nstart = 25)
-hf |> mutate(cluster = factor(km$cluster)) |>
-  group_by(cluster) |> summarise(across(everything(), mean))
-
-# Mixed-type clustering (Gower + PAM)
-mixed <- hf |> mutate(diabetes = factor(sample(c("Yes", "No"), 240, replace = TRUE)))
-g <- cluster::daisy(mixed, metric = "gower")
-pam_fit <- cluster::pam(g, k = 3)
-table(pam_fit$clustering)
+table(km$cluster, cutree(hc, k = 3))
+km$size
+round(km$centers, 2)
+mean(cluster::silhouette(km$cluster, d)[, "sil_width"])
 ```
 
 ## Interpreting the output
 
-- **Hierarchical dendrogram** reveals natural groupings; cut the tree at the height corresponding to the desired number of clusters.
-- **Elbow plot** shows diminishing returns in the within-cluster sum of squares as $k$ grows. The "elbow" point (3 in our example) is a conventional choice.
-- **Silhouette plot** gives an average silhouette width per $k$; values near 1 indicate well-separated clusters, near 0 indicate overlap.
-- **Cluster profiles** summarise each cluster by the mean of each variable, suggesting biological or clinical labels (e.g., "elderly, preserved EF, renal dysfunction").
+The six columns in this simulation were drawn independently. There are no predefined subgroups. Nevertheless, a request for three centres gives three groups, here containing 87, 96 and 57 observations. A numerical partition is therefore a poor test of whether populations with distinct origins exist.
 
-## Effect size
+Scaling centres each variable at its sample mean and expresses distances in standard deviation units. A difference of one unit in a column with a wide original range then has the same nominal weight as a difference of one standard deviation in a narrower column. The choice of variables still matters. Including a near duplicate of one column would give that direction extra weight.
 
-No conventional effect size. The silhouette width is the most widely reported quality index, alongside the Calinski-Harabasz index and Davies-Bouldin index.
+The cross-tabulation compares two partitions of the same rows. The labels are arbitrary. A group called one by one method can correspond to group three by the other. Inspect the distribution across each row and column before attempting a relabelling. The counts show that several groups are split across different branches.
 
 <!-- lab:start -->
 
@@ -174,9 +160,9 @@ mean(x[-1]) - mean(x)</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Hierarchical clustering with Ward's linkage on six standardised clinical variables identified three clusters (n = 240). The silhouette analysis and elbow criterion both supported a three-cluster solution (average silhouette width = 0.32). Cluster 1 (n = 86) was characterised by preserved ejection fraction and elderly age, Cluster 2 (n = 94) by reduced ejection fraction and high NT-proBNP, and Cluster 3 (n = 60) by renal dysfunction.
+The mean silhouette width is about 0.126. Many observations lie at distances from other groups comparable with the distances inside their assigned group. Repeat the analysis on resampled rows and vary the scaling rule. A separation that changes substantially under these checks deserves a cautious description.
 
 ## Common pitfalls
 

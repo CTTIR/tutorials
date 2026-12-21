@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Kruskal-Wallis Test"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Non-parametric comparison of three or more independent groups on an ordinal or non-normal continuous outcome
 categories:
   - kruskal-wallis
@@ -12,7 +12,7 @@ categories:
 
 ## Research question
 
-For three or more independent groups, the Kruskal-Wallis test provides a generalisation of the Mann-Whitney U test. Use it when a one-way ANOVA's normality assumption is violated or the outcome is ordinal. Biomedical example: do visual analogue pain scores differ across four analgesic protocols after orthopaedic surgery?
+The [Kruskal-Wallis test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/kruskal.test.html) compares the ranks of observations pooled across independent groups. For instance, four groups each rate a single session on the same ordered scale. A difference in the distribution of ranks can be interpreted as a location shift when the distributions have comparable shapes and spreads.
 
 ## Assumptions
 
@@ -29,7 +29,8 @@ $$H_0: F_1 = F_2 = \ldots = F_k \qquad H_1: \text{at least one distribution diff
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(dunn.test); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 35 patients per group; VAS pain (0-100) at 6 h post-op
@@ -41,27 +42,22 @@ pain <- tibble(
                sample(5:50,  35, replace = TRUE))
 )
 
-# Kruskal-Wallis omnibus
-pain |> kruskal_test(vas ~ protocol)
-
-# Effect size: epsilon-squared
-pain |> kruskal_effsize(vas ~ protocol)
-
-# Post-hoc Dunn test with Bonferroni correction
-pain |> dunn_test(vas ~ protocol, p.adjust.method = "bonferroni")
-
-ggbetweenstats(data = pain, x = protocol, y = vas, type = "nonparametric",
-               pairwise.display = "significant",
-               xlab = "Protocol", ylab = "VAS pain (0-100)")
+with(pain, tapply(vas, protocol, median))
+kruskal.test(vas ~ protocol, data = pain)
+with(pain, pairwise.wilcox.test(vas, protocol, exact = FALSE,
+                                 p.adjust.method = "holm"))
+boxplot(vas ~ protocol, data = pain)
 ```
 
 ## Interpreting the output
 
-A significant $H(3) \approx 38$, $p < .001$ rejects the null of equal distributions. The epsilon-squared of about 0.27 is a large effect. Dunn post-hoc tests identify which pairs differ after Bonferroni correction.
+Four simulated groups each contribute 35 observations. The medians are 42 for Multimodal, 57 for NSAID, 43 for Opioid and 33 for Regional. Reading the labels matters because R displays the levels in alphabetical order, which differs from their order in the data generation step.
 
-## Effect size
+The pooled ranks compare each observation with the entire set of 140 values. Under exchangeability each group should have a similar average rank. The Kruskal–Wallis statistic is 37.38 on three degrees of freedom, with p below 0.001. The calculation accounts for the ties arising from the integer scale.
 
-Epsilon-squared $\varepsilon^2 = H / ((n^2 - 1) / (n + 1))$. Thresholds (adapted): small 0.01, medium 0.08, large 0.26.
+Four groups permit six pairwise comparisons. The example applies the Holm correction across all six. The adjusted p-value for Multimodal against Opioid is about 0.61, whereas the comparison of Multimodal with Regional gives about 0.0035. The global result alone gives no basis for declaring every pair different.
+
+Inspect the widths and shapes of the distributions in the box plot. With comparable shapes a shift in location provides a useful description. With markedly different shapes two groups may have the same median and still differ in their rank distributions. In that case show the individual distributions alongside the test.
 
 <!-- lab:start -->
 
@@ -162,13 +158,9 @@ d$Reject[which.min(d$SE)] - d$Reject[1]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Post-operative VAS pain at 6 h differed across protocols (Kruskal-Wallis H(3) = 38.2, p < .001, epsilon-squared = .27). Bonferroni-adjusted Dunn tests showed that the regional-anaesthesia group reported significantly lower pain than all other groups (all adjusted p < .01).
-
-Rank all observations together, then compute the mean rank within each group. As a check, the group means weighted by their group sizes must recover the mean rank of the full sample. With twelve observations that mean is 6.5, even when tied observations share ranks. If the check fails, look for missing group labels or ranks assigned separately within each group.
-
-A high mean rank indicates that observations in one group tend to lie above observations in the pooled sample. Plot the raw scores beside the ranks so readers can judge the size of the difference in the original unit. With a bounded scale, many observations at the upper limit can conceal real differences. Report the fraction at the limit for each group and the handling of ties.
+For a numerical report give the sample sizes, the observed medians and the statistic for the overall comparison. State which contrasts were selected before looking at the results and which additional comparisons were exploratory.
 
 ## Common pitfalls
 

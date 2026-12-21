@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Binary Logistic Regression"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Modelling a dichotomous outcome; odds ratios, confidence intervals, McFadden R-squared, and calibration"
 categories:
   - logistic-regression
@@ -31,8 +31,8 @@ For each coefficient: $H_0: \beta_j = 0$ (equivalently $OR_j = 1$) vs. $H_1: \be
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(broom); library(performance)
-library(gtsummary); library(pROC)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 260 pancreatitis admissions
@@ -46,33 +46,26 @@ pan <- tibble(
   mutate(death = rbinom(260, 1, plogis(lp))) |>
   select(-lp)
 
-fit <- glm(death ~ age + ranson + comorb + lactate, data = pan, family = binomial)
-
-# Coefficients with odds ratios
-broom::tidy(fit, conf.int = TRUE, exponentiate = TRUE)
-
-# Pseudo R-squareds
-performance::r2(fit)
-
-# Discrimination: ROC AUC
-roc_obj <- roc(pan$death, fitted(fit), quiet = TRUE)
-auc(roc_obj); ci.auc(roc_obj)
-
-# Calibration
-check_model(fit, check = c("pp_check", "binned_residuals"))
-
-summary(fit)
+fit <- glm(death ~ age + ranson + comorb + log(lactate),
+           family = binomial, data = pan)
+table(pan$death)
+broom::tidy(fit, exponentiate = TRUE, conf.int = TRUE)
+beta <- coef(fit)["log(lactate)"]
+exp(beta * log(2))
+roc_fit <- pROC::roc(pan$death, fitted(fit), direction = "<", quiet = TRUE)
+pROC::auc(roc_fit)
+plot(roc_fit)
 ```
 
 ## Interpreting the output
 
-Exponentiated coefficients are odds ratios. For lactate, OR $\approx 2.4$ (95 % CI 1.6-3.5), $p < .001$: a one-unit increase in log-lactate more than doubles the odds of in-hospital mortality. The McFadden pseudo-$R^2 \approx 0.23$ indicates good fit. ROC AUC $= 0.82$ (95 % CI 0.77-0.87) reflects strong discrimination.
+The simulated table contains 67 events in 260 observations. The fitted model uses age, the two scores and the natural logarithm of lactate. The logarithm changes the meaning of the coefficient. An increase from one to two units and an increase from four to eight units now represent the same change in the linear predictor.
 
-## Effect size
+The exponentiated coefficient for log lactate is approximately 1.66. A one-unit increase on the logarithmic scale corresponds to multiplying the original measurement by about 2.72. For a doubling, multiply the coefficient by the logarithm of two before exponentiating. The fitted odds ratio for that contrast is 1.42.
 
-- **Odds ratio** per predictor (exponentiated coefficient). Interpretive thresholds depend on context; OR = 1 is no effect.
-- **McFadden's $R^2$**: values 0.2-0.4 are considered excellent fit.
-- **AUC**: 0.7-0.8 acceptable, 0.8-0.9 excellent, > 0.9 outstanding.
+An odds ratio cannot be read as a change in probability. Suppose the starting probability were 0.20. The starting odds would be 0.25. Multiplication by 1.42 gives odds of 0.355, corresponding to a probability of approximately 0.262. A different starting probability gives a different absolute change.
+
+The apparent area under the curve is 0.748. The same observations were used to estimate and evaluate the model. For an assessment of generalisation repeat the entire fitting procedure inside each training sample and predict the held-out observations. Check calibration separately.
 
 <!-- lab:start -->
 
@@ -171,16 +164,14 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> In a multivariable logistic regression, higher admission lactate independently predicted in-hospital mortality in acute pancreatitis (OR = 2.37, 95 % CI 1.58-3.54, p < .001) after adjustment for age, Ranson's score, and number of comorbidities. The model discriminated well (AUC = 0.82, 95 % CI 0.77-0.87; McFadden's R^2 = .23).
-
-Interpret the slope on a meaningful scale. If an odds ratio of 1.5 applies to a given contrast, a starting probability of 0.20 corresponds to odds of 0.25. Multiplying by 1.5 and converting back gives a probability near 0.273. A different starting probability gives a different absolute change even when the odds ratio is unchanged.
+When reporting this example, state how the predictor was transformed and which variables were held fixed. The confidence interval for the exponentiated log coefficient includes one. The simulated sample leaves uncertainty about the size and direction of that association.
 
 ## Common pitfalls
 
 - **Complete separation**: a predictor perfectly predicts the outcome; `glm()` returns gigantic SEs. Use Firth correction (`logistf::logistf()`).
-- **Small events-per-variable (EPV) ratio**: fewer than 10 events per predictor inflates Type I error. Consider penalised regression.
+- **Sparse outcomes.** Count the parameters used by factors, curves and interactions. A single events-per-predictor threshold cannot establish that the estimates are stable. Examine uncertainty and consider penalisation.
 - Reporting only ORs without CIs.
 - Using the Hosmer-Lemeshow test for calibration; it is known to have low power and arbitrary binning. Prefer `performance::check_model()` calibration diagnostics.
 

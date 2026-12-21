@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Spearman Rank Correlation"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Rank-based measure of monotonic association, robust to non-linearity and outliers"
 categories:
   - spearman
@@ -13,7 +13,7 @@ categories:
 
 ## Research question
 
-For two ordinal or non-normal continuous variables, Spearman's rho ($\rho$) quantifies the monotonic association between them. Use it when Pearson's assumptions fail or when at least one variable is ordinal. Biomedical examples: (1) does disease stage (I-IV) correlate with patient-reported quality-of-life (0-100)?; (2) does serum procalcitonin (right-skewed) correlate with SOFA score on admission to the ICU?
+Spearman’s correlation measures how closely the ranks of two observations move together across independent pairs. If one measurement tends to rise steadily with the other, the rank correlation can be high even when the curve is far from a straight line. Decide whether this ordering answers the question. A skewed marginal distribution alone gives little guidance. See the [R documentation for correlation tests](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.test.html).
 
 ## Assumptions
 
@@ -30,7 +30,8 @@ $$H_0: \rho_s = 0 \qquad H_1: \rho_s \ne 0$$
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 90 ICU patients: procalcitonin and SOFA
@@ -39,21 +40,20 @@ icu <- tibble(
   sofa          = pmin(round(log(procalcitonin + 0.1) * 2 + rnorm(90, 0, 1.5) + 6), 20)
 )
 
-cor.test(icu$procalcitonin, icu$sofa, method = "spearman", exact = FALSE)
-
-icu |> cor_test(procalcitonin, sofa, method = "spearman")
-
-ggscatterstats(data = icu, x = procalcitonin, y = sofa, type = "nonparametric",
-               xlab = "Procalcitonin (ng/mL)", ylab = "SOFA score")
+fit <- with(icu, cor.test(procalcitonin, sofa,
+                          method = "spearman", exact = FALSE))
+fit
+with(icu, cor(rank(procalcitonin), rank(sofa)))
+plot(sofa ~ procalcitonin, data = icu, log = "x")
 ```
 
 ## Interpreting the output
 
-Spearman's $\rho = 0.68$, $p < .001$. The association is strong and monotonic: higher procalcitonin is associated with higher SOFA score. Because $\rho$ is computed on ranks, the presence of a skewed procalcitonin distribution does not distort the test.
+The simulated score takes integer values and therefore contains ties. Two observations with the same score receive the average of the ranks they would occupy. The second calculation in the example assigns those ranks explicitly. Taking their ordinary correlation reproduces the Spearman coefficient of 0.808.
 
-## Effect size
+A logarithmic horizontal axis separates the many small measurements in the plot. All concentrations in this example are positive. Applying the natural logarithm preserves their rank order and leaves the coefficient unchanged. Rounding them to one decimal place before ranking could create new ties and alter the result.
 
-Spearman's $\rho$ is its own effect size. Cohen's thresholds: small 0.10, medium 0.30, large 0.50.
+The reported p-value is based on an approximation because the scores contain ties. The statistic quantifies a tendency towards higher scores at higher concentrations. It does not specify the expected score difference between two given concentrations. To estimate such a difference one would need a model for the score at each concentration.
 
 <!-- lab:start -->
 
@@ -155,16 +155,14 @@ sum(x &gt; median(x))</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Procalcitonin was positively associated with SOFA score on admission (Spearman's rho = .68, p < .001). The relationship was monotonic across the full range of procalcitonin values.
-
-Inspect a plot of the ranks as well as a plot in the original units. A monotone transformation such as taking the logarithm of positive times changes spacing while preserving rank order. Rounding the same times to whole minutes creates ties and can change the coefficient. Compare the number of distinct values on each axis before and after rounding. If only a few categories remain, a table of joint counts can show the evidence for an ordered trend more clearly than overlapping points.
+A useful check is to display the distribution of ranks in each score group. A narrow band of possible scores near the top can mask substantial variation in concentration. Report the number of observations, the two scales and the handling of ties alongside the coefficient so that the reader can interpret the amount of information available.
 
 ## Common pitfalls
 
-- Reporting Pearson when Spearman is more appropriate for skewed data; Pearson can vastly underestimate a monotonic non-linear relationship.
-- Ties: R's exact test fails with ties and switches to a normal approximation with a warning; set `exact = FALSE` to suppress the warning.
+- Compare the original scatter plot with the rank plot. A pronounced U-shaped association can have a rank correlation near zero.
+- Count tied values. With ties, set `exact = FALSE` if you intend to use an approximation and report that choice.
 - Spearman detects monotonic patterns; for U-shaped relationships, neither Pearson nor Spearman is appropriate -- fit a spline or use a polynomial regression.
 
 ## Parametric vs. non-parametric alternative

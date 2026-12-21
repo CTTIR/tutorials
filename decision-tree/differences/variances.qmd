@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Variance Comparisons"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Tests for equal variance: chi-squared variance test, F-test for two variances, Levene's test for multiple groups"
 categories:
   - variance
@@ -12,11 +12,13 @@ categories:
 
 ## Research question
 
-Tests of variance assess whether the dispersion of a continuous outcome differs between groups or from an expected value. The comparison concerns dispersion and is distinct from a comparison of means. Three distinct designs map to three tests:
+A patient contributes ten readings on successive days. A second patient contributes ten more. We can compare the variation of the readings within each patient or compare the two means. A third question concerns the variation of patient means across a service. Each question defines a different quantity, even when the source table is identical.
 
-1. **Sample vs. population** -- is the variance of a measurement in a small retrospective audit equal to the historical benchmark of $\sigma_0^2 = 0.4^2$? Use the chi-squared variance test.
-2. **Two independent groups** -- does the within-patient day-to-day variability of a continuous glucose monitor differ between two sensor types? Use the F-test for equality of variances.
-3. **Three or more groups (as an ANOVA diagnostic)** -- do variances of post-operative heart rate differ across four surgical services, a prerequisite for the ANOVA comparison of means? Use Levene's test.
+In the first example each of 25 independent measurements contributes to an estimate of one population variance. The protocol specifies a reference standard deviation of 0.4. The value in the denominator of the chi-squared statistic is therefore 0.16 in squared units.
+
+In the second example each person contributes one summary of daily variation. The two sensors were used in separate groups of 30 people. The F test compares the spread of these summaries across people. Estimating how the same people vary under both sensors would require a paired design.
+
+For the comparison across four services we calculate the distance of each observation from its group median. A large average distance in one service raises the question whether the spread varies by service. In this example the variable already summarises variation in heart rate. Its spread between people is the quantity under study.
 
 ## Assumptions
 
@@ -38,12 +40,16 @@ Levene / Bartlett: $H_0: \sigma_1^2 = \ldots = \sigma_k^2 \quad \text{vs.} \quad
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(car); library(EnvStats)
+library(tibble)
+library(car)
 set.seed(42)
 
 ## Scenario 1: chi-squared variance test
 audit <- rnorm(25, mean = 5.2, sd = 0.45)
-EnvStats::varTest(audit, sigma.squared = 0.4^2)
+df <- length(audit) - 1
+stat <- df * var(audit) / 0.4^2
+p <- 2 * min(pchisq(stat, df), pchisq(stat, df, lower.tail = FALSE))
+c(variance = var(audit), chi_squared = stat, p = p)
 
 ## Scenario 2: F-test for equality of two variances
 cgm <- tibble(
@@ -64,13 +70,15 @@ bartlett.test(hr_sd ~ service, data = hr)  # for comparison
 
 ## Interpreting the output
 
-- **Scenario 1.** Chi-squared = 30.4 on 24 df, $p = .17$; the audit variance is consistent with the benchmark.
-- **Scenario 2.** F(29, 29) = 0.58, $p = .08$; the CGM sensors' variances are borderline different. A Welch t-test on their means would be appropriate given the hint of heterogeneity.
-- **Scenario 3.** Levene's $F(3, 156) = 4.1$, $p = .008$ rejects variance homogeneity across services. A subsequent ANOVA on means should use Welch's F rather than the classical F.
+The sample variance in the audit is 0.346. Under a normal model the test statistic is 51.84 on 24 degrees of freedom. The two-sided p-value is 0.00164. The estimated variance exceeds the historical reference. A plot of the observations can show whether a single unusual value accounts for much of the excess.
+
+The variance ratio for sensor A relative to sensor B is 0.441, with 95% confidence limits of 0.210 and 0.926. The F statistic has 29 degrees of freedom in each group and the two-sided p-value is 0.031. Reversing the groups gives a ratio of about 2.27 and leaves the two-sided p-value unchanged.
+
+For the four services the median-centred Levene statistic is 4.44 on 3 and 156 degrees of freedom, with p = 0.0050. Bartlett’s test gives 16.54 on 3 degrees of freedom, with p = 0.00088. Both indicate a difference in spread. To identify where it occurs, show the group distributions on the same axis and report the group sizes and standard deviations.
 
 ## Effect size
 
-The variance ratio $\sigma_1^2 / \sigma_2^2$ is the natural effect-size measure. Cohen offered no conventional thresholds; common practice considers ratios > 4 noteworthy.
+A ratio of variances uses squared units in both numerator and denominator. For the sensor data its square root is approximately 0.664. This gives the ratio of the two standard deviations. Report the order of the groups so the direction remains clear.
 
 <!-- lab:start -->
 
@@ -173,17 +181,15 @@ d$Reject[which.min(d$SE)] - d$Reject[1]</code></pre>
 
 ## Reporting (APA 7)
 
-> The day-to-day glucose variability did not differ significantly between the two CGM sensors (F(29, 29) = 0.58, p = .08, variance ratio = 0.58). Levene's test indicated heterogeneous variances across surgical services (F(3, 156) = 4.1, p = .008), so Welch's ANOVA was used for the subsequent comparison of means.
+Across 30 independent observations per sensor the estimated ratio of variances was 0.44 for A relative to B, with a 95% confidence interval from 0.21 to 0.93. Each observation represented one person’s daily variation.
 
 ## Common pitfalls
 
-- Bartlett's test is sensitive to non-normality; it can reject equal variances when groups are merely skewed. Levene's median-based form is the safer default.
-- Running variance tests as a decision rule ("use Student if Levene is non-significant") gives inflated Type I error. Welch's ANOVA is recommended regardless, unless the design is perfectly balanced.
-- Chi-squared variance test is very sensitive to normality of the sample.
+Both the one-sample test and the F test for two variances depend on a normal model. Long tails can make them unreliable. For an analysis of group means, choose the method when planning the comparison. Selecting a pooled or separate variance estimate on the basis of a preliminary test can change the error rate.
 
-## Parametric vs. non-parametric alternative
+## Alternative analysis
 
-The Fligner-Killeen test (`fligner.test()`) is a non-parametric alternative to Levene's. For comparing variances of non-normal samples, permutation methods (e.g., bootstrap) give assumption-light p-values.
+A rank comparison of deviations from group centres is available in R through the Fligner–Killeen test. Its interpretation depends on the shapes of the underlying distributions. The [R documentation for the F test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/var.test.html) gives the order of the ratio and the confidence limits.
 
 ## Further reading
 

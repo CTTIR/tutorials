@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Paired-Samples t-Test"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Comparing two dependent measurements per unit on a continuous outcome
 categories:
   - paired-t-test
@@ -33,7 +33,8 @@ $$H_0: \mu_D = 0 \qquad H_1: \mu_D \ne 0$$
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 40 patients; pre- and post-exercise SBP in mmHg
@@ -44,31 +45,21 @@ ex <- tibble(
 ) |>
   mutate(post = round(pre - rnorm(40, 6, 5)))
 
-long <- ex |> pivot_longer(c(pre, post), names_to = "time", values_to = "sbp") |>
-  mutate(time = factor(time, levels = c("pre", "post")))
-
-# Differences + assumption check
-diffs <- ex$post - ex$pre
-shapiro_test(diffs)
-
-# Paired t-test
-long |> t_test(sbp ~ time, paired = TRUE, detailed = TRUE)
-
-# Effect size: Cohen's d_z (mean of differences / SD of differences)
-effectsize::cohens_d(ex$post, ex$pre, paired = TRUE)
-
-ggwithinstats(data = long, x = time, y = sbp, type = "parametric",
-              xlab = "Time", ylab = "Systolic BP (mmHg)",
-              title = "Pre vs. post exercise programme")
+change <- ex$post - ex$pre
+summary(change)
+t.test(change)
+mean(change) / sd(change)
+plot(ex$pre, ex$post, asp = 1)
+abline(0, 1, col = "steelblue")
 ```
 
 ## Interpreting the output
 
-The mean difference (post minus pre) is about $-6$ mmHg with a 95 % CI roughly $[-7.6, -4.3]$. The paired $t$ is approximately $-7.6$ on $39$ df, $p < .001$. The effect size $d_z \approx 1.20$ indicates a very large within-subject change.
+Each observation in the analysis is the difference between two readings on one participant. The example subtracts the earlier reading from the later one. A negative value therefore represents a decrease. Once this column has been constructed, the paired test can be checked with a one-sample test of its mean against zero.
 
-## Effect size
+Among the 40 differences the mean is minus 6.375 mmHg and the median is minus seven. The 95% confidence interval for the mean extends from minus 7.85 to minus 4.90. The statistic is minus 8.75 on 39 degrees of freedom. Standardising by the sample standard deviation of the changes gives a value of minus 1.38.
 
-Cohen's $d_z$ = mean(differences) / SD(differences). Conventional thresholds: small 0.20, medium 0.50, large 0.80.
+The individual differences range from minus 14 to plus nine. The confidence limits for the mean should therefore never be read as a range containing nearly all individual responses. The paired plot shows which people moved in the opposite direction to the average.
 
 <!-- lab:start -->
 
@@ -168,21 +159,19 @@ sum(pmax(d$SignedRank, 0))</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> The twelve-week programme reduced systolic blood pressure by 6.0 mmHg on average (paired t(39) = -7.59, p < .001, d_z = 1.20, 95 % CI for the mean difference [-7.6, -4.3] mmHg).
-
-Construct a difference for each complete pair and keep the sign convention visible in the table heading. Suppose the follow-up values are 12, 16 and 15 and the corresponding starting values are 10, 15 and 18. The changes are 2, 1 and minus 3, with mean zero. This illustrates how a zero average can coexist with substantial individual changes. A plot joining each pair reveals their direction. A separate plot of differences shows which observations contribute most to the standard error. Count incomplete pairs before matching and verify that each identifier occurs once at each time.
+In a data export, use the identifier to join visits before subtracting. A row deleted from one file can otherwise shift every subsequent pair. The two separate means may look plausible while the variance of the differences becomes meaningless.
 
 ## Common pitfalls
 
-- Running an independent t-test on paired data inflates the standard error and wastes power.
-- Reporting two-sample Cohen's $d$ instead of $d_z$ for paired designs gives a misleadingly small effect.
+- Analysing the two measurements as independent discards their covariance. With positively correlated measurements the usual consequence is an inflated standard error.
+- Name the standard deviation used for a standardised effect. The spread of the paired differences and the spread of the original measurements can differ substantially.
 - Pairs with missing values in one measurement must be dropped or imputed; `t.test()` removes them silently.
 
 ## Parametric vs. non-parametric alternative
 
-If the paired differences are non-normal, use the [Wilcoxon signed-rank test](/decision-tree/differences/central-tendency/wilcoxon-signed-rank.qmd). If only the direction of each difference is meaningful, use the [sign test](/decision-tree/differences/central-tendency/sign-test.qmd).
+For a symmetric distribution of paired differences with a meaningful ordering of their magnitudes, consider the [Wilcoxon signed-rank test](/decision-tree/differences/central-tendency/wilcoxon-signed-rank.qmd). If only the direction of change is meaningful, use the [sign test](/decision-tree/differences/central-tendency/sign-test.qmd). The [paired t-test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html) addresses the mean difference.
 
 ## Further reading
 

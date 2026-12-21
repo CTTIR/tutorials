@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Wilcoxon Signed-Rank Test"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Non-parametric comparison of paired measurements on an ordinal or non-normal continuous outcome
 categories:
   - wilcoxon-signed-rank
@@ -12,7 +12,7 @@ categories:
 
 ## Research question
 
-For paired observations, the Wilcoxon signed-rank test provides a non-parametric counterpart to the paired t-test. Use it when two dependent measurements per unit are compared and the differences are non-normal or ordinal. Biomedical examples: (1) do patient-rated sleep-quality scores (5-point Likert) improve from baseline to week 8 of cognitive-behavioural therapy for insomnia?; (2) do log-transformed viral loads differ between two time points when the paired differences remain skewed?
+For each pair, subtract the first measurement from the second. The [Wilcoxon signed-rank test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/wilcox.test.html) combines the direction of each difference with the rank of its absolute magnitude. It is useful when magnitudes can be ordered meaningfully and the differences are plausibly symmetric about a common centre. On an ordered rating scale, a change of two categories may have different meanings at different points of the scale. Explain why the distances can be compared before ranking them.
 
 ## Assumptions
 
@@ -20,9 +20,9 @@ For paired observations, the Wilcoxon signed-rank test provides a non-parametric
 |---|---|
 | Paired observations per unit | design |
 | Differences symmetric around their median (strict interpretation) | histogram of differences |
-| Differences at least ordinal | scale check |
+| Absolute differences can be ranked meaningfully | Check the units and distances on the scale |
 
-If differences are badly asymmetric, a sign test gives a weaker but assumption-light alternative.
+When the differences are markedly asymmetric, report their distribution. A sign test can address the balance of upward and downward changes among pairs that changed.
 
 ## Hypotheses
 
@@ -33,7 +33,8 @@ $$H_0: \text{median}(D) = 0 \qquad H_1: \text{median}(D) \ne 0$$
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 32 patients; sleep quality (0-20) pre and post CBT-I
@@ -44,30 +45,22 @@ sleep <- tibble(
 ) |>
   mutate(post = pmin(20L, pmax(0L, pre + sample(-1:7, 32, replace = TRUE))))
 
-long <- sleep |> pivot_longer(c(pre, post), names_to = "time", values_to = "score") |>
-  mutate(time = factor(time, levels = c("pre", "post")))
-
-diffs <- sleep$post - sleep$pre
-hist(diffs, main = "Differences: post - pre", xlab = "Change in score")
-
-# Wilcoxon signed-rank test
-long |> wilcox_test(score ~ time, paired = TRUE, detailed = TRUE)
-
-# Effect size
-long |> wilcox_effsize(score ~ time, paired = TRUE)
-
-# Visualisation
-ggwithinstats(data = long, x = time, y = score, type = "nonparametric",
-              xlab = "Time", ylab = "Sleep-quality score")
+change <- sleep$post - sleep$pre
+table(change)
+median(change)
+wilcox.test(change, exact = FALSE, correct = TRUE)
+nonzero <- change[change != 0]
+weights <- rank(abs(nonzero))
+sum(sign(nonzero) * weights) / sum(weights)
 ```
 
 ## Interpreting the output
 
-With $V$ = 456 and $p < .001$, the median difference is significantly non-zero. The rank-biserial correlation for paired data $r \approx 0.76$ indicates a large change. The boxplot of `long` shows the post distribution shifted upward and slightly less skewed than pre.
+Subtract the initial score from the later score before ranking. Six of the 32 differences are zero. The remaining 26 observations have absolute differences between one and six. Equal absolute differences receive their average rank. This preserves the sum of the ranks despite rounding on the score scale.
 
-## Effect size
+The sum of ranks from one through 26 is 351. Three negative differences have magnitude one. They share the five lowest ranks with two positive observations and each receives rank three. Their combined weight is nine. The positive ranks therefore sum to 342, which is the value of the statistic printed by R.
 
-For paired ranks, the rank-biserial correlation is computed from the ratio of positive to total rank sums. Cohen's thresholds (adapted): small 0.10, medium 0.30, large 0.50.
+The two-sided normal approximation with a continuity correction gives p below 0.001. The signed difference between the two rank sums divided by their total is about 0.949. The observed median change across all 32 participants is three score units. Report this value as a separate descriptive result.
 
 <!-- lab:start -->
 
@@ -167,16 +160,14 @@ sum(pmax(d$SignedRank, 0))</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Sleep-quality scores improved significantly from baseline to week 8 (Wilcoxon signed-rank V = 456, p < .001, rank-biserial r = .76). Median scores rose from 7.5 to 13.0.
-
-Create a column of absolute nonzero differences and rank it. Restore the original signs and sum the positive ranks. An observation with a tiny positive change receives less weight than one with a large positive change. For heavily rounded measurements, count exact zeros separately and document how the software handles them. A sign test answers a simpler directional question if symmetry is implausible.
+The scale has an upper limit. Someone starting close to that limit has little room for a positive change. Inspect the distribution of changes against the starting score before interpreting the signed-rank result as evidence of a common symmetric shift.
 
 ## Common pitfalls
 
-- Including pairs with zero differences: R's default drops them, which is appropriate for Wilcoxon; the sign test keeps them under a different convention.
-- Reporting mean differences when the median is the correct summary given skew.
+- Report how many differences equal zero and how they enter the calculation. Excluding them in a sign test changes the denominator to the number of pairs with a change.
+- Decide whether the mean change or a symmetric location shift answers the question. Report the estimate and interval on the chosen scale.
 - Using the rank-sum (Mann-Whitney) call on paired data by forgetting `paired = TRUE`.
 
 ## Parametric vs. non-parametric alternative

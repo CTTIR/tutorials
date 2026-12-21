@@ -302,6 +302,18 @@
   }
   function enhance(box) {
     const table = box.querySelector('table');
+    const region = table.closest('.example-table');
+    if (region && 'ResizeObserver' in window) {
+      const hint = element('p', 'example-hint example-scroll-hint',
+        'Scroll sideways to read all columns.');
+      hint.hidden = true;
+      region.before(hint);
+      const observer = new ResizeObserver(() => {
+        hint.hidden = !region.clientWidth || region.scrollWidth <= region.clientWidth + 1;
+      });
+      observer.observe(region);
+      observer.observe(table);
+    }
     const names = Array.from(table.rows[0].cells, cell => cell.textContent);
     const rows = Array.from(table.tBodies[0].rows);
     const data = rows.map(r => Array.from(r.cells, c => c.textContent));

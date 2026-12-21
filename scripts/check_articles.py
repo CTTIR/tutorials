@@ -1,10 +1,11 @@
-"""Measure visible article prose after a complete Quarto render (standard library)."""
+"""Measure visible article prose after a complete Quarto render."""
 import argparse
 import csv
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import sys
 from statistics import mean, stdev
 import unicodedata
 
@@ -125,12 +126,40 @@ def check(root, docs, report):
     return errors
 
 
+def check_paragraphs(root, docs):
+    """Apply the reading text filter to every article, including new pages."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "reading"))
+    try:
+        from reading_text import extract
+    finally:
+        sys.path.pop(0)
+    errors, counts = [], []
+    for rel in articles(root):
+        page = rel.with_suffix(".html")
+        url = "https://cttir.github.io/tutorials/" + page.as_posix()
+        _, paragraphs, reason = extract((docs / page).read_bytes(), url)
+        count = len(" ".join(paragraphs))
+        counts.append(count)
+        if reason or count < MINIMUM:
+            detail = reason or f"{count} paragraph characters, need {MINIMUM}"
+            errors.append(f"{rel}: {detail}")
+    if counts:
+        print(f"{len(counts)} articles, shortest paragraph text {min(counts)} characters")
+    else:
+        errors.append("No articles measured")
+    return errors
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs", type=Path, default=Path("docs"))
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--paragraphs", action="store_true",
+                        help="Also check distinct prose paragraphs with lxml installed")
     args = parser.parse_args()
     issues = check(Path.cwd(), args.docs, args.report)
+    if args.paragraphs and not issues:
+        issues.extend(check_paragraphs(Path.cwd(), args.docs))
     for issue in issues:
         print(issue)
     raise SystemExit(bool(issues))

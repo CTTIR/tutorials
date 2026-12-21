@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Exploratory Factor Analysis"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Reducing many observed variables to a smaller number of latent factors, with a brief pointer to confirmatory FA"
 categories:
   - factor-analysis
@@ -30,10 +30,11 @@ EFA is exploratory; it does not test a specific null. Model fit is assessed by e
 ## R code
 
 ```r
-library(tidyverse); library(psych); library(GPArotation)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
-# 300 respondents x 16 items designed around 3 latent factors
+# 300 respondents x 12 items designed around 3 latent factors
 f1 <- rnorm(300); f2 <- rnorm(300); f3 <- rnorm(300)
 items <- tibble(
   depr1 = 0.8 * f1 + rnorm(300, 0, 0.4),
@@ -50,33 +51,22 @@ items <- tibble(
   som4  = 0.6 * f3 + rnorm(300, 0, 0.5)
 )
 
-# Factorability
-psych::KMO(items)
-psych::cortest.bartlett(cor(items), n = nrow(items))
-
-# Number of factors: parallel analysis and scree
-psych::fa.parallel(items, fa = "fa")
-
-# EFA with 3 factors, oblique rotation (psychological constructs typically correlate)
-efa <- psych::fa(items, nfactors = 3, rotate = "oblimin", fm = "ml")
-print(efa, cut = 0.30, digits = 2)
-
-# Confirmatory pointer: lavaan syntax
-cfa_model <- '
-  depr =~ depr1 + depr2 + depr3 + depr4
-  anx  =~ anx1 + anx2 + anx3 + anx4
-  som  =~ som1 + som2 + som3 + som4
-'
-# lavaan::cfa(cfa_model, data = items)  # run to fit the CFA
+stopifnot(ncol(items) == 12)
+round(eigen(cor(items))$values, 2)
+fit <- factanal(items, factors = 3, rotation = "promax")
+print(fit$loadings, cutoff = 0.3)
+range(fit$uniquenesses)
+one <- factanal(items, factors = 1)
+c(one = one$STATISTIC, three = fit$STATISTIC)
 ```
 
 ## Interpreting the output
 
-The KMO measure should exceed 0.70 (0.88 in our simulation). Bartlett's test of sphericity should be significant. Parallel analysis recommends the number of factors whose eigenvalues exceed those of random data; here it selects 3 as expected. The rotated loadings show each item loading primarily on its intended factor ($\lambda > 0.60$).
+Four items were generated for each of three latent variables, giving twelve columns for 300 respondents. Start by counting the columns. The correlation matrix has twelve eigenvalues and their sum is twelve. The first three are approximately 3.39, 3.18 and 2.93. The fourth is already below one half.
 
-## Effect size
+In this simulation we know how many latent variables were used. The exercise asks whether a fitted model recovers the groups of items. After promax rotation the four items beginning with the same prefix have their largest loadings on the same factor. The order and signs of the factors can change across fitted solutions without altering that relationship.
 
-Factor analysis does not report conventional effect sizes. Per-variable communality ($h^2$) and per-factor explained variance are the closest analogues.
+A blank cell in the printed matrix means that the absolute loading falls below the display threshold. The coefficient remains in the fitted model. The uniquenesses range from approximately 0.08 to 0.47. An item near the upper end retains more variance outside the common factors than an item near the lower end.
 
 <!-- lab:start -->
 
@@ -172,9 +162,9 @@ mean(x[-1]) - mean(x)</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Exploratory factor analysis on 16 items (n = 300) indicated three correlated factors (parallel analysis, KMO = .88, Bartlett's chi-squared = 1 832, p < .001). The three-factor oblimin-rotated solution explained 52 % of the total variance. Items loaded on their intended factors (all primary loadings > .60) and cross-loadings were negligible.
+For observed questionnaire responses the number of factors would need independent justification. Compare the residual correlations, assess the stability of loadings under resampling and consider the meaning of each item. A confirmatory model estimated on a separate sample provides a more informative check than fitting a second model to the observations used for exploration.
 
 ## Common pitfalls
 

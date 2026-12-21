@@ -1,8 +1,9 @@
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.check_articles import Body, articles, check, dates
+from scripts.check_articles import Body, articles, check, check_paragraphs, dates
 
 
 class TestArticleChecks(unittest.TestCase):
@@ -32,6 +33,20 @@ class TestArticleChecks(unittest.TestCase):
                 p.touch()
             self.assertEqual({p.as_posix() for p in articles(root)}, {
                 "tutorials/a/m.qmd", "shiny/a.qmd", "decision-tree/a/b/m.qmd"})
+
+    @unittest.skipUnless(importlib.util.find_spec("lxml"), "paragraph check requires lxml")
+    def test_lists_and_repeats_do_not_extend_paragraph_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            page = root / "shiny/app.html"
+            page.parent.mkdir()
+            page.with_suffix(".qmd").touch()
+            text = "Each point represents one measurement from a separate visit. " * 18
+            block = f"<p>{text}</p>"
+            page.write_text(f"<main>{block}{block}<ul><li>{block}</li></ul></main>")
+            self.assertIn("paragraph characters", check_paragraphs(root, root)[0])
+            page.write_text(f"<main>{block}<p>A second visit. {text}</p></main>")
+            self.assertEqual(check_paragraphs(root, root), [])
 
     def test_minimum_and_rendered_dates(self):
         with tempfile.TemporaryDirectory() as temp:

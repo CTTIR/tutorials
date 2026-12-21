@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Factorial ANOVA"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Testing main effects and interactions across two or more between-subjects factors on a continuous outcome
 categories:
   - factorial-anova
@@ -32,7 +32,8 @@ $$H_0^A: \text{no main effect of A}, \quad H_0^B: \text{no main effect of B}, \q
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(car); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 2x2 design: 25 per cell; 24-h morphine equivalent dose (mg)
@@ -43,38 +44,21 @@ op <- tibble(
                rnorm(25, 30, 8),  rnorm(25, 24, 7))
 )
 
-# Cell summaries
-op |> group_by(approach, block) |> get_summary_stats(morphine, type = "common")
-
-# Factorial ANOVA (Type III SS for balanced interpretation)
-aov_fac <- op |> anova_test(morphine ~ approach * block, type = 3, detailed = TRUE)
-aov_fac
-
-# Effect sizes (partial eta-squared)
-effectsize::eta_squared(aov(morphine ~ approach * block, data = op), partial = TRUE)
-
-# Simple effects (if interaction is significant)
-op |> group_by(approach) |> anova_test(morphine ~ block)
-
-ggbetweenstats(data = op, x = block, y = morphine, grouping.var = approach,
-               pairwise.display = "significant",
-               plot.type = "box",
-               xlab = "Nerve-block protocol", ylab = "24-h morphine (mg eq.)")
+means <- with(op, tapply(morphine, list(approach, block), mean))
+round(means, 2)
+fit <- aov(morphine ~ approach * block, data = op)
+summary(fit)
+means[, "Enhanced"] - means[, "Standard"]
+plot(fit, which = 1)
 ```
 
 ## Interpreting the output
 
-The ANOVA table reports three F statistics:
+There are four combinations of approach and block, each represented by 25 independent observations. Begin with the two comparisons within approach. For the laparoscopic approach the mean is 31.14 under Standard and 24.41 under Enhanced. For the open approach the corresponding means are 53.88 and 35.67.
 
-- Main effect of approach: F(1, 96) = 51.2, p < .001, partial eta-squared = 0.35.
-- Main effect of block: F(1, 96) = 40.8, p < .001, partial eta-squared = 0.30.
-- Approach x block interaction: F(1, 96) = 4.9, p = .03, partial eta-squared = 0.05.
+The estimated change from Standard to Enhanced is therefore about minus 6.7 units in one approach and minus 18.2 in the other. The difference between these changes is about 11.5 units in magnitude. This comparison of differences is what the interaction term tests. We can calculate it directly from the four cell means before reading the analysis of variance table.
 
-Both main effects are large; the small-to-medium interaction indicates that the block's benefit is somewhat larger for open surgery than for laparoscopic surgery. Simple-effects analyses confirm this direction.
-
-## Effect size
-
-Partial eta-squared is the default for factorial designs: $\eta_p^2 = SS_\text{effect} / (SS_\text{effect} + SS_\text{error})$. Cohen's thresholds (adapted): small 0.01, medium 0.06, large 0.14. Generalised eta-squared is preferred when the design mixes between and within factors.
+The interaction gives F = 9.60 on one and 96 degrees of freedom, with p = 0.00255. The sample contains 100 observations and four cell means, leaving 96 degrees of freedom for the residual variation. In this balanced design the marginal means average the two relevant cells with equal weights.
 
 <!-- lab:start -->
 
@@ -173,9 +157,9 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> A 2 (approach) x 2 (block) factorial ANOVA showed main effects of surgical approach, F(1, 96) = 51.2, p < .001, eta_p^2 = .35, and nerve-block protocol, F(1, 96) = 40.8, p < .001, eta_p^2 = .30. A small interaction, F(1, 96) = 4.9, p = .03, eta_p^2 = .05, indicated that enhanced block reduced morphine requirements more for open than for laparoscopic surgery.
+A single average change across approaches would obscure the contrast evident in the cell means. When reporting the model, give both changes, the order in which the groups were subtracted and the uncertainty in their difference. An interaction plot on the original measurement scale makes that comparison accessible.
 
 ## Common pitfalls
 

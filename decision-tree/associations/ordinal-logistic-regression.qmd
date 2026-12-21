@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Ordinal Logistic Regression"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Proportional-odds regression for ordered categorical outcomes
 categories:
   - ordinal-regression
@@ -22,7 +22,7 @@ Ordinal logistic regression is used for outcomes with ordered categories (e.g., 
 | Independent observations | design |
 | No severe multicollinearity | `car::vif()` on the linear-predictor equivalent |
 
-If proportional odds fails, use partial-proportional-odds (`VGAM::vglm(..., cumulative(parallel = FALSE))`) or multinomial logistic regression.
+In the [MASS model](https://stat.ethz.ch/R-manual/R-devel/library/MASS/html/polr.html) each slope is shared across the cumulative splits. Compare predicted and observed cumulative proportions at several splits. If only one predictor shows a different slope, a partial proportional odds model can relax that constraint for this predictor alone.
 
 ## Hypotheses
 
@@ -31,7 +31,8 @@ For each coefficient: $H_0: \beta_j = 0$ vs. $H_1: \beta_j \ne 0$. The coefficie
 ## R code
 
 ```r
-library(tidyverse); library(MASS); library(brant); library(broom)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 stroke <- tibble(
@@ -46,23 +47,23 @@ stroke <- tibble(
   mutate(mrs = factor(mrs, levels = 0:5, ordered = TRUE))
 
 fit <- MASS::polr(mrs ~ age + nihss + arm, data = stroke, Hess = TRUE)
-
-# Coefficients with OR and CIs
-broom::tidy(fit, conf.int = TRUE, exponentiate = TRUE, p.values = TRUE)
-
-# Proportional-odds assumption
-brant::brant(fit)
-
-print(broom::tidy(fit, exponentiate = TRUE, conf.int = TRUE), n = Inf)
+levels(stroke$arm)
+table(stroke$mrs)
+exp(coef(fit))
+new <- data.frame(age = 70, nihss = 10, arm = levels(stroke$arm))
+p <- predict(fit, newdata = new, type = "probs")
+rownames(p) <- new$arm
+round(p, 3)
+round(rowSums(p[, c("4", "5")]), 3)
 ```
 
 ## Interpreting the output
 
-Each coefficient is the log odds ratio for being in a *higher* mRS category per unit of predictor. An OR < 1 for `armEnhanced` indicates the enhanced programme reduces the odds of worse outcomes. Brant's test returns a chi-squared statistic for the parallel-lines assumption; a non-significant overall $p$ supports proportional odds.
+The ordered outcome uses six levels from zero through five. A convenient way to read the fitted model is to choose a cut point and collect the probabilities above it. For the split after grade three we add the two probabilities in columns four and five. There are five possible splits between adjacent levels.
 
-## Effect size
+The first arm in the fitted factor is Enhanced. The coefficient named for Standard therefore describes Standard relative to Enhanced. Its exponential is approximately 3.20. Under the proportional odds assumption this multiplier applies to the odds of exceeding each cut point at fixed age and score.
 
-Per-predictor odds ratios. Model fit: McFadden or Nagelkerke pseudo-$R^2$ via `performance::r2_mcfadden()`.
+For the two rows with age 70 and a score of ten, the fitted probability of grades four or five is 0.155 for Enhanced and 0.369 for Standard. The ratio of these two probabilities differs from the odds ratio. Convert each probability into odds before dividing to reproduce the fitted multiplier, allowing for rounding.
 
 <!-- lab:start -->
 
@@ -161,15 +162,15 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> In a proportional-odds model, the enhanced rehabilitation programme reduced the odds of a higher 90-day mRS score (OR = 0.47, 95 % CI 0.28-0.79, p = .004) after adjusting for age and baseline NIHSS. Brant's test gave no evidence against the proportional-odds assumption (p = .41).
+The data were simulated with an ordered latent score. In an analysis of observed data, inspect how much information is available at each split. A sparse final category can give a very imprecise estimate in a separate binary fit. Show the category frequencies alongside the predicted probabilities and state the direction of the scale.
 
 ## Common pitfalls
 
-- Treating an ordinal outcome as continuous (linear regression) obscures the ordering and inflates Type I error in tails.
-- Treating an ordinal outcome as nominal (multinomial) loses efficiency.
-- Ignoring the proportional-odds assumption; always run Brant's test.
+- Assigning scores from zero to five assumes that a one-point difference has the same numerical weight throughout the scale. Explain the choice of scores if you use their mean.
+- A multinomial fit discards the ordering and typically requires more slope estimates.
+- Check the direction of the scale before interpreting the sign of a coefficient. Examine the number of observations in each category before fitting separate slopes.
 - Collapsing categories to binary throws away the ordering.
 
 ## Parametric vs. non-parametric alternative

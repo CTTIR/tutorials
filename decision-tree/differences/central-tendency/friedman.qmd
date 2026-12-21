@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Friedman Test"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Non-parametric repeated-measures comparison across three or more dependent measurements
 categories:
   - friedman
@@ -12,7 +12,7 @@ categories:
 
 ## Research question
 
-For a one-way repeated-measures design, the Friedman test is the non-parametric counterpart of repeated-measures ANOVA. Use it when each subject provides three or more measurements and the outcome is ordinal or strongly non-normal. Biomedical example: do patient-reported Dyspnoea scores (Borg scale) change across four time points after initiating a new inhaled bronchodilator in a COPD cohort?
+The [Friedman test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/friedman.test.html) ranks measurements within each complete block. Consider a study in which each participant rates four conditions. A participant who consistently gives higher scores than the others may still rank the four conditions in the same order. Check that each participant contributes one score per condition and explain how incomplete blocks were handled.
 
 ## Assumptions
 
@@ -31,7 +31,8 @@ $$H_0: \text{distributions at all occasions are the same} \qquad H_1: \text{at l
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 28 patients; Borg dyspnoea scale at baseline, week 2, week 4, week 8
@@ -44,26 +45,22 @@ borg <- expand_grid(id = 1:28, time = factor(c("b", "w2", "w4", "w8"),
     time == "w8" ~ sample(2:5, n(), replace = TRUE)
   ))
 
-# Friedman test (requires complete cases per id)
-borg |> friedman_test(score ~ time | id)
-
-# Effect size: Kendall's W (coefficient of concordance)
-borg |> friedman_effsize(score ~ time | id)
-
-# Post-hoc pairwise Wilcoxon with Bonferroni correction
-borg |> wilcox_test(score ~ time, paired = TRUE, p.adjust.method = "bonferroni")
-
-ggwithinstats(data = borg, x = time, y = score, type = "nonparametric",
-              xlab = "Time", ylab = "Borg dyspnoea score")
+stopifnot(all(with(borg, table(id, time)) == 1))
+fit <- friedman.test(score ~ time | id, data = borg)
+fit
+fit$statistic / (28 * 3)
+with(borg, tapply(score, time, median))
+wide <- tidyr::pivot_wider(borg, names_from = time, values_from = score)
+with(wide, wilcox.test(w8, b, paired = TRUE, exact = FALSE))
 ```
 
 ## Interpreting the output
 
-With Friedman $\chi^2(3) \approx 65$, $p < .001$ and Kendall's $W \approx 0.77$, the null is rejected and the effect is large. Pairwise Bonferroni-adjusted Wilcoxon tests localise the differences; each time point differs from baseline and from week 2.
+The table contains 112 scores but only 28 independent participants. Each person supplies one measurement on each occasion. The first line checks the complete set of combinations. A missing visit or two scores assigned to the same visit would change the design and should be resolved before ranking.
 
-## Effect size
+Within each person the four scores are ranked from lowest to highest. Equal scores share ranks. A participant who consistently gives higher scores than the others can still show the same ordering over time. That is why the test can identify a common change despite wide differences in starting levels.
 
-Kendall's W ranges from 0 (no agreement) to 1 (perfect agreement on ranks). Cohen's thresholds (adapted): small 0.10, medium 0.30, large 0.50.
+The four sample medians are 6, 5, 4 and 3.5. The Friedman statistic is 45.34 on three degrees of freedom, with p below 0.001. Dividing the statistic by 28 times three gives a Kendall concordance coefficient of 0.540. The four medians describe direction and scale while the coefficient summarises agreement in the ordering.
 
 <!-- lab:start -->
 
@@ -163,11 +160,9 @@ sum(pmax(d$SignedRank, 0))</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Borg dyspnoea scores differed across the four assessment times (Friedman chi-squared(3) = 65.4, p < .001, Kendall's W = .77). Bonferroni-adjusted pairwise Wilcoxon signed-rank tests showed that each subsequent time point was lower than baseline and week 2 (all adjusted p < .05).
-
-Lay out the data with one row per participant and one column per condition. A row containing 8, 8 and 11 receives ranks 1.5, 1.5 and 3. Adding a constant to all three entries leaves the test unchanged. A missing measurement, by contrast, can remove an entire row from a complete-block analysis. Count the retained blocks and explain which population they represent before presenting the result.
+The final comparison matches week eight with baseline by identifier. The signed-rank comparison adds a symmetry assumption about differences. If only their direction is meaningful, count positive and negative changes instead. If all six pairs of visits are examined, define how the family of comparisons will be handled before interpreting individual results.
 
 ## Common pitfalls
 

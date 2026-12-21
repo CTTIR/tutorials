@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Factorial / Mixed Repeated-Measures ANOVA"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Combining within-subjects factors with between-subjects factors in a single ANOVA
 categories:
   - mixed-anova
@@ -28,14 +28,15 @@ A mixed repeated-measures ANOVA is used when the design includes both a within-s
 
 For a Group x Time design:
 
-$$H_0^{\text{Time}}, \quad H_0^{\text{Group}}, \quad H_0^{\text{Group x Time}} : \text{no interaction}$$
+The time effect compares the marginal means across visits. The group effect compares the marginal means across groups. The interaction asks whether the differences between groups are constant over time. In a design with two groups and two visits, the null hypothesis for the interaction is that the two mean changes are equal.
 
 The interaction is usually the hypothesis of primary interest in clinical trials with repeated measures.
 
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(afex); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 30 per arm; FPG at 3 time points
@@ -55,30 +56,23 @@ fpg <- expand_grid(
            arm == "Active"  & time == "wk12"     ~ rnorm(n(), -1.9, 0.8)
          ))
 
-# Assumptions
-fpg |> group_by(arm, time) |> shapiro_test(fpg)
-
-# Mixed ANOVA
-mix <- anova_test(data = fpg, dv = fpg, wid = id, between = arm, within = time)
-get_anova_table(mix, correction = "auto")
-
-# If interaction is significant, test the simple effect of time within each arm
-fpg |> group_by(arm) |> anova_test(dv = fpg, wid = id, within = time)
-
-# And the simple effect of arm at each time
-fpg |> group_by(time) |> anova_test(dv = fpg, wid = id, between = arm)
-
-ggbetweenstats(data = fpg |> filter(time == "wk12"), x = arm, y = fpg,
-               xlab = "Arm at week 12", ylab = "FPG (mmol/L)")
+stopifnot(all(with(fpg, table(id, time)) == 1))
+with(fpg, tapply(fpg, list(arm, time), mean))
+fit <- rstatix::anova_test(data = fpg, dv = fpg, wid = id,
+                           between = arm, within = time)
+rstatix::get_anova_table(fit, correction = "GG")
+wide <- tidyr::pivot_wider(fpg, id_cols = c(id, arm),
+                           names_from = time, values_from = fpg)
+t.test(I(wk12 - baseline) ~ arm, data = wide)
 ```
 
 ## Interpreting the output
 
-The key test is the Group x Time interaction. A significant interaction, $F(2, 116) \approx 15$, $p < .001$, $\eta_G^2 \approx 0.16$, indicates that the change in FPG over time differed between arms. Simple-effects analyses show: within the active arm, FPG declined substantially across time; within the placebo arm, the decline was minimal. At week 12, the active arm's FPG was significantly lower than placebo's.
+The baseline means in these simulated data are 8.239 and 8.108. At week twelve the respective means are 7.848 and 6.154. Comparing only the last column would ignore the small difference already present at baseline. The arm by time term tests whether the profiles differ over the three occasions.
 
-## Effect size
+With the Greenhouse–Geisser correction the interaction gives F = 33.36 with approximately 1.67 and 96.73 degrees of freedom. The fractional degrees of freedom reflect the adjustment for the covariance structure of the repeated observations. They have no bearing on the number of people enrolled, which remains 60.
 
-Generalised eta-squared ($\eta_G^2$) is preferred for mixed designs. Thresholds (adapted): small 0.01, medium 0.06, large 0.14.
+To examine a particular change, arrange the three visits as columns with one row per participant. Subtract baseline from week twelve within each row. The mean changes are minus 0.391 for Placebo and minus 1.954 for Active. The estimated difference in changes, Placebo minus Active, is 1.562 with a 95% interval from 1.225 to 1.899.
 
 <!-- lab:start -->
 
@@ -177,11 +171,9 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> A 2 (arm) x 3 (time) mixed ANOVA showed a significant arm x time interaction on fasting plasma glucose, F(2, 116) = 14.9, p < .001, eta_G^2 = .16. Simple-effects analyses confirmed a steeper decline in the active arm than in placebo; at week 12, the active arm was 1.6 mmol/L lower than placebo, F(1, 58) = 48.1, p < .001.
-
-To interpret an interaction, calculate each participant’s change across time and compare the mean changes between groups. With two time points this directly displays the contrast behind the interaction. Show the sign convention and give an interval for the difference in changes rather than comparing two separate within-group significance tests.
+This last comparison uses two occasions. The interaction also uses week four. A short-lived difference at week four could affect the overall test even if the two groups had identical changes at the final visit. The choice of primary contrast therefore belongs in the analysis plan.
 
 ## Common pitfalls
 

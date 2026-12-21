@@ -64,7 +64,8 @@ python -m unittest discover -s tests -p 'test_*.py'
 node --test scripts/wizard-test.mjs
 
 # Check visible dates, article bodies, examples and site resources
-python scripts/check_articles.py --report vgwort_audit.csv
+python -m pip install lxml==6.0.2
+python scripts/check_articles.py --paragraphs --report vgwort_audit.csv
 python scripts/check_examples.py
 python scripts/check-no-counting-pixels.py
 ```
@@ -75,7 +76,7 @@ Pull requests render the site and run the same checks as main. The link gate cov
 
 Place a method page in `tutorials/<category>/<slug>.qmd`. For decision guides use `decision-tree/` and for application guides use `shiny/`. Set `date` to the creation date and `date-modified` to the latest revision in ISO format. Preserve the original date when revising an existing page.
 
-Write at least 1,800 characters of coherent prose, including spaces, with a collection target near 3,000 and a standard deviation near 1,000. The rendered check excludes navigation, headings, dates, code, formulae, bibliographies, figures and tables. Length is an editorial measure. It does not certify eligibility for a payment.
+Write at least 1,800 characters of coherent prose, including spaces, with a collection target near 3,000 and a standard deviation near 1,000. The rendered check excludes navigation, headings, dates, code, formulae, bibliographies, figures and tables. A second check requires at least 1,800 characters in distinct prose paragraphs alone. List items, link text, short labels and repeated paragraphs do not count towards this minimum. Length is an editorial measure. It does not certify eligibility for a payment.
 
 State the method, assumptions, alternatives, units, comparison and interpretation. Use a public example or simulate data locally with a recorded seed. Include complete R code for the exercise and the four local files in its own folder under `examples/`. For a package-specific lesson, pass the same data or fitted object to a well-established package in the field. Explain what each tool contributes. Match the estimand, units, direction, missing-data policy and numerical tolerance for direct comparisons. Distinguish an independent calculation from two interfaces to the same numerical engine. A chart alone cannot verify a method. Record direct dependencies and their versions in `examples/packages.csv`. Check claims against the actual output, including warnings. Keep private data, project identifiers and local paths out of the sources and downloads.
 

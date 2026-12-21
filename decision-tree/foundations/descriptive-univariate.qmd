@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Descriptive Univariate Statistics"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Location, dispersion, and shape measures for a single variable"
 categories:
   - foundations
@@ -36,11 +36,8 @@ Descriptive statistics are not tests. They produce point estimates and distribut
 ## R code
 
 ```r
-library(tidyverse)
-library(rstatix)
-library(gtsummary)
-library(psych)
-
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 diabetes_registry <- tibble(
@@ -52,48 +49,20 @@ diabetes_registry <- tibble(
                               prob = c(0.55, 0.30, 0.15)))
 )
 
-# Tidy summary of continuous variables
-diabetes_registry |>
-  get_summary_stats(
-    age, hba1c, los_days,
-    type = "common"
-  )
-
-# Psychometric summary: mean, median, SD, skew, kurtosis
-describe(diabetes_registry[, c("age", "hba1c", "los_days")])
-
-# Publication-ready summary table
-diabetes_registry |>
-  tbl_summary(
-    include   = c(age, hba1c, los_days, smoker),
-    statistic = list(
-      age        ~ "{mean} ({sd})",
-      hba1c      ~ "{mean} ({sd})",
-      los_days   ~ "{median} ({p25}-{p75})",
-      smoker     ~ "{n} ({p}%)"
-    )
-  )
-
-# Visualisation of length-of-stay to justify median over mean
-diabetes_registry |>
-  ggplot(aes(x = los_days)) +
-  geom_histogram(bins = 40, fill = "#2A9D8F", colour = "white") +
-  geom_vline(aes(xintercept = mean(los_days)),   colour = "#F4A261", linewidth = 1) +
-  geom_vline(aes(xintercept = median(los_days)), colour = "#6A4C93", linewidth = 1) +
-  labs(x = "Length of stay (days)", y = "Count",
-       title = "Right-skewed LOS: mean (orange) exceeds median (purple)") +
-  theme_minimal()
+stopifnot(!anyDuplicated(diabetes_registry$patient_id))
+summary(diabetes_registry)
+with(diabetes_registry, quantile(los_days, c(0.25, 0.5, 0.75, 0.95)))
+with(diabetes_registry, table(smoker, useNA = "always"))
+hist(diabetes_registry$los_days, xlab = "Days", main = "Length of stay")
 ```
-
-Two conventions are displayed: metric variables with approximately symmetric distributions (age, HbA1c) get mean and SD; the right-skewed length-of-stay gets median and IQR.
 
 ## Interpreting the output
 
-The `get_summary_stats()` table gives $n$, mean, SD, median, Q1, Q3, min, and max in one call. `describe()` adds skewness and kurtosis; a skew of $|g_1| > 1$ signals that the mean is being pulled by a tail. The histogram visually confirms the LOS skew: the mean sits above the median because the long right tail pulls the arithmetic average upward.
+The registry contains 800 different identifiers. That check matters before computing a mean age. A file with one row per visit would give greater weight to people who attended more often. Here the number of records and the number of people coincide.
 
-## Effect size
+The mean age is 57.44 years and the median is 58. For length of stay the mean is 8.44 days and the median is 7.83 days. Half the stays lie between approximately 5.62 and 10.33 days. The longest recorded stay exceeds 33 days and has greater influence on the mean than on the median.
 
-Descriptive univariate statistics do not have effect sizes; they *are* the point estimates. For comparisons between groups, see the t-test and ANOVA pages.
+A question about the middle observation leads naturally to the median. Estimating the total number of occupied days calls for the sum, or equivalently the mean multiplied by the number of stays. Reporting the two summaries together makes the distinction visible without imposing a distributional model.
 
 <!-- lab:start -->
 
@@ -194,13 +163,13 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Across 800 patients in the registry, age was 58.2 years (SD = 11.0), HbA1c was 7.21 % (SD = 1.10), and post-operative length of stay had a median of 6.8 days (IQR 4.2-10.1). Current smoking status was reported by 119 patients (14.9 %).
+The three smoking categories contain 118, 237 and 445 observations. The zero in the missing category provides a check on the denominator. If the missing count were positive, percentages calculated among observed responses and percentages among all participants would answer different questions.
 
 ## Common pitfalls
 
-- Reporting a mean for a strongly skewed variable; use the median.
+- A few large values can dominate a mean. Give the median and quartiles as well when the typical observation matters. For a total cost per group the mean can still be the relevant quantity.
 - Reporting an SD for a bimodal variable; show the histogram instead.
 - Computing a mean of an ordinal variable stored as numeric codes; use the median or frequency counts.
 - Ignoring missing values silently; `mean(x)` returns `NA` unless `na.rm = TRUE`.

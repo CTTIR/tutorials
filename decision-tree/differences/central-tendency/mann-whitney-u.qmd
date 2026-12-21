@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Mann-Whitney U Test"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Non-parametric comparison of two independent groups on an ordinal or non-normal continuous outcome
 categories:
   - mann-whitney
@@ -12,7 +12,7 @@ categories:
 
 ## Research question
 
-The Mann-Whitney U test, equivalent to the Wilcoxon rank-sum test, assesses whether the distributions differ between two independent groups. The analysis is based on the ranks of the observed values. It is the default when an independent-samples comparison is needed but the outcome is ordinal (e.g., Likert-style pain rating) or strongly non-normal (e.g., cytokine concentrations with a long right tail). Biomedical examples: (1) are post-operative pain scores on days 1-7 different between open and laparoscopic cholecystectomy patients?; (2) do serum ferritin levels differ between patients with and without iron-deficiency anaemia?
+The [Mann-Whitney U test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/wilcox.test.html), also called the Wilcoxon rank-sum test, compares two independent groups. Take one observation from each group and ask which is larger. Repeat this comparison for every possible pair, giving a tie half the weight of a win. The proportion of wins, with this allowance for ties, describes the tendency of one group to have higher values. Use one prespecified measurement per person so that a participant with several visits does not receive additional weight.
 
 ## Assumptions
 
@@ -22,18 +22,19 @@ The Mann-Whitney U test, equivalent to the Wilcoxon rank-sum test, assesses whet
 | Outcome at least ordinal | scale level |
 | Similar shape in both groups (for a median-shift interpretation) | overlaid density / boxplot |
 
-If the two distributions have very different shapes, the Mann-Whitney still tests *stochastic dominance* but cannot be interpreted as a difference in medians alone.
+Two distributions can cross even when one group wins most comparisons. A difference in average ranks alone cannot establish that one distribution lies to the same side of the other at every threshold.
 
 ## Hypotheses
 
-$$H_0: P(X_1 > X_2) = P(X_2 > X_1) \qquad H_1: P(X_1 > X_2) \ne P(X_2 > X_1)$$
+The usual permutation null assumes that the two groups have the same distribution. Under that null, the probability of a win plus half the probability of a tie equals one half. Other distributions can give the same probability.
 
-Under the shape-equality assumption, this reduces to $H_0: \text{median}_1 = \text{median}_2$.
+When the two populations differ only by a location shift, the shift is also the difference between their medians. Check the spread and shape in both groups before using that interpretation.
 
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # Ferritin (ng/mL) in 28 controls and 22 iron-deficient patients
@@ -43,33 +44,23 @@ fer <- tibble(
                rlnorm(22, log(18), 0.6))
 )
 
-# Inspect shapes
-fer |> group_by(group) |> get_summary_stats(ferritin, type = "five_number")
-
-fer |> ggplot(aes(x = group, y = ferritin)) +
-  geom_boxplot(fill = "#2A9D8F", outlier.colour = "#F4A261") +
-  labs(y = "Serum ferritin (ng/mL)") + theme_minimal()
-
-# Mann-Whitney U test
-fer |> wilcox_test(ferritin ~ group, detailed = TRUE)
-
-# Effect size: rank-biserial correlation r (-1 to 1)
-fer |> wilcox_effsize(ferritin ~ group)
-# or equivalently
-effectsize::rank_biserial(ferritin ~ group, data = fer)
-
-# Visualisation with inline stats
-ggbetweenstats(data = fer, x = group, y = ferritin, type = "nonparametric",
-               xlab = "Group", ylab = "Ferritin (ng/mL)")
+with(fer, tapply(ferritin, group, median))
+fit <- wilcox.test(ferritin ~ group, data = fer, exact = TRUE)
+fit
+a <- fer$ferritin[fer$group == "Control"]
+b <- fer$ferritin[fer$group == "ID"]
+delta <- outer(a, b, "-")
+prob <- mean(delta > 0) + mean(delta == 0) / 2
+c(probability = prob, rank_biserial = 2 * prob - 1)
 ```
 
 ## Interpreting the output
 
-With $W$ = 534 and $p < .001$, the null of equal distributions is rejected. The rank-biserial $r \approx 0.77$ indicates a large effect. Inspection of the boxplot confirms the patient group's ferritin distribution lies almost entirely below the control distribution.
+Form every possible pair with one observation from Control and one from ID. There are 28 times 22 or 616 comparisons. These pairs reuse observations and therefore cannot be treated as 616 independent trials. They do, however, give a direct interpretation of the rank statistic.
 
-## Effect size
+The control observation is larger in 594 comparisons. There are no ties in these simulated continuous values. Giving a tied pair half weight would also allow the same calculation with rounded measurements. The estimated probability of a higher control value is 594 divided by 616, or 0.964.
 
-Rank-biserial correlation $r_{rb}$ = $2 \times U / (n_1 n_2) - 1$. Range $[-1, 1]$; Cohen's thresholds (adapted): small 0.10, medium 0.30, large 0.50.
+The rank-biserial correlation in this direction is twice the estimated probability minus one, approximately 0.929. Reversing the order of the groups changes the sign. The exact two-sided rank-sum test gives p below 0.001. The observed medians are 76.08 and 16.44 in the original measurement units.
 
 <!-- lab:start -->
 
@@ -170,14 +161,14 @@ d$Reject[which.min(d$SE)] - d$Reject[1]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> Serum ferritin was significantly lower in the iron-deficient group than in controls (Mann-Whitney U = 534, p < .001, rank-biserial r = .77). Median ferritin was 17.5 ng/mL in iron-deficient patients vs. 81.2 ng/mL in controls.
+A difference between medians alone cannot reconstruct the pairwise comparison. A few very large values can move a mean substantially while contributing only one win per comparison with the opposite group. Retain the plot or a set of quantiles when reporting how the distributions differ.
 
 ## Common pitfalls
 
 - Reporting mean and SD in a Mann-Whitney analysis invites inconsistency; report medians and IQRs.
-- With ties, R uses a normal approximation; an exact permutation test (`coin::wilcox_test`) is cleaner for small samples.
+- Record the R version and the method printed by the test. State whether the p-value uses the conditional distribution or a normal approximation and how tied observations were handled.
 - Treating unequal distribution shapes as "median differences" overstates what the test actually shows.
 
 ## Parametric vs. non-parametric alternative

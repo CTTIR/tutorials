@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · One-Way ANOVA"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Comparing means across three or more independent groups, with Welch's and Brown-Forsythe adjustments and Tukey post-hoc tests"
 categories:
   - anova
@@ -24,7 +24,7 @@ For three or more independent groups, one-way ANOVA assesses whether the group m
 | Homogeneity of variances | `leveneTest()` or `rstatix::levene_test()` |
 | No extreme outliers | boxplot per group |
 
-When variance homogeneity fails, use Welch's ANOVA (`oneway.test(var.equal = FALSE)`) or the Brown-Forsythe F-test. When normality fails, use the [Kruskal-Wallis test](/decision-tree/differences/central-tendency/kruskal-wallis.qmd).
+[Welch’s analysis of variance](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/oneway.test.html) compares means while allowing separate variances. A [Kruskal-Wallis test](/decision-tree/differences/central-tendency/kruskal-wallis.qmd) compares ranks. Specify which comparison matters before inspecting the residuals.
 
 ## Hypotheses
 
@@ -33,7 +33,8 @@ $$H_0: \mu_1 = \mu_2 = \ldots = \mu_k \qquad H_1: \text{at least one } \mu_i \te
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(car); library(effectsize); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 40 patients per arm across four regimens; HbA1c at 24 weeks
@@ -45,43 +46,22 @@ hba1c <- tibble(
               rnorm(40, 6.8, 0.7), rnorm(40, 6.5, 0.7))
 )
 
-# Assumption checks
-hba1c |> group_by(regimen) |> shapiro_test(hba1c)
-leveneTest(hba1c ~ regimen, data = hba1c)
-
-# Standard one-way ANOVA
-aov_res <- hba1c |> anova_test(hba1c ~ regimen, detailed = TRUE)
-aov_res
-
-# Welch adjustment (used when variances differ)
-oneway.test(hba1c ~ regimen, data = hba1c, var.equal = FALSE)
-
-# Effect size: eta-squared and omega-squared
-effectsize::eta_squared(aov(hba1c ~ regimen, data = hba1c))
-effectsize::omega_squared(aov(hba1c ~ regimen, data = hba1c))
-
-# Tukey HSD post-hoc
-hba1c |> tukey_hsd(hba1c ~ regimen)
-
-# Visualisation with inline stats
-ggbetweenstats(data = hba1c, x = regimen, y = hba1c,
-               pairwise.display = "significant",
-               xlab = "Regimen", ylab = "HbA1c (%)")
+with(hba1c, tapply(hba1c, regimen, mean))
+fit <- aov(hba1c ~ regimen, data = hba1c)
+summary(fit)
+TukeyHSD(fit, "regimen")
+plot(fit, which = 1)
 ```
 
 ## Interpreting the output
 
-The omnibus $F(3, 156) \approx 15.3$, $p < .001$ rejects the null of equal means. $\eta^2 \approx 0.23$ is a large effect by Cohen's convention. Tukey HSD identifies which pairs differ after controlling the family-wise error rate at 0.05; in the example, every pairwise difference except Metformin vs. SGLT2i reaches significance.
+In the simulated comparison each regimen contributes 40 observations. The four sample means, in the order specified by the factor, are 7.37, 7.06, 6.83 and 6.32. The range between the most widely separated means is a little over one unit. Selecting these two groups because they are the extremes affects how their difference should be interpreted.
 
-## Effect size
+The analysis of variance compares variation among the four group means with variation among observations in the same group. The fitted model leaves 156 residual degrees of freedom. The F statistic is 16.04 on three and 156 degrees of freedom, with p below 0.001.
 
-| Measure | Formula | Small | Medium | Large |
-|---|---|---|---|---|
-| Eta-squared $\eta^2$ | $SS_\text{between} / SS_\text{total}$ | 0.01 | 0.06 | 0.14 |
-| Omega-squared $\omega^2$ | unbiased variant of $\eta^2$ | 0.01 | 0.06 | 0.14 |
-| Cohen's $f$ | $\sqrt{\eta^2 / (1 - \eta^2)}$ | 0.10 | 0.25 | 0.40 |
+The Tukey calculation considers all six differences together. For Combo minus Metformin the estimated difference is minus 1.053. Its simultaneous 95% confidence interval extends from minus 1.459 to minus 0.647. For GLP1-RA minus SGLT2i the interval extends from minus 0.628 to 0.184 and includes zero.
 
-$\omega^2$ is preferred in small samples because $\eta^2$ is upwardly biased.
+The two examples explain why an overall difference does not identify a unique pair of groups. Report the comparison family and the sign convention alongside the intervals. If the question was specified as three comparisons against a single reference, the set of contrasts should reflect that design.
 
 <!-- lab:start -->
 
@@ -182,11 +162,9 @@ d$Reject[which.min(d$SE)] - d$Reject[1]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> HbA1c at 24 weeks differed significantly across the four regimens, F(3, 156) = 15.28, p < .001, omega-squared = .21. Tukey HSD post-hoc tests indicated that the Combo arm was lower than all others, and the Metformin arm was higher than SGLT2i, GLP1-RA, and Combo (all adjusted p < .05).
-
-Check the precision of group means separately. A group of five with a wide spread can have a much less precise mean than a group of fifty with a narrow spread. A plot of raw observations and group intervals reveals both features. If the analysis allows unequal variances, choose follow-up comparisons that allow them too.
+The residual plot retains a separate point for each observation. It can reveal a change in spread that would be difficult to detect in a table of means alone.
 
 ## Common pitfalls
 

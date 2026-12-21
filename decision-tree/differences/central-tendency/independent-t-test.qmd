@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Independent-Samples t-Test"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Comparing the means of two independent groups on a continuous outcome, with Student's and Welch's variants"
 categories:
   - t-test
@@ -16,7 +16,7 @@ categories:
 Does the mean of a continuous outcome differ between two independent groups? The independent-samples t-test addresses this question. Two biomedical examples:
 
 1. **Randomised trial.** In a phase II RCT, does a new oral antidiabetic agent lower fasting plasma glucose more than placebo after 12 weeks in patients with newly diagnosed type 2 diabetes?
-2. **Observational biomarker study.** In a cross-sectional cohort, do serum interleukin-6 levels differ between patients with active rheumatoid arthritis and age-matched healthy controls?
+2. **Observational comparison.** Do mean concentrations differ between two independently recruited groups with similar age distributions? Individual matching would require an analysis that retains the pairs.
 
 Both questions compare two independent groups on a continuous outcome and can be answered -- when the assumptions hold -- with an independent-samples t-test. Welch's variant is preferred as the default because it drops the equal-variance requirement without meaningful loss of power when variances happen to be equal.
 
@@ -29,7 +29,7 @@ Both questions compare two independent groups on a continuous outcome and can be
 | Homogeneity of variances (Student's version only) | `car::leveneTest()` or `rstatix::levene_test()` |
 | No extreme outliers driving the mean | boxplot per group; `rstatix::identify_outliers()` |
 
-When variances look unequal or the test is close, switch to Welch's variant (R's default). When normality clearly fails, switch to the [Mann-Whitney U test](/decision-tree/differences/central-tendency/mann-whitney-u.qmd).
+For a difference in means, plan [Welch’s test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html) before looking at the sample variances. If the question concerns how often values from one group exceed values from the other, consider the [Mann-Whitney U test](/decision-tree/differences/central-tendency/mann-whitney-u.qmd). A normality test cannot choose between these questions.
 
 ## Hypotheses
 
@@ -40,13 +40,8 @@ One-sided forms are permitted only when pre-specified in the protocol.
 ## R code
 
 ```r
-library(tidyverse)
-library(rstatix)
-library(car)
-library(broom)
-library(effectsize)
-library(ggstatsplot)
-
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # Simulated phase II diabetes trial
@@ -61,68 +56,20 @@ trial <- tibble(
   )
 )
 
-# 1. Inspect
-trial |>
-  group_by(arm) |>
-  get_summary_stats(fpg_change, type = "common")
-
-# 2. Assumption checks
-trial |>
-  group_by(arm) |>
-  shapiro_test(fpg_change)              # normality per group
-
-leveneTest(fpg_change ~ arm, data = trial)   # equal variances
-
-trial |>
-  group_by(arm) |>
-  identify_outliers(fpg_change)          # extreme-outlier check
-
-# 3. The test (Welch's by default)
-welch <- trial |>
-  t_test(fpg_change ~ arm, var.equal = FALSE, detailed = TRUE)
-welch
-
-# For comparison: Student's version (only if variances are equal)
-student <- trial |>
-  t_test(fpg_change ~ arm, var.equal = TRUE, detailed = TRUE)
-student
-
-# 4. Effect size (Cohen's d with Hedges' g correction for small samples)
-effectsize::cohens_d(fpg_change ~ arm, data = trial)
-effectsize::hedges_g(fpg_change ~ arm, data = trial)
-
-# 5. Visualisation with inline statistics
-ggbetweenstats(
-  data    = trial,
-  x       = arm,
-  y       = fpg_change,
-  type    = "parametric",
-  var.equal = FALSE,
-  bf.message = FALSE,
-  xlab    = "Treatment arm",
-  ylab    = "12-week change in fasting plasma glucose (mmol/L)",
-  title   = "Welch's t-test: active agent vs. placebo"
-)
+with(trial, tapply(fpg_change, arm, mean))
+with(trial, tapply(fpg_change, arm, sd))
+fit <- t.test(fpg_change ~ arm, data = trial)
+fit
+boxplot(fpg_change ~ arm, data = trial, ylab = "Change")
 ```
 
 ## Interpreting the output
 
-- **Point estimates.** The placebo arm had a mean FPG change of about $-0.27$ mmol/L; the active arm about $-1.52$ mmol/L. The raw difference in means is $-1.25$ mmol/L, favouring active treatment.
-- **Test statistic.** Welch's $t \approx -4.2$ on about $94$ degrees of freedom. The exact $df$ is non-integer because the Satterthwaite formula combines the two group variances.
-- **p-value.** $p < .001$: under $H_0$, a difference of this magnitude (or larger) would occur by chance in fewer than one in a thousand repetitions.
-- **Confidence interval.** The 95 % CI for the difference in means is roughly $[-1.84, -0.66]$ mmol/L. Because the interval excludes zero, the test rejects $H_0$ at the $\alpha = 0.05$ level; because the entire interval is clinically meaningful (>0.5 mmol/L), the result is not just statistically but also practically significant.
+The two simulated groups contain 48 observations each. The mean changes are minus 0.359 in the placebo group and minus 1.378 in the active group. The factor order places placebo first. Its mean minus the active mean is therefore positive, approximately 1.019 mmol/L. The larger reduction occurred in the second group.
 
-## Effect size
+Welch’s test gives a statistic of 3.325 with approximately 90.73 degrees of freedom and a two-sided p-value of 0.00128. The confidence interval for the difference extends from 0.410 to 1.628. Reversing the contrast gives the interval from minus 1.628 to minus 0.410. Both reports describe the same data.
 
-Cohen's $d = (\bar{x}_1 - \bar{x}_2) / s_{\text{pooled}}$ is the standardised mean difference. Hedges' $g$ applies a small-sample correction that pulls $d$ slightly toward zero and is preferred when $n_1 + n_2 < 50$.
-
-| Magnitude | $|d|$ threshold |
-|---|---|
-| Small | 0.20 |
-| Medium | 0.50 |
-| Large | 0.80 |
-
-For this example, $d \approx 0.86$, which exceeds Cohen's "large" threshold -- a clinically substantial separation between arms.
+The sample standard deviations are 1.638 and 1.351. Each contributes its own variance divided by 48 to the squared standard error. The approximation for the degrees of freedom accounts for estimating these two variances separately. A fractional value in the output is expected.
 
 <!-- lab:start -->
 
@@ -223,15 +170,15 @@ d$Reject[which.min(d$SE)] - d$Reject[1]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> After 12 weeks, the active agent produced a greater reduction in fasting plasma glucose than placebo (Welch's t(93.7) = -4.22, p < .001, d = 0.86, 95 % CI for the mean difference [-1.84, -0.66] mmol/L). On average, patients receiving the active agent decreased by 1.25 mmol/L more than those on placebo.
+These values came from a simulation. The calculation illustrates a comparison of independent group means. Repeated entries for the same person within a group would require attention to the unit of analysis before using the same standard error.
 
 ## Common pitfalls
 
 - **Student's vs. Welch's.** R's `t.test()` and `rstatix::t_test()` default to Welch. The difference matters when variances differ and group sizes are unequal; Student's test can be both anti-conservative or overly conservative depending on direction. Default to Welch unless equal variances are guaranteed by the design.
 - **Testing and reporting the wrong null.** If the protocol specifies a one-sided hypothesis (new drug no worse than placebo), report the one-sided test; if two-sided, do not switch after seeing the data.
-- **Small-sample optimism.** With $n < 15$ per group, a t-test on skewed or heavy-tailed data can yield misleading p-values. Run the Shapiro-Wilk or a rank-based sensitivity analysis.
+- **Small samples.** Inspect the individual observations. If a single value dominates a group mean, show how much that value contributes to the estimate and check its source.
 - **Outliers.** A single extreme value can flip the sign of the mean difference in small samples. Check boxplots; consider a trimmed-mean or rank-based alternative.
 - **Paired data masquerading as independent.** Repeated measurements from the same patient are not independent; use the [paired t-test](/decision-tree/differences/central-tendency/paired-t-test.qmd) instead.
 

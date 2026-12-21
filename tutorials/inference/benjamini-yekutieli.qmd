@@ -1,7 +1,7 @@
 ---
 title: Benjamini-Yekutieli FDR
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Dependence-robust false discovery rate control at the cost of conservatism
 categories:
   - Inferential Statistics
@@ -25,7 +25,7 @@ Under arbitrary dependence, the BY procedure at level $q$:
 
 1. Sort p-values: $p_{(1)} \leq \ldots \leq p_{(m)}$.
 2. Find the largest $k$ such that $p_{(k)} \leq k q / (m \, c(m))$ where $c(m) = \sum_{i=1}^m 1/i \approx \log m + 0.577$.
-3. Reject all hypotheses with $p_{(i)} \leq p_{(k)}$.
+3. Reject through the selected rank. If no rank qualifies, make no rejections.
 
 The adjusted p-value is $\min(1, \min_{i \geq j} m c(m) p_{(i)} / i)$.
 
@@ -38,7 +38,7 @@ In practice, BY is used mainly when:
 
 ## Assumptions
 
-No dependence assumption -- the procedure's FDR guarantee holds universally. The cost is reduced power.
+The null p-values must be valid. Applying an adjustment to uncalibrated tests can leave a systematic excess of small p-values. The dependence guarantee refers to the relation among valid tests.
 
 ## R Implementation
 
@@ -58,29 +58,29 @@ adj_bh <- p.adjust(p_vals, method = "BH")
 adj_by <- p.adjust(p_vals, method = "BY")
 
 q <- 0.05
-c(BH_rejections = sum(adj_bh < q),
-  BY_rejections = sum(adj_by < q))
+c(BH_rejections = sum(adj_bh <= q),
+  BY_rejections = sum(adj_by <= q))
 
 # BY adjustment explicitly
 m  <- length(p_vals)
 cm <- sum(1 / seq_len(m))
-manual_adj <- rev(cummin(rev(sort(p_vals) * m * cm / seq_len(m))))
+manual_adj <- pmin(1, rev(cummin(rev(sort(p_vals) * m * cm / seq_len(m)))))
+stopifnot(isTRUE(all.equal(manual_adj, sort(adj_by))))
 head(manual_adj)
 head(sort(adj_by))
 ```
 
-## Output & Results
+## Output and interpretation
 
-```
-BH_rejections  BY_rejections
-          47             24
-```
+The first fifty rows have simulated p-values between zero and 0.02. With the stated seed BH rejects seven hypotheses and BY rejects none. Comparing the row indices with the simulation labels shows that all seven rejections come from the first fifty rows.
 
-BH identifies 47 signals at FDR 0.05; BY identifies only 24 at the same target. The additional conservatism of BY is visible as roughly halved power for this example.
+The difference can be traced to a single number. For 500 tests the sum of the reciprocals from one to 500 is about 6.79. Dividing 0.05 by this number gives a working level of about 0.00736. At rank seven the BH threshold is 0.0007. The corresponding BY threshold is approximately 0.000103. Compare these values with the seventh smallest p-value and inspect all subsequent ranks before deciding how many hypotheses to reject.
 
-## Interpretation
+The manual calculation works backwards from the largest ordered value. Each rank inherits a smaller adjusted value if a later rank permits one. Values above one are truncated at one. This matters when comparing the entire adjusted vector with R, even though changing a value from 1.2 to 1 could never alter a decision at the five percent level.
 
-Reporting: "Multiple testing was controlled at $q < 0.05$ using the Benjamini-Yekutieli procedure, which preserves FDR control under arbitrary dependence across tests."
+Here the values were generated independently. The simulation illustrates the cost of allowing general dependence. It cannot establish how either procedure behaves for a particular correlation pattern. To study that question, specify a joint distribution and average the false discovery proportion across independent repetitions of the whole family.
+
+For the derivation see [Benjamini and Yekutieli (2001)](https://doi.org/10.1214/aos/1013699998) and the [R implementation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html).
 
 <!-- lab:start -->
 

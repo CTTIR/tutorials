@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Outliers"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Detecting univariate and multivariate outliers with boxplots, IQR fences, Grubbs' test, and Mahalanobis distance"
 categories:
   - foundations
@@ -36,10 +36,8 @@ $$H_0: \text{no outlier} \qquad H_1: \text{the extreme observation is an outlier
 ## R code
 
 ```r
-library(tidyverse)
-library(rstatix)
-library(outliers)
-
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # Scenario 1: plasma concentrations with one suspected extreme
@@ -48,50 +46,23 @@ pk <- tibble(
   conc_ng_ml = c(rnorm(17, mean = 8, sd = 3), 120)  # last value implausible
 )
 
-# Univariate fences
-pk |> identify_outliers(conc_ng_ml)
-
-# Visual check
-pk |>
-  ggplot(aes(y = conc_ng_ml)) +
-  geom_boxplot(fill = "#2A9D8F", outlier.colour = "#F4A261", outlier.size = 3) +
-  labs(y = "Concentration (ng/mL)") +
-  theme_minimal()
-
-# Grubbs' test for the single most extreme value
-grubbs.test(pk$conc_ng_ml)
-
-# Scenario 2: multivariate outliers via Mahalanobis distance
-set.seed(99)
-cv_risk <- tibble(
-  age      = round(rnorm(80, 60, 10)),
-  bmi      = round(rnorm(80, 27, 4), 1),
-  sbp      = round(rnorm(80, 132, 16)),
-  ldl      = round(rnorm(80, 3.3, 0.9), 2),
-  crp      = round(rlnorm(80, log(3), 0.4), 2)
-)
-
-md2 <- mahalanobis(cv_risk,
-                   center = colMeans(cv_risk),
-                   cov    = cov(cv_risk))
-cutoff <- qchisq(0.975, df = ncol(cv_risk))
-
-cv_risk |>
-  mutate(md2 = md2, outlier = md2 > cutoff) |>
-  filter(outlier)
+x <- pk$conc_ng_ml
+q <- quantile(x, c(0.25, 0.75))
+fences <- q + c(-1.5, 1.5) * diff(q)
+fences
+flag <- x < fences[1] | x > fences[2]
+pk[flag, ]
+rbind(all = c(mean(x), median(x)), inside = c(mean(x[!flag]), median(x[!flag])))
+boxplot(x, ylab = "Concentration")
 ```
-
-The `rstatix::identify_outliers()` function uses Tukey's 1.5 * IQR and 3 * IQR fences to flag mild and extreme outliers. `outliers::grubbs.test()` returns a p-value for the most extreme value under normality. For multivariate outliers, the Mahalanobis distance squared is chi-squared-distributed with degrees of freedom equal to the number of variables.
 
 ## Interpreting the output
 
-Scenario 1: `identify_outliers()` flags the 120 ng/mL point as an extreme outlier; Grubbs' test gives $G = 4.02$, $p < .001$. A sensible action is to inspect the source: a factor-10 transcription error (12.0 vs. 120) is by far the most common cause of such extremes.
+The upper fence calculated from the sample quartiles is 18.73. Observation 18 has a value of 120, well beyond this point. The fence tells us where to look. It tells us nothing about whether the entry was copied correctly or whether a measurement was recorded in a different unit.
 
-Scenario 2: Mahalanobis distance flags rows with $d^2 > \chi^2_{0.975, 5} = 12.83$. Such rows are candidates for exclusion or for a sensitivity analysis that reruns the regression without them.
+The mean of all 18 observations is 15.49. Restricting the calculation to points within the fences brings it down to 9.34. The medians for the same two sets are 9.15 and 9.09. This comparison shows which summary is most affected by the single large measurement.
 
-## Effect size
-
-The effect of an outlier is quantified by its leverage ($h_i$) and Cook's distance in regression. A Cook's $d_i > 1$ or $> 4/n$ signals an influential point.
+Keep the flagged record in the original file. If an error is documented, preserve both the recorded value and the reason for correction. If the observation is genuine, its influence is part of the question to be answered. The second row in the output is a sensitivity calculation.
 
 <!-- lab:start -->
 
@@ -192,9 +163,9 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> One plasma-concentration value (120 ng/mL) exceeded three standard deviations and was flagged by Grubbs' test (G = 4.02, p < .001). The record was reviewed: a decimal-point transcription error was confirmed and the value corrected to 12.0 ng/mL before analysis.
+A measurement can also be unusual in combination with another variable while both individual values remain inside their respective fences. A scatter plot of the paired values is useful when that type of discrepancy is plausible. Univariate rules alone will miss it.
 
 ## Common pitfalls
 

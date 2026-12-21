@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Multinomial Logistic Regression"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: Regression for unordered categorical outcomes with three or more levels
 categories:
   - multinomial
@@ -30,7 +30,8 @@ For each coefficient per contrast (non-reference vs. reference category): $H_0: 
 ## R code
 
 ```r
-library(tidyverse); library(nnet); library(broom)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 visits <- tibble(
@@ -53,20 +54,23 @@ visits <- tibble(
     )
   )
 
-fit <- multinom(dispo ~ age + sex + complaint, data = visits, trace = FALSE)
-
-broom::tidy(fit, conf.int = TRUE, exponentiate = TRUE)
-
-summary(fit)
+fit <- nnet::multinom(dispo ~ age + sex + complaint,
+                      data = visits, trace = FALSE)
+table(visits$dispo)
+exp(coef(fit)[, "age"] * 10)
+new <- data.frame(age = c(50, 60), sex = "F", complaint = "Cardiac")
+p <- predict(fit, newdata = new, type = "probs")
+stopifnot(max(abs(rowSums(p) - 1)) < 1e-10)
+round(p, 3)
 ```
 
 ## Interpreting the output
 
-The model returns two sets of coefficients (Ward vs. Discharge; ICU vs. Discharge). Each exponentiated coefficient is the relative-risk ratio (RRR) for that category vs. the reference. For example, every additional decade of age multiplies the RRR for ICU admission by $\exp(10 \times 0.04) = 1.49$.
+The reference category is discharge. For each of the other destinations the model estimates a ratio relative to discharge. In the simulated data there are 66 discharges, 102 ward admissions and 132 intensive care admissions. The three counts account for all 300 visits.
 
-## Effect size
+Consider two otherwise identical rows whose ages differ by ten years. The ward to discharge probability ratio is multiplied by approximately 1.33. The intensive care to discharge ratio is multiplied by 1.83. These ratios share a denominator, which also changes between the two rows.
 
-RRRs per contrast (the multinomial analogue of odds ratios). Overall model fit: McFadden pseudo-$R^2$ via `performance::r2_mcfadden()`.
+The prediction table shows the consequence. For the selected profile, the fitted probability of discharge falls from 0.118 to 0.076 between ages 50 and 60. The ward probability also falls, from 0.353 to 0.301, even though its ratio to discharge increases. The probability assigned to intensive care rises from 0.528 to 0.623.
 
 <!-- lab:start -->
 
@@ -165,11 +169,9 @@ v[i]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> In a multinomial logistic regression, each 10-year increase in age was associated with a higher relative risk of ICU admission (RRR = 1.49, 95 % CI 1.20-1.85, p < .001) and ward admission (RRR = 1.35, 95 % CI 1.14-1.59, p < .001) compared to discharge, after adjustment for sex and chief-complaint category.
-
-Display one fitted probability per outcome for two otherwise identical rows. Check that each row sums to one. An increase in the odds of one category relative to the reference can coexist with a decrease in its probability if a third category gains more strongly. Reporting the complete vector makes that possibility visible.
+Check row sums before rounding. Displaying three decimal places may produce a total of 0.999. The full precision values should add to one. Reporting complete probability vectors makes the competition among categories visible and avoids interpreting an exponentiated coefficient as an absolute change in the chance of admission.
 
 ## Common pitfalls
 

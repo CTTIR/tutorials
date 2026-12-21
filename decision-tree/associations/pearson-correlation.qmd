@@ -1,7 +1,7 @@
 ---
 title: "Decision guide · Pearson Correlation"
 date: "2026-04-17"
-date-modified: "2026-12-19"
+date-modified: "2026-12-21"
 description: "Measuring linear association between two continuous, approximately bivariate-normal variables"
 categories:
   - pearson
@@ -19,11 +19,11 @@ The linear association between two continuous variables is quantified by Pearson
 | Assumption | How to verify in R |
 |---|---|
 | Both variables continuous | scale |
-| Approximate bivariate normality | `shapiro_test` on each; scatter plot with marginal histograms |
+| Bivariate normality for classical inference | Examine the joint scatter. Normal marginals alone are insufficient |
 | Linear relationship (no obvious curvature) | scatter plot |
 | No extreme bivariate outliers | Mahalanobis distance or boxplot on each |
 
-If the relationship is monotonic but not linear, use Spearman. If variables are heavily skewed, apply a transformation or use Spearman / Kendall.
+For a monotone relationship the ranks can provide a useful second description. A transformation changes the question by changing the measurement scale.
 
 ## Hypotheses
 
@@ -32,7 +32,8 @@ $$H_0: \rho = 0 \qquad H_1: \rho \ne 0$$
 ## R code
 
 ```r
-library(tidyverse); library(rstatix); library(broom); library(ggstatsplot)
+library(dplyr)
+library(tidyr)
 set.seed(42)
 
 # 80 heart-failure patients: LVEF (%) and 6MWD (m)
@@ -41,33 +42,20 @@ hf <- tibble(
   mwd  = round(200 + 7 * lvef + rnorm(80, 0, 45))
 )
 
-# Assumptions
-hf |> shapiro_test(lvef, mwd)
-
-ggplot(hf, aes(lvef, mwd)) +
-  geom_point(colour = "#2A9D8F", size = 2, alpha = 0.7) +
-  geom_smooth(method = "lm", colour = "#F4A261") +
-  labs(x = "LVEF (%)", y = "6-min walk (m)") +
-  theme_minimal()
-
-# Pearson correlation with confidence interval
-cor.test(hf$lvef, hf$mwd, method = "pearson") |> tidy()
-
-# Tidy version via rstatix
-hf |> cor_test(lvef, mwd, method = "pearson")
-
-# Inline stats plot
-ggscatterstats(data = hf, x = lvef, y = mwd, type = "parametric",
-               xlab = "LVEF (%)", ylab = "6-min walk (m)")
+fit <- with(hf, cor.test(lvef, mwd))
+fit
+fit$estimate^2
+plot(mwd ~ lvef, data = hf)
+abline(lm(mwd ~ lvef, data = hf), col = "steelblue")
 ```
 
 ## Interpreting the output
 
-Pearson $r = 0.78$ with a 95 % CI of $[0.68, 0.86]$, $t(78) \approx 11$, $p < .001$. The linear association is strong: higher ejection fraction is associated with longer walking distance.
+In the 80 simulated records the correlation between ejection fraction and distance walked is 0.843. Its 95% confidence interval extends from 0.765 to 0.897. Each point represents a pair of observations on the same person. Sorting the two columns separately would introduce an association even in data generated independently.
 
-## Effect size
+Changing distance from metres to kilometres divides every distance and its standard deviation by the same factor. The coefficient remains unchanged. Interchanging the two axes also preserves the correlation. In contrast, the regression slope has units and depends on which measurement is treated as the response.
 
-Pearson's $r$ itself is the effect size. Cohen's thresholds: small 0.10, medium 0.30, large 0.50. $r^2$ gives the proportion of variance shared linearly.
+Squaring the coefficient gives 0.711. In an ordinary least squares regression of distance on ejection fraction with an intercept, this is the fraction of sample variation in distance accounted for by the fitted line. It gives no indication of the error in metres for a new observation.
 
 <!-- lab:start -->
 
@@ -169,11 +157,9 @@ change[which.max(abs(change))]</code></pre>
 </div>
 ```
 
-## Reporting (APA 7)
+## Reporting the comparison
 
-> LVEF was positively correlated with 6-minute-walk distance (r = .78, 95 % CI [.68, .86], t(78) = 11.0, p < .001). The two variables share 60.8 % of their variance in linear form.
-
-Colour a scatter plot by measurement session and calculate a separate correlation within each session. If the session means rise together, the pooled plot may show a strong trend even when the points form a flat cloud within every session. Decide whether the question concerns differences between sessions or associations within them. Repeated observations from the same person also require an analysis that allows for dependence.
+To see how individual observations affect the result, remove each pair in turn and recalculate the coefficient. Locate the observations that cause the largest changes on the scatter plot. A distant point that lies on the trend can strengthen an association, whereas a distant point away from the trend can weaken it. Both deserve inspection before a final interpretation.
 
 ## Common pitfalls
 
